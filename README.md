@@ -127,8 +127,8 @@ terminal.
 - patcc never stops a Pat it did not start. The Pat it did start is stopped when patcc exits.
 - While Pat has a Winlink session, patcc asks before it does anything that would disturb it, and Pat is not
   reloaded until you press **Apply to Pat** after the session.
-- Pat does not answer for a moment while it reloads. A radio that becomes ready in that moment stays "not in
-  Pat"; press **Add to Pat**.
+- If Pat is not running when a new radio answers for the first time, the radio stays "not in Pat". Start Pat and
+  press **Add to Pat**.
 - Rigs in Pat that patcc did not create are listed and never changed.
 - Only one patcc can run with the same config or state folder. A second one ends with a message.
 - If another program takes a radio's port, the page shows the conflict. patcc does not choose another port by

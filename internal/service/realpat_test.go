@@ -150,6 +150,7 @@ func TestRealPat(t *testing.T) {
 	hamlib, _ := stubHamlib(t, "ok")
 	o := testOptions(t, hamlib)
 	o.Env = withEnv(o.Env, map[string]string{"PATCC_PAT_ADDR": p.client.Base})
+	o.Timings.ReloadPoll = DefaultTimings().ReloadPoll // Pat needs a moment to close its page
 	s := startSvc(t, o)
 	t.Cleanup(func() {
 		if t.Failed() {
@@ -158,12 +159,15 @@ func TestRealPat(t *testing.T) {
 	})
 	eventually(t, 5*time.Second, func() bool { return s.Pat().Reachable })
 
-	// check compares Pat's file with what it should hold: this one rig, chosen
-	// for VARA HF, or none if name is "", and otherwise what was there before.
+	// check compares Pat's file with what it should hold: this rig, chosen for
+	// VARA HF, or none if name is "", the second radio's rig, and otherwise what
+	// was there before.
+	var second RadioView
 	check := func(name, addr string) {
 		t.Helper()
 		config := p.stored(t)
-		rigs, chosen := map[string]any{}, ""
+		rigs := map[string]any{"Second": map[string]any{"network": "tcp", "address": second.Address, "VFO": ""}}
+		chosen := ""
 		if name != "" {
 			rigs[name] = map[string]any{"network": "tcp", "address": addr, "VFO": ""}
 			chosen = name
@@ -190,8 +194,13 @@ func TestRealPat(t *testing.T) {
 	if _, err := s.AddRadio(dummy("QMX+")); err != nil {
 		t.Fatal(err)
 	}
+	// Directly after the first, which has Pat reload.
+	if _, err := s.AddRadio(dummy("Second")); err != nil {
+		t.Fatal(err)
+	}
 	v := waitPat(t, s, "QMX+", "in_pat")
-	p.waitStarts(t, 2)
+	second = waitPat(t, s, "Second", "in_pat")
+	p.waitStarts(t, 3)
 	// The operator chooses the rig in Pat.
 	config := p.config(t)
 	config["varahf"].(map[string]any)["rig"] = "QMX+"
@@ -204,7 +213,7 @@ func TestRealPat(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitPat(t, s, "QMX", "in_pat")
-	p.waitStarts(t, 3)
+	p.waitStarts(t, 4)
 	check("QMX", v.Address)
 
 	moved, err := s.Move("QMX", testPort(t), false)
@@ -215,13 +224,13 @@ func TestRealPat(t *testing.T) {
 		t.Errorf("still at %s", v.Address)
 	}
 	waitPat(t, s, "QMX", "in_pat")
-	p.waitStarts(t, 4)
+	p.waitStarts(t, 5)
 	check("QMX", moved.Address)
 
 	if err := s.RemoveRadio("QMX", true); err != nil {
 		t.Fatal(err)
 	}
-	p.waitStarts(t, 5)
+	p.waitStarts(t, 6)
 	check("", "")
 	if pat := s.Pat(); pat.NeedsApply || pat.Started {
 		t.Errorf("Pat at the end: %+v", pat)

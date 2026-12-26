@@ -47,8 +47,8 @@ the Hamlib version and the radio, and everything that differs.
    **See:** the radio transmits while the modem keys, and stops when the modem stops.
 6. Add two of Hamlib's Dummy radios right after each other:
    `patcc add Test1 --model 1 && patcc add Test2 --model 1`.
-   **See:** both are in Pat. If one says "not in Pat" because Pat was just reloading, **Add to Pat** puts it
-   there. Remove both again with `patcc remove`, which asks first.
+   **See:** both are in Pat within a few seconds, without pressing anything. Remove both again, one directly after
+   the other, with `patcc remove`, which asks first: both rigs are gone from Pat.
 
 ## 3. Starting and stopping does not key the radio
 
