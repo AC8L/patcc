@@ -57,8 +57,9 @@ type model struct {
 
 // New serves the API of svc and the page. version is patcc's own.
 //
-// An action may take half a minute, so a server using this handler must not set
-// a WriteTimeout shorter than that.
+// An action can take the better part of a minute: it may have to stop a program,
+// wait for Pat to return after a reload, and wait for another action before that.
+// A server using this handler must therefore set no WriteTimeout.
 func New(svc *service.Service, version string) http.Handler {
 	hostname, _ := os.Hostname() // without it, an address or localhost still does
 	return newHandler(svc, version, hostname)

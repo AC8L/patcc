@@ -257,7 +257,10 @@ func TestAskingOnATerminal(t *testing.T) {
 		contains(t, errOut, "Remove A? [y/N]")
 		// Nothing typed at all, as with /dev/null, may be nobody to ask.
 		if typed == "" {
-			contains(t, errOut, "Give --yes to answer in advance. Nothing was changed.")
+			contains(t, errOut, "got no answer", "Give --yes to answer in advance. Nothing was changed.")
+			if strings.Contains(errOut, "not a terminal") {
+				t.Errorf("answer %q: %q", typed, errOut)
+			}
 		} else {
 			contains(t, errOut, "nothing was changed")
 			if strings.Contains(errOut, "--yes") {

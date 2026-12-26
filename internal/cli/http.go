@@ -20,7 +20,8 @@ import (
 )
 
 // headerTimeout is how long a request's header may take. There is no limit on
-// the answer: an action may take half a minute.
+// the answer: an action may have to stop a program, wait for Pat to return after
+// a reload, and wait for another action before that.
 const headerTimeout = 10 * time.Second
 
 // openWarning is what to say at start when the page can be reached from other
@@ -62,6 +63,12 @@ func stopSignals(ignored func(os.Signal) bool) []os.Signal {
 		signals = append(signals, syscall.SIGHUP)
 	}
 	return signals
+}
+
+// ordinaryEnd says whether err only tells that the page's listener or its server
+// was closed, as at every stop.
+func ordinaryEnd(err error) bool {
+	return errors.Is(err, net.ErrClosed) || errors.Is(err, http.ErrServerClosed)
 }
 
 func runHTTP(env *Env, args []string) int {
@@ -156,7 +163,9 @@ func runHTTP(env *Env, args []string) int {
 		case <-stop:
 			stopped = true
 		case err := <-served:
-			code = c.end(fmt.Errorf("the page cannot be served: %w", err))
+			if !ordinaryEnd(err) {
+				code = c.end(fmt.Errorf("the page cannot be served: %w", err))
+			}
 		}
 	}
 	listener.Close() // the server does not know of it if it never served
@@ -169,7 +178,7 @@ func runHTTP(env *Env, args []string) int {
 	answered := make(chan struct{})
 	go func() {
 		defer close(answered)
-		if err := server.Shutdown(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		if err := server.Shutdown(ctx); err != nil && !errors.Is(err, context.Canceled) && !ordinaryEnd(err) {
 			fmt.Fprintln(env.Stderr, err)
 		}
 	}()

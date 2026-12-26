@@ -780,7 +780,7 @@ func TestSettingsValidation(t *testing.T) {
 	if err != nil || f.Settings != good || s.Settings() != good {
 		t.Errorf("stored %+v, %v", f.Settings, err)
 	}
-	for _, text := range []string{"settings changed by the operator", "Pat's address", "PATCC_PAT_ADDR", "PATCC_FIRST_PORT"} {
+	for _, text := range []string{"settings changed by the operator", "Pat's address", "PATCC_PAT_ADDR", "PATCC_FIRST_PORT", "Hamlib's folder (used when Hamlib is looked for again)"} {
 		if logged(s, "", text) != 1 {
 			t.Errorf("%q is not in the log once: %v", text, s.Log("", 0))
 		}

@@ -272,12 +272,13 @@ func (s *Service) UpdateSettings(in store.Settings) error {
 		what, env string
 		changed   bool
 		ofPat     bool // what a running Pat was started with
+		ofHamlib  bool // what is read only when Hamlib is looked for
 	}{
-		{"Pat's address", "PATCC_PAT_ADDR", in.PatAddr != old.PatAddr, true},
-		{"the program for Pat", "PATCC_PAT_BIN", in.PatBin != old.PatBin, true},
-		{"Hamlib's folder", "PATCC_HAMLIB_DIR", in.HamlibDir != old.HamlibDir, false},
-		{"start Pat with patcc", "PATCC_WITH_PAT", in.WithPat != old.WithPat, false},
-		{"the first port", "PATCC_FIRST_PORT", in.FirstPort != old.FirstPort, false},
+		{"Pat's address", "PATCC_PAT_ADDR", in.PatAddr != old.PatAddr, true, false},
+		{"the program for Pat", "PATCC_PAT_BIN", in.PatBin != old.PatBin, true, false},
+		{"Hamlib's folder", "PATCC_HAMLIB_DIR", in.HamlibDir != old.HamlibDir, false, true},
+		{"start Pat with patcc", "PATCC_WITH_PAT", in.WithPat != old.WithPat, false, false},
+		{"the first port", "PATCC_FIRST_PORT", in.FirstPort != old.FirstPort, false, false},
 	} {
 		switch {
 		case !f.changed:
@@ -286,6 +287,8 @@ func (s *Service) UpdateSettings(in store.Settings) error {
 			f.what += " (without effect while " + f.env + " is set)"
 		case f.ofPat && patRuns:
 			f.what += " (used at the next start of Pat, which keeps running as it is)"
+		case f.ofHamlib:
+			f.what += " (used when Hamlib is looked for again)"
 		}
 		fields = append(fields, f.what)
 	}

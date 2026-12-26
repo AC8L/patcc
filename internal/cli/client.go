@@ -21,8 +21,12 @@ import (
 const (
 	defaultAddr = "127.0.0.1:8090"
 
-	dialTimeout   = 10 * time.Second
-	answerTimeout = 60 * time.Second // an action may take half a minute
+	dialTimeout = 10 * time.Second
+
+	// answerTimeout leaves room for an action. To stop a program can take half a
+	// minute, Pat may be away for 10 seconds after a reload, and another action
+	// may have to end first.
+	answerTimeout = 60 * time.Second
 )
 
 // address is where the service is, or is to be: the flag, else PATCC_ADDR, else
@@ -241,17 +245,16 @@ func (c *cmdline) confirmed(cl client, method, path, question string, body any) 
 		return data, err
 	}
 	fmt.Fprintln(c.env.Stderr, refused.msg)
-	const cannotAsk = "patcc cannot ask, because standard input is not a terminal. " +
-		"Give --yes to answer in advance. Nothing was changed."
+	const inAdvance = "Give --yes to answer in advance. Nothing was changed."
 	if !isTerminal(c.env.Stdin) {
-		fmt.Fprintln(c.env.Stderr, cannotAsk)
+		fmt.Fprintln(c.env.Stderr, "patcc cannot ask, because standard input is not a terminal. "+inAdvance)
 		return nil, errDeclined
 	}
 	fmt.Fprintf(c.env.Stderr, "%s [y/N] ", question)
 	typed, err := bufio.NewReader(c.env.Stdin).ReadString('\n') // no line is no yes
-	// Nothing at all to read, as from /dev/null, which looks like a terminal.
+	// Nothing at all to read: Ctrl-D, or /dev/null, which looks like a terminal.
 	if typed == "" && errors.Is(err, io.EOF) {
-		fmt.Fprintf(c.env.Stderr, "\n%s\n", cannotAsk)
+		fmt.Fprintf(c.env.Stderr, "\npatcc got no answer. %s\n", inAdvance)
 		return nil, errDeclined
 	}
 	if answer := strings.ToLower(strings.TrimSpace(typed)); answer != "y" && answer != "yes" {

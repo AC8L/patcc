@@ -258,9 +258,22 @@ func TestRadioActions(t *testing.T) {
 		return slices.Contains(lines, "stub: serving")
 	})
 
+	// Taken out of Pat by hand, the rig comes back when it is asked for.
+	pat := patapi.Client{Base: a.o.Env("PATCC_PAT_ADDR")}
+	config, err := pat.Config(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.RemoveRig("one")
+	if err := pat.PutConfig(t.Context(), config); err != nil || a.hasRig("one") {
+		t.Fatalf("the rig is still in Pat (%v)", err)
+	}
 	a.into(200, "POST", path("one", "/pat"), "", &r)
 	if r.Name != "one" {
 		t.Errorf("pat: %+v", r)
+	}
+	if rig, ok := patapi.Config(a.pat.Stored()).Rig("one"); !ok || rig.Address != r.Address {
+		t.Errorf("the rig in Pat is %+v, %v, and the radio is at %s", rig, ok, r.Address)
 	}
 }
 
