@@ -50,3 +50,77 @@ func TestArgsKeepsDeviceWithSpaces(t *testing.T) {
 		t.Errorf("device split apart: %q", got)
 	}
 }
+
+func TestCheckExtraAllowed(t *testing.T) {
+	for _, extra := range []string{
+		"", "--vfo", "-v -v", "-vvv", "--set-conf=timeout=500", "-C timeout=500",
+		"--civaddr=0x94", "-c 0x94",
+	} {
+		for _, leaveLines := range []bool{false, true} {
+			if err := CheckExtra(extra, leaveLines); err != nil {
+				t.Errorf("CheckExtra(%q, %v) = %v, want nil", extra, leaveLines, err)
+			}
+		}
+	}
+}
+
+func TestCheckExtraRejected(t *testing.T) {
+	for _, c := range []struct{ extra, word string }{
+		{"-T 0.0.0.0", "-T"},
+		{"-T0.0.0.0", "-T0.0.0.0"},
+		{"--listen-addr=0.0.0.0", "--listen-addr=0.0.0.0"},
+		{"--listen-addr 0.0.0.0", "--listen-addr"},
+		{"-t 4533", "-t"},
+		{"--port=4533", "--port=4533"},
+		{"-vT", "-vT"},
+		{"-vvt4533", "-vvt4533"},
+		{"-P RTS", "-P"},
+		{"--ptt-type=DTR", "--ptt-type=DTR"},
+		{"-p /dev/x", "-p"},
+		{"--ptt-file=/dev/x", "--ptt-file=/dev/x"},
+		{"-m 1", "-m"},
+		{"--model=1", "--model=1"},
+		{"-r /dev/x", "-r"},
+		{"--rig-file=/dev/x", "--rig-file=/dev/x"},
+		{"-s 9600", "-s"},
+		{"--serial-speed=9600", "--serial-speed=9600"},
+		{"--", "--"},
+		{"--vfo -- -T 0.0.0.0", "--"},
+		// getopt_long also takes a long option cut short.
+		{"--listen=0.0.0.0", "--listen=0.0.0.0"},
+		{"--po 4533", "--po"},
+		{"--ptt-t=DTR", "--ptt-t=DTR"},
+	} {
+		for _, leaveLines := range []bool{false, true} {
+			err := CheckExtra(c.extra, leaveLines)
+			if err == nil || !strings.Contains(err.Error(), c.word) {
+				t.Errorf("CheckExtra(%q, %v) = %v, want an error naming %q", c.extra, leaveLines, err, c.word)
+			}
+		}
+	}
+}
+
+func TestCheckExtraLineStates(t *testing.T) {
+	for _, c := range []struct{ extra, word string }{
+		{"--set-conf=rts_state=ON", "rts_state=ON"},
+		{"-C dtr_state=ON", "dtr_state=ON"},
+		{"--set-conf=timeout=500,rts_state=ON", "rts_state=ON"},
+		{"--set-conf rts_state=ON", "rts_state=ON"},
+		{"-vC dtr_state=ON", "dtr_state=ON"},
+		{"--set-c=rts_state=ON", "rts_state=ON"},
+	} {
+		if err := CheckExtra(c.extra, false); err == nil || !strings.Contains(err.Error(), c.word) {
+			t.Errorf("CheckExtra(%q, false) = %v, want an error naming %q", c.extra, err, c.word)
+		}
+		if err := CheckExtra(c.extra, true); err != nil {
+			t.Errorf("CheckExtra(%q, true) = %v, want nil", c.extra, err)
+		}
+	}
+}
+
+func TestCheckExtraAttachedValueAdvice(t *testing.T) {
+	err := CheckExtra("-Ctimeout=500", false)
+	if err == nil || !strings.Contains(err.Error(), "separate words") {
+		t.Errorf("error = %v, want advice to use separate words", err)
+	}
+}

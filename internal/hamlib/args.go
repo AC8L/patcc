@@ -1,6 +1,8 @@
 package hamlib
 
 import (
+	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -11,7 +13,7 @@ type RigArgs struct {
 	Device     string // serial device; empty for a model that needs none
 	Speed      int    // 0 leaves Hamlib's default
 	Keying     string // "cat", "rts", "dtr" or "none"
-	Extra      string // further rigctld arguments, separated by spaces
+	Extra      string // further rigctld arguments, separated by spaces; see CheckExtra
 	LeaveLines bool   // do not force RTS and DTR off
 	TCPPort    int
 }
@@ -48,4 +50,64 @@ func Args(a RigArgs) []string {
 		args = append(args, "--set-conf="+strings.Join(off, ","))
 	}
 	return append(args, strings.Fields(a.Extra)...)
+}
+
+// The options patcc sets itself, which extra arguments may therefore not give.
+const ownShort = "mrsTtPp"
+
+var ownLong = []string{
+	"--model", "--rig-file", "--serial-speed", "--listen-addr", "--port",
+	"--ptt-type", "--ptt-file",
+}
+
+// CheckExtra reports the first word of extra arguments that would set what
+// patcc sets itself: the radio, its device and speed, the keying line, where
+// rigctld listens and, unless leaveLines is set, the state of RTS and DTR.
+// Args does not call it; check when a radio is saved.
+func CheckExtra(extra string, leaveLines bool) error {
+	words := strings.Fields(extra)
+	for i, word := range words {
+		var conf string // what the word hands to --set-conf
+		switch {
+		case word == "--":
+			return fmt.Errorf("extra argument %q is not allowed: it ends the options", word)
+
+		case strings.HasPrefix(word, "--"):
+			name, value, attached := strings.Cut(word, "=")
+			// rigctld also takes a long option cut short.
+			short := func(full string) bool { return strings.HasPrefix(full, name) }
+			if slices.ContainsFunc(ownLong, short) {
+				return fmt.Errorf("extra argument %q is not allowed: patcc sets that option itself", word)
+			}
+			if short("--set-conf") {
+				conf = value
+				if !attached && i+1 < len(words) {
+					conf = words[i+1]
+				}
+			}
+
+		case strings.HasPrefix(word, "-"):
+			// Several options may share one word, so every letter counts.
+			if strings.ContainsAny(word[1:], ownShort) {
+				return fmt.Errorf("extra argument %q is not allowed: patcc sets -m, -r, -s, -T, -t, -P and -p itself "+
+					"(write an option and its value as separate words)", word)
+			}
+			if _, value, found := strings.Cut(word[1:], "C"); found {
+				conf = value
+				if conf == "" && i+1 < len(words) {
+					conf = words[i+1]
+				}
+			}
+		}
+
+		if !leaveLines && (strings.Contains(conf, "rts_state") || strings.Contains(conf, "dtr_state")) {
+			given := word
+			if !strings.Contains(word, conf) {
+				given += " " + conf
+			}
+			return fmt.Errorf("extra argument %q is not allowed: patcc holds RTS and DTR off "+
+				"unless the radio is set to leave the lines alone", given)
+		}
+	}
+	return nil
 }
