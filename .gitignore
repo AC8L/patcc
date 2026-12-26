@@ -1,12 +1,10 @@
-# Notes about one private machine; never published
+# Local files
 docs/local/
-
-# Working design and plan documents; kept on this machine only
 docs/superpowers/
-
-# Session tooling
 .remember/
 .claude/
+.mcp.json
+CLAUDE.local.md
 
 # macOS
 .DS_Store
