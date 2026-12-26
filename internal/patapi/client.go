@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -66,6 +67,11 @@ func Normalize(addr string) (string, error) {
 		return "", fmt.Errorf("address for Pat %q: give no path", addr)
 	case u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "":
 		return "", fmt.Errorf("address for Pat %q: give only a host and a port", addr)
+	}
+	if port := u.Port(); port != "" {
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+			return "", fmt.Errorf("address for Pat %q: the port must be a number from 1 to 65535", addr)
+		}
 	}
 	host := u.Host
 	if u.Hostname() == "" {

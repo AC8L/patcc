@@ -32,6 +32,7 @@ type testPat struct {
 
 	mu           sync.Mutex
 	down, refuse bool
+	vague        bool   // the status does not say whether there is a session
 	failNext     bool   // the next request gets a 500
 	fail         string // requests with this method and path, or this path, get a 500
 	lose         bool   // a new config is taken, and the connection ends without an answer
@@ -56,12 +57,16 @@ func newPat(t *testing.T, config string) *testPat {
 		lose := p.lose && r.Method == http.MethodPut
 		p.down = p.down || lose && p.thenDown
 		p.failNext = false
+		vague := p.vague && strings.HasSuffix(r.URL.Path, "/api/status")
 		p.mu.Unlock()
 		switch put := r.Method == http.MethodPut; {
 		case down:
 			panic(http.ErrAbortHandler) // the connection ends without an answer
 		case fail:
 			http.Error(w, "not now", http.StatusInternalServerError)
+			return
+		case vague:
+			w.Write([]byte("{}"))
 			return
 		case put && refuse:
 			http.Error(w, "not allowed", http.StatusForbidden)
@@ -563,6 +568,84 @@ func TestConfirmDuringSession(t *testing.T) {
 	}
 }
 
+// A Pat that does not say whether it has a session may have one.
+func TestUnknownSession(t *testing.T) {
+	for what, set := range map[string]func(*testPat){
+		"error":     func(p *testPat) { p.fail = "/api/status" },
+		"no fields": func(p *testPat) { p.vague = true },
+	} {
+		t.Run(what, func(t *testing.T) {
+			s, p := newSvcWithPat(t, patConfig)
+			addInPat(t, s, "QMX+")
+			eventually(t, 5*time.Second, func() bool { return p.Reloads() == 1 })
+			p.set(set)
+
+			in := dummy("QMX+")
+			in.Speed = 9600
+			for action, do := range map[string]func() error{
+				"restart": func() error { return s.Restart("QMX+", false) },
+				"edit":    func() error { _, err := s.EditRadio("QMX+", in, false); return err },
+				"move":    func() error { _, err := s.Move("QMX+", 0, false); return err },
+				"off":     func() error { return s.SetOn("QMX+", false, false) },
+				"remove":  func() error { return s.RemoveRadio("QMX+", false) },
+			} {
+				err := do()
+				wantCode(t, err, "needs_confirm")
+				if err == nil || !strings.Contains(err.Error(), "does not say whether it has a session") {
+					t.Errorf("%s: %v", action, err)
+				}
+			}
+
+			if _, err := s.Move("QMX+", 0, true); err != nil {
+				t.Fatal(err)
+			}
+			if p.Puts() != 2 || p.Reloads() != 1 || !s.Pat().NeedsApply {
+				t.Errorf("%d puts, %d reloads, %+v", p.Puts(), p.Reloads(), s.Pat())
+			}
+			wantCode(t, s.PatApply(), "pat_refused", "pat_unreachable")
+			if p.Reloads() != 1 || !s.Pat().NeedsApply {
+				t.Error("Pat was reloaded without a status that shows no session")
+			}
+			p.set(func(p *testPat) { p.fail, p.vague = "", false })
+			if err := s.PatApply(); err != nil || p.Reloads() != 2 {
+				t.Errorf("%v, %d reloads", err, p.Reloads())
+			}
+		})
+	}
+}
+
+// Something that listens at Pat's address and is silent may be a busy Pat;
+// where nothing listens there is no session.
+func TestRestartBesideASilentPat(t *testing.T) {
+	for _, listening := range []bool{true, false} {
+		dir, _ := stubHamlib(t, "ok")
+		o := testOptions(t, dir)
+		addr := address(testPort(t))
+		o.Env = withEnv(o.Env, map[string]string{"PATCC_PAT_ADDR": "http://" + addr})
+		if listening {
+			silent(t, addr)
+		}
+		s := startSvc(t, o)
+		s.mu.Lock()
+		s.file.Radios = append(s.file.Radios, store.Radio{Name: "QMX", Kind: "serial", Model: 1, Keying: "cat", On: true, TCPPort: testPort(t)})
+		s.mu.Unlock()
+		s.startIdle("test")
+		waitState(t, s, "QMX", stateReady)
+		pid := pidOf(s, "QMX")
+		err := s.Restart("QMX", false)
+		if !listening {
+			if err != nil || pidOf(s, "QMX") == pid {
+				t.Errorf("nothing listens: %v", err)
+			}
+			continue
+		}
+		wantCode(t, err, "needs_confirm")
+		if pidOf(s, "QMX") != pid {
+			t.Error("restarted without confirm")
+		}
+	}
+}
+
 func TestPatUnreachable(t *testing.T) {
 	dir, _ := stubHamlib(t, "ok")
 	s := newSvc(t, dir)
@@ -599,10 +682,11 @@ func TestNothingIsQueuedForPat(t *testing.T) {
 	down(true)
 	add(t, s, dummy("new"))
 	eventually(t, 5*time.Second, func() bool { return logged(s, "new", "not added to Pat") == 1 })
-	if v, err := s.Move("moved", 0, false); err != nil || v.Pat != "unknown" {
+	// This Pat takes connections and answers none, so these need confirm.
+	if v, err := s.Move("moved", 0, true); err != nil || v.Pat != "unknown" {
 		t.Errorf("Pat %q, %v", v.Pat, err)
 	}
-	if _, err := s.EditRadio("renamed", dummy("Shack SDR"), false); err != nil {
+	if _, err := s.EditRadio("renamed", dummy("Shack SDR"), true); err != nil {
 		t.Error(err)
 	}
 	if err := s.RemoveRadio("removed", true); err != nil {

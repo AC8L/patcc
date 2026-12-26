@@ -243,31 +243,44 @@ func patError(c patapi.Client, err error) error {
 	return refuse("pat_unreachable", "Pat cannot be reached at %s: %v", c.Base, err)
 }
 
-// askFirst refuses an action without confirm while Pat reports a session. Pat
-// is asked now: what was read last may be older than the session.
+// askFirst refuses an action without confirm while Pat reports a session or
+// does not say whether it has one. Pat is asked now: what was read last may be
+// older than the session.
 func (s *Service) askFirst(confirm bool, action string) error {
 	return s.askFirstAt(s.patClient(), confirm, action)
 }
 
 func (s *Service) askFirstAt(c patapi.Client, confirm bool, action string) error {
-	if confirm || !s.inSession(c) {
+	if confirm {
 		return nil
 	}
-	return refuse("needs_confirm", "Pat is in a Winlink session; confirm to %s", action)
+	if about := s.sessionAt(c); about != "" {
+		return refuse("needs_confirm", "%s; confirm to %s", about, action)
+	}
+	return nil
 }
 
-// inSession asks the Pat at c whether it has a session. A Pat that cannot tell has none.
-func (s *Service) inSession(c patapi.Client) bool {
+// sessionAt asks the Pat at c about a session. It returns "" when there is none,
+// which includes that nothing listens there, and else what to tell the operator.
+func (s *Service) sessionAt(c patapi.Client) string {
 	status, err := c.Status(s.bg)
-	return err == nil && status.Session()
+	switch {
+	case err == nil && status.Session():
+		return "Pat is in a Winlink session"
+	case err == nil:
+		return ""
+	case isAnswer(err) || listens(s.bg, c.Base) || s.bg.Err() != nil: // the last ends the questions early
+		return "Pat does not say whether it has a session"
+	}
+	return ""
 }
 
 // askBeforeRemoval is the refusal to remove a radio without confirm. It names
 // the transports in Pat that would be left without a rig.
 func (s *Service) askBeforeRemoval(r store.Radio) error {
 	msg := fmt.Sprintf("confirm to remove %s", r.Name)
-	if s.inSession(s.patClient()) {
-		msg = "Pat is in a Winlink session; " + msg
+	if about := s.sessionAt(s.patClient()); about != "" {
+		msg = about + "; " + msg
 	}
 	if r.InPat {
 		msg += " and its rig in Pat"

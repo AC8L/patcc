@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -57,7 +58,18 @@ func stubPat() {
 	mode := os.Getenv(patStubMode)
 	pat := fakepat.New(patConfig)
 	pat.SetSession(false, mode == "session")
-	go http.Serve(l, pat.Handler())
+	var hung atomic.Bool // set by a request for /hang; then nothing is answered
+	go http.Serve(l, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hung.Load() {
+			<-r.Context().Done()
+			return
+		}
+		if r.URL.Path == "/hang" {
+			hung.Store(true)
+			return
+		}
+		pat.Handler().ServeHTTP(w, r)
+	}))
 	fmt.Println("stub: serving")
 	for range interrupts {
 		switch mode {
@@ -105,6 +117,9 @@ func patStarts(t *testing.T) []string {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
+	if len(data) == 0 {
+		return nil
+	}
 	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 }
 
@@ -151,15 +166,17 @@ func answers(addr string) bool {
 }
 
 // servePat serves a pretend Pat of this test at addr.
-func servePat(t *testing.T, addr string) {
+func servePat(t *testing.T, addr string) *fakepat.Server {
 	t.Helper()
 	l, err := net.Listen("tcp", addr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &http.Server{Handler: fakepat.New(patConfig).Handler()}
+	pat := fakepat.New(patConfig)
+	server := &http.Server{Handler: pat.Handler()}
 	go server.Serve(l)
 	t.Cleanup(func() { server.Close() })
+	return pat
 }
 
 func TestStartPat(t *testing.T) {
@@ -348,8 +365,8 @@ func TestSilentPatIsNotAbsent(t *testing.T) {
 					t.Errorf("error %v", err)
 				}
 			}
-			if _, err := os.Stat(os.Getenv(patStubLog)); !errors.Is(err, os.ErrNotExist) || patPID(s) != 0 {
-				t.Errorf("pat was started: %v", err)
+			if len(patStarts(t)) != 0 || patPID(s) != 0 {
+				t.Errorf("pat was started: %q", patStarts(t))
 			}
 			if s.Pat().Started || logged(s, "", silentLine) != 1 {
 				dumpPat(t, s)
@@ -426,6 +443,29 @@ func TestStopNeedsConfirmInSession(t *testing.T) {
 	}
 }
 
+// patcc's own Pat has stopped answering: it may be busy in a session.
+func TestStopOfAPatThatStoppedAnswering(t *testing.T) {
+	o, addr := patOptions(t, "")
+	s := startSvc(t, o)
+	pid := startPat(t, s)
+	resp, err := http.Get("http://" + addr + "/hang")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	err = s.PatStop(false)
+	wantCode(t, err, "needs_confirm")
+	if err == nil || !strings.Contains(err.Error(), "does not say whether it has a session") {
+		t.Errorf("error %v", err)
+	}
+	if !proc.Alive(pid) || !s.Pat().Started {
+		t.Fatal("Pat was stopped without confirm")
+	}
+	if err := s.PatStop(true); err != nil || proc.Alive(pid) {
+		t.Errorf("%v, alive %v", err, proc.Alive(pid))
+	}
+}
+
 func TestStuckPatIsKilled(t *testing.T) {
 	o, _ := patOptions(t, "stuck")
 	s := startSvc(t, o)
@@ -444,12 +484,13 @@ func TestStuckPatIsKilled(t *testing.T) {
 
 // PatStop while patcc waits to start Pat again.
 func TestStopDuringThePause(t *testing.T) {
-	o, _ := patOptions(t, "")
+	o, addr := patOptions(t, "")
 	o.Timings.BackoffMin = time.Minute
 	s := startSvc(t, o)
 	pid := startPat(t, s)
 	kill(t, pid)
 	eventually(t, 5*time.Second, func() bool { return logged(s, "", "Pat exited") == 1 })
+	servePat(t, addr).SetSession(false, true) // the session of another Pat is no matter here
 	if err := s.PatStop(false); err != nil {
 		t.Fatal(err)
 	}
@@ -539,6 +580,72 @@ func TestPatListenAddress(t *testing.T) {
 	}
 }
 
+func TestPatIsLocal(t *testing.T) {
+	for base, want := range map[string]bool{
+		"http://localhost:9":         true,
+		"http://LOCALHOST:9":         true,
+		"http://127.0.0.1:9":         true,
+		"http://127.1.2.3:9":         true,
+		"http://[::1]:9":             true,
+		"http://192.0.2.1:9":         false,
+		"http://0.0.0.0:9":           false,
+		"http://[2001:db8::1]":       false,
+		"http://localhost.example:9": false,
+		"http://pi:9":                false,
+		"localhost:99999":            false,
+	} {
+		if err := patLocal(base); (err == nil) != want {
+			t.Errorf("patLocal(%q) = %v", base, err)
+		} else if err != nil {
+			wantCode(t, err, "invalid")
+		}
+	}
+}
+
+// The other machine is a documentation address, and nothing is sent to it: the
+// reader of Pat has had its one turn before the address changes to it.
+func TestPatOnAnotherMachineIsNotStarted(t *testing.T) {
+	o, _ := patOptions(t, "")
+	o.Timings.PatPoll = time.Hour
+	var elsewhere atomic.Bool
+	env := o.Env
+	o.Env = func(name string) string {
+		if name == "PATCC_PAT_ADDR" && elsewhere.Load() {
+			return "http://192.0.2.1:45999"
+		}
+		return env(name)
+	}
+	s := startSvc(t, o)
+	eventually(t, 5*time.Second, func() bool { return logged(s, "", "cannot be reached") == 1 })
+	elsewhere.Store(true)
+	began := time.Now()
+	err := s.PatStart()
+	wantCode(t, err, "invalid")
+	if err == nil || !strings.Contains(err.Error(), "on this machine") {
+		t.Errorf("error %v", err)
+	}
+	if took := time.Since(began); took > 500*time.Millisecond {
+		t.Errorf("it took %v, as if the address was asked", took)
+	}
+	if len(patStarts(t)) != 0 || s.Pat().Started {
+		t.Errorf("pat was started: %q", patStarts(t))
+	}
+}
+
+// 0.0.0.0 is no loopback address by its text, and still never leaves this machine.
+func TestWithPatOnAnotherMachine(t *testing.T) {
+	o, _ := patOptions(t, "")
+	o.WithPat = true
+	o.Env = withEnv(o.Env, map[string]string{"PATCC_PAT_ADDR": fmt.Sprintf("http://0.0.0.0:%d", testPort(t))})
+	s := startSvc(t, o)
+	if len(patStarts(t)) != 0 || s.Pat().Started || logged(s, "", "on this machine") != 1 {
+		dumpPat(t, s)
+		t.Error("pat was started, or the log does not have the line once")
+	}
+	add(t, s, dummy("QMX"))
+	waitState(t, s, "QMX", stateReady)
+}
+
 // A Pat of an earlier run is neither stopped nor taken over.
 func TestPatOfEarlierRunIsLeft(t *testing.T) {
 	o, addr := patOptions(t, "")
@@ -604,7 +711,7 @@ func TestSettingsValidation(t *testing.T) {
 	s := startSvc(t, o)
 	for _, in := range []store.Settings{
 		{FirstPort: 80}, {FirstPort: 65536}, {FirstPort: -1},
-		{PatAddr: "not a url"}, {PatAddr: "ftp://x"},
+		{PatAddr: "not a url"}, {PatAddr: "ftp://x"}, {PatAddr: "localhost:99999"},
 	} {
 		wantCode(t, s.UpdateSettings(in), "invalid")
 	}

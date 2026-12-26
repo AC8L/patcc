@@ -69,6 +69,8 @@ func TestNormalize(t *testing.T) {
 		"http://:9/":    "http://localhost:9",
 		"[::1]:9":       "http://[::1]:9",
 		" localhost:9 ": "http://localhost:9",
+		"h:65535":       "http://h:65535",
+		"http://h":      "http://h",
 	} {
 		got, err := patapi.Normalize(in)
 		if err != nil || got != want {
@@ -76,7 +78,8 @@ func TestNormalize(t *testing.T) {
 		}
 	}
 	for _, in := range []string{"", "  ", "http://", "http://h:9/api", "h:9//", "ftp://h:9",
-		"http://h:9?x=1", "http://h:9#x", "http://u@h:9", "h:port"} {
+		"http://h:9?x=1", "http://h:9#x", "http://u@h:9", "h:port",
+		"localhost:99999", "localhost:65536", "localhost:0", "[::1]:99999"} {
 		if got, err := patapi.Normalize(in); err == nil {
 			t.Errorf("Normalize(%q) = %q, want an error", in, got)
 		}

@@ -87,7 +87,7 @@ func (s *Service) startPat(why string) error {
 }
 
 // PatStop stops the Pat that patcc started, and no other. While Pat reports a
-// session it needs confirm.
+// session, or does not say whether it has one, it needs confirm.
 func (s *Service) PatStop(confirm bool) error {
 	end, err := s.begin()
 	if err != nil {
@@ -99,15 +99,19 @@ func (s *Service) PatStop(confirm bool) error {
 	s.mu.Lock()
 	r := s.patRun
 	var c patapi.Client // where that Pat is, which the settings may no longer say
+	var child *proc.Proc
 	if r != nil {
-		c.Base = r.base
+		c.Base, child = r.base, s.patChild
 	}
 	s.mu.Unlock()
 	if r == nil {
 		return notOurs
 	}
-	if err := s.askFirstAt(c, confirm, "stop Pat"); err != nil {
-		return err
+	// Once it has exited, whatever answers there is another Pat.
+	if !exited(child, 0) {
+		if err := s.askFirstAt(c, confirm, "stop Pat"); err != nil {
+			return err
+		}
 	}
 	r.cancel(errors.New("stopped by the operator"))
 	<-r.done
@@ -187,6 +191,9 @@ func (r *patRun) again(ctx context.Context, pause time.Duration, wait *backoff) 
 func (r *patRun) launch(ctx context.Context, why string) (*proc.Proc, error) {
 	s := r.s
 	c := s.patClient()
+	if err := patLocal(c.Base); err != nil {
+		return nil, err
+	}
 	_, err := c.Status(ctx)
 	switch {
 	case ctx.Err() != nil:
@@ -199,15 +206,11 @@ func (r *patRun) launch(ctx context.Context, why string) (*proc.Proc, error) {
 	if err != nil {
 		return nil, err
 	}
-	dialer := net.Dialer{Timeout: dialLimit}
-	conn, err := dialer.DialContext(ctx, "tcp", listen)
-	if err == nil {
-		conn.Close()
-	}
+	silent := listens(ctx, c.Base)
 	switch {
 	case ctx.Err() != nil:
 		return nil, stopReason(ctx)
-	case err == nil:
+	case silent:
 		err := refuse("pat_unreachable", "something is listening at Pat's address %s but does not answer as Pat; nothing started", c.Base)
 		s.log.Add("", "%v", err)
 		return nil, err
@@ -229,23 +232,74 @@ func (r *patRun) launch(ctx context.Context, why string) (*proc.Proc, error) {
 	return child, nil
 }
 
-// patListen is the address for "pat http -a" that makes Pat answer at base.
-func patListen(base string) (string, error) {
+// patURL takes Pat's address apart.
+func patURL(base string) (*url.URL, error) {
 	base, err := patapi.Normalize(base)
 	if err != nil {
-		return "", refuse("invalid", "%v", err)
+		return nil, refuse("invalid", "%v", err)
 	}
 	u, err := url.Parse(base)
 	if err != nil {
-		return "", refuse("invalid", "%v", err)
+		return nil, refuse("invalid", "%v", err)
+	}
+	return u, nil
+}
+
+// hostPort is the host and port of u, with the usual port of its scheme if it
+// names none.
+func hostPort(u *url.URL) string {
+	port := u.Port()
+	switch {
+	case port != "":
+	case u.Scheme == "https":
+		port = "443"
+	default:
+		port = "80"
+	}
+	return net.JoinHostPort(u.Hostname(), port)
+}
+
+// patLocal refuses an address that is not on this machine by its text; no name
+// is looked up. Elsewhere a Pat started here could not listen, and would empty
+// its log at every try.
+func patLocal(base string) error {
+	u, err := patURL(base)
+	if err != nil {
+		return err
+	}
+	host := u.Hostname()
+	if strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback() {
+		return nil
+	}
+	return refuse("invalid", "patcc can start only a Pat on this machine, at localhost or a loopback address, not at %s", base)
+}
+
+// patListen is the address for "pat http -a" that makes Pat answer at base.
+func patListen(base string) (string, error) {
+	u, err := patURL(base)
+	if err != nil {
+		return "", err
 	}
 	if u.Scheme != "http" {
 		return "", refuse("invalid", "patcc cannot start Pat at %s: Pat itself serves only http", base)
 	}
-	if u.Port() == "" {
-		return net.JoinHostPort(u.Hostname(), "80"), nil
+	return hostPort(u), nil
+}
+
+// listens says whether something accepts a connection at Pat's address, be it
+// silent afterwards.
+func listens(ctx context.Context, base string) bool {
+	u, err := patURL(base)
+	if err != nil {
+		return false
 	}
-	return u.Host, nil
+	dialer := net.Dialer{Timeout: dialLimit}
+	conn, err := dialer.DialContext(ctx, "tcp", hostPort(u))
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
 }
 
 // patBin is the program for Pat: the first of env and setting that is given, or
@@ -288,6 +342,11 @@ func exited(child *proc.Proc, limit time.Duration) bool {
 	case <-child.Done():
 		return true
 	case <-time.After(limit):
+	}
+	select { // both may have been ready
+	case <-child.Done():
+		return true
+	default:
 		return false
 	}
 }
