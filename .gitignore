@@ -1,0 +1,16 @@
+# Notes about one private machine; never published
+docs/local/
+
+# Working design and plan documents; kept on this machine only
+docs/superpowers/
+
+# Session tooling
+.remember/
+.claude/
+
+# macOS
+.DS_Store
+
+# Build output
+/patcc
+/dist/
