@@ -54,7 +54,7 @@ func TestArgsKeepsDeviceWithSpaces(t *testing.T) {
 func TestCheckExtraAllowed(t *testing.T) {
 	for _, extra := range []string{
 		"", "--vfo", "-v -v", "-vvv", "--set-conf=timeout=500", "-C timeout=500",
-		"--civaddr=0x94", "-c 0x94",
+		"--civaddr=0x94", "-c 0x94", "--set-conf=timeout=500,retry=2",
 	} {
 		for _, leaveLines := range []bool{false, true} {
 			if err := CheckExtra(extra, leaveLines); err != nil {
@@ -122,5 +122,21 @@ func TestCheckExtraAttachedValueAdvice(t *testing.T) {
 	err := CheckExtra("-Ctimeout=500", false)
 	if err == nil || !strings.Contains(err.Error(), "separate words") {
 		t.Errorf("error = %v, want advice to use separate words", err)
+	}
+}
+
+func TestCheckExtraOwnConfNames(t *testing.T) {
+	for _, c := range []struct{ extra, word string }{
+		{"--set-conf=ptt_type=RTS", "ptt_type=RTS"},
+		{"-C ptt_pathname=/dev/x", "ptt_pathname=/dev/x"},
+		{"--set-conf=timeout=500,rig_pathname=/dev/x", "rig_pathname=/dev/x"},
+		{"--set-c=serial_speed=9600", "serial_speed=9600"},
+	} {
+		for _, leaveLines := range []bool{false, true} {
+			err := CheckExtra(c.extra, leaveLines)
+			if err == nil || !strings.Contains(err.Error(), c.word) {
+				t.Errorf("CheckExtra(%q, %v) = %v, want an error naming %q", c.extra, leaveLines, err, c.word)
+			}
+		}
 	}
 }

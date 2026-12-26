@@ -60,6 +60,21 @@ var ownLong = []string{
 	"--ptt-type", "--ptt-file",
 }
 
+// The same settings under the names --set-conf takes.
+var ownConf = []string{"ptt_type", "ptt_pathname", "rig_pathname", "serial_speed"}
+
+// namesOwnConf reports whether a --set-conf value, a comma-separated list of
+// name=value, sets one of ownConf.
+func namesOwnConf(conf string) bool {
+	for setting := range strings.SplitSeq(conf, ",") {
+		name, _, _ := strings.Cut(setting, "=")
+		if slices.Contains(ownConf, strings.TrimSpace(name)) {
+			return true
+		}
+	}
+	return false
+}
+
 // CheckExtra reports the first word of extra arguments that would set what
 // patcc sets itself: the radio, its device and speed, the keying line, where
 // rigctld listens and, unless leaveLines is set, the state of RTS and DTR.
@@ -100,14 +115,20 @@ func CheckExtra(extra string, leaveLines bool) error {
 			}
 		}
 
-		if !leaveLines && (strings.Contains(conf, "rts_state") || strings.Contains(conf, "dtr_state")) {
-			given := word
-			if !strings.Contains(word, conf) {
-				given += " " + conf
-			}
-			return fmt.Errorf("extra argument %q is not allowed: patcc holds RTS and DTR off "+
-				"unless the radio is set to leave the lines alone", given)
+		var why string
+		switch {
+		case namesOwnConf(conf):
+			why = "patcc sets the keying line, the device and the speed itself"
+		case !leaveLines && (strings.Contains(conf, "rts_state") || strings.Contains(conf, "dtr_state")):
+			why = "patcc holds RTS and DTR off unless the radio is set to leave the lines alone"
+		default:
+			continue
 		}
+		given := word
+		if !strings.Contains(word, conf) {
+			given += " " + conf
+		}
+		return fmt.Errorf("extra argument %q is not allowed: %s", given, why)
 	}
 	return nil
 }
