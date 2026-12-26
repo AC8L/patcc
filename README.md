@@ -62,8 +62,9 @@ up the modems as well as Pat.
 
 ## Requirements (planned)
 
-- macOS, or Linux. Linux includes Raspberry Pi OS on a Raspberry Pi, down to the Pi Zero 2 W. Windows builds are
-  planned but untested.
+- macOS, Linux or Windows. Linux includes Raspberry Pi OS on a Raspberry Pi, down to the Pi Zero 2 W.
+- On Windows the automated tests are planned to run as they do on macOS and Linux, but patcc has not yet
+  been tried there with a real radio, and starting it at login is set up by hand in the first version.
 - [Hamlib](https://hamlib.github.io/) installed, for `rigctl` and `rigctld`. patcc does not bundle it.
 - Pat, for the rig to be added to.
 
