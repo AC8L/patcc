@@ -24,6 +24,7 @@ func sample() File {
 				Keying: "rts", Extra: "--set-conf=x=1", LeaveLines: true, On: true, TCPPort: 45900, InPat: true},
 			{Name: "Радио", Kind: "serial", Model: 1, Keying: "none", TCPPort: 45901},
 		},
+		PatReloadOwed: true,
 	}
 }
 
@@ -72,6 +73,28 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("Load = %+v, want %+v", got, want)
+		}
+	}
+}
+
+func TestPatReloadOwed(t *testing.T) {
+	dir := t.TempDir()
+	path := writeFile(t, dir, `{"version":1,"radios":[]}`) // from before there was such a field
+	f, err := Load(dir)
+	if err != nil || f.PatReloadOwed {
+		t.Fatalf("Load = %+v, %v", f, err)
+	}
+	for _, owed := range []bool{true, false} {
+		f.PatReloadOwed = owed
+		if err := Save(dir, f); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil || strings.Contains(string(data), `"pat_reload_owed": true`) != owed {
+			t.Errorf("file %s, %v; want %v", data, err, owed)
+		}
+		if f, err = Load(dir); err != nil || f.PatReloadOwed != owed {
+			t.Errorf("Load = %+v, %v; want %v", f, err, owed)
 		}
 	}
 }

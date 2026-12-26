@@ -80,10 +80,7 @@ func (s *Service) view(r store.Radio) RadioView {
 	}
 	var detail string
 	v.Pat, detail = s.inPat(r)
-	if v.Detail != "" && detail != "" {
-		v.Detail += "; "
-	}
-	v.Detail += detail
+	v.Detail = join(v.Detail, detail)
 	return v
 }
 

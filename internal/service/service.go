@@ -15,6 +15,7 @@ import (
 
 	"github.com/AC8L/patcc/internal/eventlog"
 	"github.com/AC8L/patcc/internal/hamlib"
+	"github.com/AC8L/patcc/internal/patapi"
 	"github.com/AC8L/patcc/internal/serialports"
 	"github.com/AC8L/patcc/internal/store"
 )
@@ -110,9 +111,15 @@ func New(o Options) (*Service, error) {
 	}
 	bg, stopBg := context.WithCancel(context.Background())
 	return &Service{
-		bg:        bg,
-		stopBg:    stopBg,
-		pat:       patState{owed: map[string]bool{}, notes: map[string]string{}, first: map[string]bool{}},
+		bg:     bg,
+		stopBg: stopBg,
+		pat: patState{
+			owed:    map[string]bool{},
+			owedAll: file.PatReloadOwed,
+			sent:    map[string]patapi.Rig{},
+			notes:   map[string]string{},
+			first:   map[string]bool{},
+		},
 		o:         o,
 		log:       log,
 		run:       runFile{path: filepath.Join(o.StateDir, runFileName)},
@@ -141,12 +148,13 @@ func (s *Service) Start(ctx context.Context) {
 	s.mu.Unlock()
 
 	s.stopLeftovers()
-	s.findHamlib(ctx)
+	s.findHamlib(s.bg) // ends with ctx, and with Close
 	s.startIdle("patcc started")
 }
 
 // Close stops every rigctld the service started, after telling a radio that
-// transmits to stop, and returns when they are gone. It may be called again.
+// transmits to stop, and returns when they are gone and an operator action under
+// way is over. It may be called again.
 func (s *Service) Close() {
 	s.mu.Lock()
 	s.closed = true // from here on startRadio and ready start nothing
@@ -164,6 +172,9 @@ func (s *Service) Close() {
 		<-v.done
 	}
 	s.wg.Wait()
+	// An action under way ends before the log does; a later one is refused.
+	s.op.Lock()
+	defer s.op.Unlock()
 	s.log.Close()
 }
 
@@ -209,7 +220,7 @@ func (s *Service) RescanHamlib() error {
 		return err
 	}
 	defer end()
-	if err := s.findHamlib(context.Background()); err != nil {
+	if err := s.findHamlib(s.bg); err != nil {
 		return err
 	}
 	s.startIdle("Hamlib was found")

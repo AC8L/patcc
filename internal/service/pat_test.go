@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -31,6 +33,9 @@ type testPat struct {
 	mu           sync.Mutex
 	down, refuse bool
 	failNext     bool   // the next request gets a 500
+	fail         string // requests with this method and path, or this path, get a 500
+	lose         bool   // a new config is taken, and the connection ends without an answer
+	thenDown     bool   // after that Pat is away
 	onPut        func() // called before a new config is taken
 }
 
@@ -46,7 +51,10 @@ func newPat(t *testing.T, config string) *testPat {
 	handler := p.Handler()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.mu.Lock()
-		down, refuse, fail, onPut := p.down, p.refuse, p.failNext, p.onPut
+		down, refuse, onPut := p.down, p.refuse, p.onPut
+		fail := p.failNext || p.fail != "" && strings.HasSuffix(r.Method+" "+r.URL.Path, p.fail)
+		lose := p.lose && r.Method == http.MethodPut
+		p.down = p.down || lose && p.thenDown
 		p.failNext = false
 		p.mu.Unlock()
 		switch put := r.Method == http.MethodPut; {
@@ -58,6 +66,9 @@ func newPat(t *testing.T, config string) *testPat {
 		case put && refuse:
 			http.Error(w, "not allowed", http.StatusForbidden)
 			return
+		case lose:
+			handler.ServeHTTP(httptest.NewRecorder(), r)
+			panic(http.ErrAbortHandler)
 		case put && onPut != nil:
 			onPut()
 		}
@@ -735,5 +746,263 @@ func TestCloseDuringPatRequest(t *testing.T) {
 	s.Close()
 	if took := time.Since(began); took > 3*time.Second {
 		t.Errorf("Close took %v", took)
+	}
+}
+
+// Pat takes the new config, but its answer is lost.
+func TestLostAnswerToPut(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	p.set(func(p *testPat) { p.lose = true })
+
+	v := addInPat(t, s, "QMX+")
+	if !v.InPat || p.Puts() != 1 || p.Reloads() != 1 || logged(s, "QMX+", "not added") != 0 {
+		t.Errorf("add: %d puts, %d reloads, %v", p.Puts(), p.Reloads(), s.Log("QMX+", 0))
+	}
+	v, err := s.Move("QMX+", 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Pat != "in_pat" || p.Puts() != 2 || p.Reloads() != 2 || logged(s, "QMX+", "not changed") != 0 {
+		t.Errorf("move: view %+v, %d puts, %d reloads", v, p.Puts(), p.Reloads())
+	}
+	if v, err = s.EditRadio("QMX+", dummy("QMX"), false); err != nil {
+		t.Fatal(err)
+	}
+	if !v.InPat || v.Pat != "in_pat" || p.Reloads() != 3 || logged(s, "QMX", "stays in Pat") != 0 {
+		t.Errorf("rename: view %+v, %v", v, s.Log("QMX", 0))
+	}
+	if err := s.RemoveRadio("QMX", true); err != nil {
+		t.Fatal(err)
+	}
+	if p.Puts() != 4 || p.Reloads() != 4 || logged(s, "QMX", "stays in Pat") != 0 {
+		t.Errorf("remove: %d puts, %d reloads, %v", p.Puts(), p.Reloads(), s.Log("QMX", 0))
+	}
+}
+
+func TestUnknownOutcomeOfFirstAdd(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	p.set(func(p *testPat) { p.lose, p.thenDown = true, true })
+	add(t, s, dummy("QMX+"))
+	eventually(t, 5*time.Second, func() bool { return logged(s, "QMX+", "not known whether") == 1 })
+	if logged(s, "QMX+", "not added") != 0 || !s.Pat().NeedsApply {
+		t.Errorf("%+v, log %v", s.Pat(), s.Log("QMX+", 0))
+	}
+	p.set(func(p *testPat) { p.lose, p.thenDown, p.down = false, false, false })
+	v := waitPat(t, s, "QMX+", "not_in_pat")
+	if strings.Contains(v.Detail, "taken in Pat") || v.Detail == "" {
+		t.Errorf("detail %q", v.Detail)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if p.Puts() != 1 || p.Reloads() != 0 || get(t, s, "QMX+").InPat {
+		t.Error("something was done without the operator")
+	}
+	if err := s.PatAddRig("QMX+"); err != nil {
+		t.Fatal(err)
+	}
+	if v := get(t, s, "QMX+"); !v.InPat || v.Pat != "in_pat" || p.Puts() != 1 || p.Reloads() != 1 {
+		t.Errorf("view %+v, %d puts, %d reloads", v, p.Puts(), p.Reloads())
+	}
+}
+
+// Only the very entry that patcc sent is taken for its own.
+func TestUnknownOutcomeAndAnotherRig(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	p.set(func(p *testPat) { p.lose, p.thenDown = true, true })
+	v := add(t, s, dummy("QMX+"))
+	eventually(t, 5*time.Second, func() bool { return logged(s, "QMX+", "not known whether") == 1 })
+	p.set(func(p *testPat) { p.lose, p.thenDown, p.down = false, false, false })
+	for _, field := range [][2]string{{"address", "192.168.1.21:4532"}, {"network", "unix"}, {"VFO", "A"}} {
+		p.edit(t, func(c patapi.Config) {
+			c.SetRig("QMX+", v.Address)
+			c["hamlib_rigs"].(map[string]any)["QMX+"].(map[string]any)[field[0]] = field[1]
+		})
+		puts := p.Puts()
+		wantCode(t, s.PatAddRig("QMX+"), "name_taken")
+		if p.Puts() != puts {
+			t.Errorf("%s: another rig was changed", field[0])
+		}
+	}
+}
+
+// What was read before a write of unknown outcome is not shown after it.
+func TestUnknownOutcomeHidesOldConfig(t *testing.T) {
+	p := newPat(t, patConfig)
+	o := p.options(t)
+	o.Timings.PatPoll = time.Hour
+	s := startSvc(t, o)
+	eventually(t, 5*time.Second, func() bool { return s.Pat().Reachable })
+	addInPat(t, s, "QMX+")
+	p.set(func(p *testPat) { p.lose, p.thenDown = true, true })
+	if v, err := s.Move("QMX+", 0, false); err != nil || v.Pat != "unknown" {
+		t.Errorf("Pat %q, %v", v.Pat, err)
+	}
+}
+
+func TestUnknownOutcomeOfMove(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	addInPat(t, s, "QMX+")
+	p.set(func(p *testPat) { p.lose, p.thenDown = true, true })
+	if _, err := s.Move("QMX+", 0, false); err != nil {
+		t.Fatal(err)
+	}
+	if logged(s, "QMX+", "not known whether") != 1 || logged(s, "QMX+", "not changed") != 0 || !s.Pat().NeedsApply {
+		t.Errorf("%+v, log %v", s.Pat(), s.Log("QMX+", 0))
+	}
+	p.set(func(p *testPat) { p.lose, p.thenDown, p.down = false, false, false })
+	waitPat(t, s, "QMX+", "pending")
+	if p.Reloads() != 1 {
+		t.Error("Pat was reloaded without the operator")
+	}
+	if err := s.PatAddRig("QMX+"); err != nil {
+		t.Fatal(err)
+	}
+	if v := get(t, s, "QMX+"); v.Pat != "in_pat" || p.Puts() != 2 || p.Reloads() != 2 || s.Pat().NeedsApply {
+		t.Errorf("view %+v, %d puts, %d reloads", v, p.Puts(), p.Reloads())
+	}
+}
+
+func TestOwedReloadSurvivesRestart(t *testing.T) {
+	p := newPat(t, patConfig)
+	o := p.options(t)
+	s := startSvc(t, o)
+	eventually(t, 5*time.Second, func() bool { return s.Pat().Reachable })
+	p.SetSession(false, true)
+	add(t, s, dummy("QMX+"))
+	eventually(t, 5*time.Second, func() bool { return logged(s, "QMX+", "not reloaded yet") == 1 })
+	s.Close()
+	stored := func() bool {
+		f, err := store.Load(o.ConfigDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.PatReloadOwed
+	}
+	if !stored() {
+		t.Error("not stored")
+	}
+
+	p.SetSession(false, false)
+	s = startSvc(t, o)
+	if !s.Pat().NeedsApply {
+		t.Error("forgotten by the restart")
+	}
+	waitPat(t, s, "QMX+", "pending")
+	if p.Reloads() != 0 {
+		t.Error("Pat was reloaded without the operator")
+	}
+	if err := s.PatApply(); err != nil {
+		t.Fatal(err)
+	}
+	if get(t, s, "QMX+").Pat != "in_pat" || s.Pat().NeedsApply || stored() || p.Reloads() != 1 {
+		t.Errorf("%+v, stored %v, %d reloads", s.Pat(), stored(), p.Reloads())
+	}
+}
+
+func TestErrorAnswersOfPat(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	addInPat(t, s, "QMX+")
+	p.edit(t, func(c patapi.Config) { c.RemoveRig("QMX+") })
+	for _, request := range []string{"PUT /api/config", "GET /api/config"} {
+		p.set(func(p *testPat) { p.fail = request })
+		err := s.PatAddRig("QMX+")
+		wantCode(t, err, "pat_refused")
+		if err == nil || !strings.Contains(err.Error(), "500") {
+			t.Errorf("%s: message %v", request, err)
+		}
+	}
+	// Pat answers, although not with its config.
+	eventually(t, 5*time.Second, func() bool { return strings.Contains(get(t, s, "QMX+").Detail, "GET /api/config") })
+	if v := s.Pat(); !v.Reachable {
+		t.Errorf("%+v", v)
+	}
+	if v := get(t, s, "QMX+"); v.Pat != "unknown" || !strings.Contains(v.Detail, "500") {
+		t.Errorf("view %+v", v)
+	}
+	// Without the status the rigs are known all the same.
+	p.set(func(p *testPat) { p.fail = "/api/status" })
+	v := waitPat(t, s, "QMX+", "not_in_pat")
+	if !s.Pat().Reachable || !strings.Contains(v.Detail, "GET /api/status") {
+		t.Errorf("%+v, view %+v", s.Pat(), v)
+	}
+	wantCode(t, s.PatApply(), "pat_refused")
+}
+
+// Close waits for an action that is writing to Pat, so that the log has it.
+func TestCloseWaitsForAction(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	addInPat(t, s, "QMX+")
+	writing, goOn := make(chan struct{}), make(chan struct{})
+	p.set(func(p *testPat) { p.onPut = func() { close(writing); <-goOn } })
+	moved := make(chan error, 1)
+	go func() { _, err := s.Move("QMX+", 0, false); moved <- err }()
+	<-writing
+	closed := make(chan struct{})
+	go func() { s.Close(); close(closed) }()
+	select {
+	case <-closed:
+		t.Error("Close did not wait")
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(goOn)
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close hangs")
+	}
+	if err := <-moved; err != nil {
+		t.Error(err)
+	}
+	data, err := os.ReadFile(filepath.Join(s.o.StateDir, "patcc.log"))
+	if err != nil || strings.Count(string(data), "Pat reloaded for rig") != 2 {
+		t.Errorf("log file %s, %v", data, err)
+	}
+}
+
+// Close while an action waits for a supervisor to stop.
+func TestCloseDuringStop(t *testing.T) {
+	dir, _ := stubHamlib(t, "silent")
+	s := newSvc(t, dir)
+	add(t, s, dummy("QMX+"))
+	eventually(t, 5*time.Second, func() bool { return logged(s, "QMX+", "rigctld started") == 1 })
+	off := make(chan struct{})
+	go func() { s.SetOn("QMX+", false, true); close(off) }()
+	eventually(t, 5*time.Second, func() bool { return logged(s, "QMX+", "switched off") == 1 })
+	closed := make(chan struct{})
+	go func() { s.Close(); s.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Close hangs")
+	}
+	<-off
+}
+
+func TestOwnRigThatCannotBeStored(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	aside := s.o.ConfigDir + "-aside"
+	p.set(func(p *testPat) {
+		p.onPut = func() { // from now on the file cannot be saved
+			if os.Rename(s.o.ConfigDir, aside) == nil {
+				os.WriteFile(s.o.ConfigDir, nil, 0o600)
+			}
+		}
+	})
+	add(t, s, dummy("QMX+"))
+	eventually(t, 5*time.Second, func() bool { return logged(s, "QMX+", "could not store") == 1 })
+	if logged(s, "QMX+", "not added to Pat")+logged(s, "QMX+", "stays in Pat") != 0 {
+		t.Errorf("the log contradicts itself: %v", s.Log("QMX+", 0))
+	}
+	// Once the file can be saved the operator can put that right.
+	if err := os.Remove(s.o.ConfigDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(aside, s.o.ConfigDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PatAddRig("QMX+"); err != nil {
+		t.Fatal(err)
+	}
+	if v := get(t, s, "QMX+"); !v.InPat || v.Pat != "in_pat" || p.Puts() != 1 {
+		t.Errorf("view %+v, %d puts", v, p.Puts())
 	}
 }

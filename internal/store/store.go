@@ -46,6 +46,9 @@ type File struct {
 	Version  int      `json:"version"` // 1
 	Settings Settings `json:"settings"`
 	Radios   []Radio  `json:"radios"`
+
+	// PatReloadOwed: Pat's config was changed and Pat has not read it again yet.
+	PatReloadOwed bool `json:"pat_reload_owed"`
 }
 
 // Load reads the stored file in dir. A missing file is an empty one. A file

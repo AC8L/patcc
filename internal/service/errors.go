@@ -4,8 +4,7 @@ import "fmt"
 
 // Error is a refusal that the page and the command line explain to the
 // operator. Any other error from this package is a failure of patcc itself,
-// such as a stored file that cannot be written, or of Pat, such as an answer of
-// 500.
+// such as a stored file that cannot be written.
 type Error struct{ Code, Msg string }
 
 func (e *Error) Error() string { return e.Msg }

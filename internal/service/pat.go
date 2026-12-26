@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/http"
 	"slices"
 	"strings"
 
@@ -40,13 +39,25 @@ type PatView struct {
 
 // patState is what patcc knows of Pat. Service.mu guards it.
 type patState struct {
-	asked     bool // at least once
-	reachable bool // config and status could be read
+	asked     bool   // at least once
+	reachable bool   // it answered, if only with an error
+	answer    string // that error
 	session   bool
+	known     bool // whether the config could be read, and so rigs holds
 	rigs      []patapi.Rig
 	writes    int // counts them, so that a config read before one is not used after it
 
-	owed  map[string]bool   // rigs changed in Pat's config since Pat was last reloaded
+	// Rigs changed in Pat's config since Pat was last reloaded. Whether there
+	// are any is kept in the stored file too; owedAll is set when an earlier run
+	// of patcc left it there, and then any rig may be one of them.
+	owed    map[string]bool
+	owedAll bool
+
+	// sent holds, by radio, the rig of a write after which patcc could not make
+	// sure or could not store that the rig is its own. It serves only to know
+	// that very rig again when the operator has it added.
+	sent map[string]patapi.Rig
+
 	notes map[string]string // by radio: why Pat did not take its rig
 
 	// first holds the radios whose rig is still to be added for the first time:
@@ -55,12 +66,22 @@ type patState struct {
 	first map[string]bool
 }
 
-// reached notes whether Pat could be read, and reports whether that is news. The
-// caller holds mu.
-func (p *patState) reached(ok bool) (news bool) {
-	news = !p.asked || p.reachable != ok
-	p.asked, p.reachable = true, ok
+// reached notes whether Pat answered, and with what error if so, and reports
+// whether that is news. The caller holds mu.
+func (p *patState) reached(ok bool, answer string) (news bool) {
+	news = !p.asked || p.reachable != ok || p.answer != answer
+	p.asked, p.reachable, p.answer = true, ok, answer
 	return news
+}
+
+// reloadOwed says whether Pat is still to be reloaded. The caller holds mu.
+func (p *patState) reloadOwed() bool { return p.owedAll || len(p.owed) > 0 }
+
+// isSent says whether rig is the one that patcc sent for its radio without
+// learning what became of it. The caller holds mu.
+func (p *patState) isSent(rig patapi.Rig) bool {
+	sent, ok := p.sent[rig.Name]
+	return ok && rig == sent && rig.VFO == ""
 }
 
 // patAddr is Pat's address: the first of these that is given, or the default.
@@ -88,7 +109,7 @@ func (s *Service) Pat() PatView {
 		Addr:       addr,
 		Reachable:  s.pat.reachable,
 		Session:    s.pat.session,
-		NeedsApply: len(s.pat.owed) > 0,
+		NeedsApply: s.pat.reloadOwed(),
 		OtherRigs:  s.otherRigs(s.pat.rigs),
 		Output:     []string{},
 	}
@@ -108,21 +129,33 @@ func (s *Service) otherRigs(rigs []patapi.Rig) []patapi.Rig {
 // inPat says how a radio's rig in Pat is, and why it is not there if that is
 // known. The caller holds mu.
 func (s *Service) inPat(r store.Radio) (state, detail string) {
-	if !s.pat.reachable {
-		return patUnknown, ""
+	if !s.pat.reachable || !s.pat.known {
+		return patUnknown, s.pat.answer
 	}
 	i := slices.IndexFunc(s.pat.rigs, func(rig patapi.Rig) bool { return rig.Name == r.Name })
 	switch {
+	case i >= 0 && !r.InPat && s.pat.isSent(s.pat.rigs[i]):
+		state, detail = patLacksIt, "Pat has the rig, but patcc is not sure of it; add it to Pat again"
 	case i >= 0 && !r.InPat:
-		return patLacksIt, fmt.Sprintf("the name %q is taken in Pat", r.Name)
+		state, detail = patLacksIt, fmt.Sprintf("the name %q is taken in Pat", r.Name)
 	case i < 0:
-		return patLacksIt, s.pat.notes[r.Name]
+		state, detail = patLacksIt, s.pat.notes[r.Name]
 	case s.pat.rigs[i].Network != "tcp" || s.pat.rigs[i].Address != address(r.TCPPort):
-		return patDiffers, s.pat.notes[r.Name]
-	case s.pat.owed[r.Name]:
-		return patPending, ""
+		state, detail = patDiffers, s.pat.notes[r.Name]
+	case s.pat.owedAll || s.pat.owed[r.Name]:
+		state = patPending
+	default:
+		state = patHasIt
 	}
-	return patHasIt, ""
+	return state, join(detail, s.pat.answer)
+}
+
+// join puts two remarks after each other, either of which may be "".
+func join(a, b string) string {
+	if a != "" && b != "" {
+		a += "; "
+	}
+	return a + b
 }
 
 // forgetPat drops what is kept about Pat for a radio whose name is no longer in
@@ -130,6 +163,7 @@ func (s *Service) inPat(r store.Radio) (state, detail string) {
 func (s *Service) forgetPat(name string) {
 	delete(s.pat.first, name)
 	delete(s.pat.notes, name)
+	delete(s.pat.sent, name)
 }
 
 // readPat reads Pat every PatPoll until the service ends. It never writes.
@@ -148,12 +182,17 @@ func (s *Service) lookAtPat() {
 
 	c := s.patClient()
 	config, err := c.Config(s.bg)
+	known := err == nil
 	var status patapi.Status
-	if err == nil {
+	if known {
 		status, err = c.Status(s.bg)
 	}
 	if s.bg.Err() != nil {
 		return // that ended the request
+	}
+	var answer string
+	if isAnswer(err) {
+		answer = err.Error()
 	}
 
 	s.mu.Lock()
@@ -161,12 +200,14 @@ func (s *Service) lookAtPat() {
 		s.mu.Unlock()
 		return // out of date
 	}
-	changed := s.pat.reached(err == nil)
-	s.pat.session, s.pat.rigs = status.Session(), config.Rigs()
+	news := s.pat.reached(err == nil || answer != "", answer)
+	s.pat.session, s.pat.known, s.pat.rigs = status.Session(), known, config.Rigs()
 	s.mu.Unlock()
 
 	switch {
-	case !changed:
+	case !news:
+	case answer != "":
+		s.log.Add("", "Pat answers at %s, but with an error: %s", c.Base, answer)
 	case err != nil:
 		s.log.Add("", "%v", patError(c, err))
 	default:
@@ -174,17 +215,19 @@ func (s *Service) lookAtPat() {
 	}
 }
 
-// patError explains a failed request to Pat. Only an answer of 403 is a
-// refusal, and only no answer at all means that Pat cannot be reached.
-func patError(c patapi.Client, err error) error {
+// isAnswer says whether a failed request to Pat was answered, with an error.
+func isAnswer(err error) bool {
 	var answer *patapi.StatusError
-	switch {
-	case !errors.As(err, &answer):
-		return refuse("pat_unreachable", "Pat cannot be reached at %s: %v", c.Base, err)
-	case answer.Code == http.StatusForbidden:
+	return errors.As(err, &answer)
+}
+
+// patError explains a failed request to Pat: any answer is a refusal, and only
+// no answer means that Pat cannot be reached.
+func patError(c patapi.Client, err error) error {
+	if isAnswer(err) {
 		return refuse("pat_refused", "%v", err)
 	}
-	return err
+	return refuse("pat_unreachable", "Pat cannot be reached at %s: %v", c.Base, err)
 }
 
 // askFirst refuses an action without confirm while Pat reports a session. Pat
@@ -270,7 +313,7 @@ func (s *Service) firstAdd(name string) {
 	if !due || err != nil || r.InPat {
 		return
 	}
-	if err := s.addRig(r); err != nil {
+	if logged, err := s.addRig(r); err != nil && !logged {
 		s.log.Add(name, "rig %q not added to Pat: %v", name, err)
 	}
 }
@@ -287,24 +330,41 @@ func (s *Service) PatAddRig(name string) error {
 	if err != nil {
 		return err
 	}
-	return s.addRig(r)
+	_, err = s.addRig(r)
+	return err
 }
 
 // addRig gives Pat the rig of a radio, unless Pat has it already or has one of
-// that name which patcc did not create. The caller holds op.
-func (s *Service) addRig(r store.Radio) error {
+// that name which patcc did not create. The results are those of writePat. The
+// caller holds op.
+func (s *Service) addRig(r store.Radio) (logged bool, err error) {
 	want := patapi.Rig{Name: r.Name, Network: "tcp", Address: address(r.TCPPort)}
-	return s.writePat(r.Name, func(c patapi.Config) (string, error) {
+	var asWanted patapi.Config // Pat's, when there is nothing to write
+	logged, err = s.writePat(r.Name, func(c patapi.Config) (string, error) {
 		have, ok := c.Rig(r.Name)
-		if ok && !r.InPat {
+		s.mu.Lock()
+		own := r.InPat || s.pat.isSent(have)
+		s.mu.Unlock()
+		if ok && !own {
 			return "", refuse("name_taken", "the name %q is taken in Pat", r.Name)
 		}
 		if ok && have == want {
+			asWanted = c
 			return "", nil
 		}
 		c.SetRig(r.Name, want.Address)
 		return fmt.Sprintf("rig %q in Pat set to %s", r.Name, want.Address), nil
 	})
+	if err != nil || asWanted == nil {
+		return logged, err
+	}
+	s.mu.Lock()
+	settled := r.InPat && !s.pat.owedAll && !s.pat.owed[r.Name]
+	s.mu.Unlock()
+	if settled {
+		return false, nil
+	}
+	return s.patTook(s.patClient(), r.Name, asWanted)
 }
 
 // changeRig gives the rig of a radio its new name, its new address or both. If
@@ -313,7 +373,7 @@ func (s *Service) addRig(r store.Radio) error {
 // Pat: until Pat has the new name, a rig of that name is not patcc's.
 func (s *Service) changeRig(old, r store.Radio) {
 	renamed, moved := r.Name != old.Name, r.TCPPort != old.TCPPort
-	err := s.writePat(r.Name, func(c patapi.Config) (string, error) {
+	logged, err := s.writePat(r.Name, func(c patapi.Config) (string, error) {
 		var did []string
 		if renamed {
 			if _, taken := c.Rig(r.Name); taken {
@@ -335,7 +395,7 @@ func (s *Service) changeRig(old, r store.Radio) {
 		return strings.Join(did, "; "), nil
 	})
 	switch {
-	case err == nil:
+	case err == nil || logged:
 	case renamed:
 		s.log.Add(r.Name, "rig %q stays in Pat under that name, among the rigs patcc does not run; %q is not in Pat: %v", old.Name, r.Name, err)
 	default:
@@ -346,7 +406,7 @@ func (s *Service) changeRig(old, r store.Radio) {
 // removeRig takes the rig of a radio that is gone out of Pat, and out of the
 // transports that named it. The caller holds op.
 func (s *Service) removeRig(name string) {
-	err := s.writePat(name, func(c patapi.Config) (string, error) {
+	logged, err := s.writePat(name, func(c patapi.Config) (string, error) {
 		_, had := c.Rig(name)
 		cleared := c.RemoveRig(name)
 		var did []string
@@ -358,7 +418,7 @@ func (s *Service) removeRig(name string) {
 		}
 		return strings.Join(did, "; "), nil
 	})
-	if err != nil {
+	if err != nil && !logged {
 		s.log.Add(name, "rig %q stays in Pat, among the rigs patcc does not run: %v", name, err)
 	}
 }
@@ -368,56 +428,134 @@ func (s *Service) removeRig(name string) {
 // it, unless there is a session. change returns what it did for the log, or ""
 // when there is nothing to write. The caller holds op, for an operator's action.
 //
-// The error is nil once Pat has the config, also when the reload is still owed.
-func (s *Service) writePat(name string, change func(patapi.Config) (string, error)) error {
+// The error is nil once Pat has the config and that is stored, also when the
+// reload is still owed. With an error, logged says that Pat has the change or
+// may have it, and that the log tells so; otherwise Pat is as it was.
+func (s *Service) writePat(name string, change func(patapi.Config) (string, error)) (logged bool, err error) {
 	c := s.patClient()
 	config, err := c.Config(s.bg)
 	if err != nil {
-		return patError(c, err)
+		return false, patError(c, err)
 	}
 	did, err := change(config)
 	if err != nil || did == "" {
-		return err
+		return false, err
 	}
 	// From here Close does not cut it short: patcc must know what Pat took.
 	ctx := context.WithoutCancel(s.bg)
-	if err := c.PutConfig(ctx, config); err != nil {
-		var answer *patapi.StatusError
+	err = c.PutConfig(ctx, config)
+	if isAnswer(err) {
 		s.mu.Lock()
-		if _, missing := s.radio(name); missing == nil && errors.As(err, &answer) {
+		if _, missing := s.radio(name); missing == nil {
 			s.pat.notes[name] = fmt.Sprintf("the rig is not as it should be in Pat: %v", err)
 		}
 		s.mu.Unlock()
-		return patError(c, err)
+		return false, patError(c, err)
+	}
+	if err != nil {
+		// Pat may have taken the config although its answer did not arrive.
+		s.remember(name, config)
+		now, readErr := c.Config(ctx)
+		if readErr != nil {
+			return true, s.unknownOutcome(c, name, did, err)
+		}
+		if !sameRig(now, config, name) {
+			return false, patError(c, err)
+		}
+		config = now
 	}
 	s.log.Add(name, "%s", did)
+	return s.patTook(c, name, config)
+}
 
-	// The rig is patcc's before the page can see it in Pat.
-	_, have := config.Rig(name)
-	var saveErr error
-	if r, err := s.lookup(name); err == nil && r.InPat != have {
-		saveErr = s.replace(name, func(r *store.Radio) { r.InPat = have })
+// sameRig says whether two configs agree on the rig called name and on the
+// transports that use it.
+func sameRig(a, b patapi.Config, name string) bool {
+	rigA, inA := a.Rig(name)
+	rigB, inB := b.Rig(name)
+	return inA == inB && rigA == rigB && slices.Equal(a.TransportsUsing(name), b.TransportsUsing(name))
+}
+
+// remember keeps the rig that was sent for a radio, for isSent.
+func (s *Service) remember(name string, config patapi.Config) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.radio(name); err != nil {
+		return
 	}
+	if rig, ok := config.Rig(name); ok {
+		s.pat.sent[name] = rig
+	}
+}
+
+// unknownOutcome notes that Pat may have taken a change. If it has, it needs a
+// reload. What was read of Pat's config before says nothing any more.
+func (s *Service) unknownOutcome(c patapi.Client, name, did string, cause error) error {
 	s.mu.Lock()
 	s.pat.writes++
-	news := s.pat.reached(true)
-	s.pat.rigs = config.Rigs()
+	s.pat.known = false
+	s.pat.owed[name] = true
+	s.mu.Unlock()
+	s.storeOwed()
+	s.log.Add(name, "Pat did not answer, so it is not known whether it took this: %s: %v", did, cause)
+	return refuse("pat_unreachable", "Pat at %s did not answer, so it is not known whether it took this: %s: %v", c.Base, did, cause)
+}
+
+// patTook follows a change to the rig called name that Pat has in its config:
+// it stores that the rig is patcc's and has Pat reload. The results are those of
+// writePat. The caller holds op.
+func (s *Service) patTook(c patapi.Client, name string, config patapi.Config) (logged bool, err error) {
+	// The rig is patcc's before the page can see it in Pat.
+	_, have := config.Rig(name)
+	saveErr := s.update(func(f *store.File) {
+		f.PatReloadOwed = true
+		for i := range f.Radios {
+			if f.Radios[i].Name == name {
+				f.Radios[i].InPat = have
+			}
+		}
+	})
+	if saveErr != nil {
+		s.remember(name, config)
+	}
+
+	s.mu.Lock()
+	s.pat.writes++
+	news := s.pat.reached(true, "")
+	s.pat.known, s.pat.rigs = true, config.Rigs()
 	s.pat.owed[name] = true
 	delete(s.pat.notes, name)
+	if saveErr == nil {
+		delete(s.pat.sent, name)
+	}
 	s.mu.Unlock()
 	if news {
 		s.log.Add("", patAnswers, c.Base)
 	}
 
-	if _, err := s.reloadPat(ctx, c); err != nil {
+	if _, err := s.reloadPat(context.WithoutCancel(s.bg), c); err != nil {
 		s.log.Add(name, "Pat not reloaded yet for rig %q; apply it later: %v", name, err)
 	} else {
 		s.log.Add(name, "Pat reloaded for rig %q", name)
 	}
 	if saveErr != nil {
-		return fmt.Errorf("Pat has the rig, but that could not be stored: %w", saveErr)
+		s.log.Add(name, "Pat has taken the change of rig %q, but patcc could not store that: %v", name, saveErr)
+		return true, fmt.Errorf("Pat has taken the change of rig %q, but patcc could not store that: %w", name, saveErr)
 	}
-	return nil
+	return false, nil
+}
+
+// storeOwed puts into the stored file whether a reload of Pat is owed.
+func (s *Service) storeOwed() {
+	s.mu.Lock()
+	same := s.file.PatReloadOwed == s.pat.reloadOwed()
+	s.mu.Unlock()
+	if same {
+		return
+	}
+	if err := s.update(func(f *store.File) { f.PatReloadOwed = s.pat.reloadOwed() }); err != nil {
+		s.log.Add("", "patcc could not store whether Pat needs a reload: %v", err)
+	}
 }
 
 // reloadPat has Pat read its config again, unless Pat reports a session or
@@ -429,18 +567,22 @@ func (s *Service) reloadPat(ctx context.Context, c patapi.Client) (applied []str
 		err = c.Reload(ctx)
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	switch {
 	case status.Session():
+		s.mu.Lock()
 		s.pat.session = true
+		s.mu.Unlock()
 		return nil, refuse("pat_session", "Pat is in a Winlink session")
 	case err != nil:
 		return nil, patError(c, err)
 	}
+	s.mu.Lock()
 	s.pat.session = false
 	applied = slices.Sorted(maps.Keys(s.pat.owed))
 	clear(s.pat.owed)
+	s.pat.owedAll = false
+	s.mu.Unlock()
+	s.storeOwed()
 	return applied, nil
 }
 
@@ -457,10 +599,10 @@ func (s *Service) PatApply() error {
 	if err != nil {
 		return err
 	}
-	what := "no change was waiting"
+	var changed string
 	if len(applied) > 0 {
-		what = fmt.Sprintf("changed rigs: %q", applied)
+		changed = fmt.Sprintf(" for rigs %q", applied)
 	}
-	s.log.Add("", "Pat reloaded by the operator (%s)", what)
+	s.log.Add("", "Pat reloaded by the operator%s", changed)
 	return nil
 }
