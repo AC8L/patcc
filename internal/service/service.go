@@ -158,7 +158,7 @@ func (s *Service) Start(ctx context.Context) {
 	s.startIdle("patcc started")
 	if s.withPat() {
 		s.radiosTried()
-		if err := s.startPat("patcc started"); err != nil {
+		if err := s.startPat("patcc started"); err != nil && !isSilent(err) { // that is logged
 			s.log.Add("", "Pat not started: %v", err)
 		}
 	}

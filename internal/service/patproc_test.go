@@ -307,6 +307,75 @@ func TestNoRestartBesideAnotherPat(t *testing.T) {
 	}
 }
 
+// silent listens at addr, takes every connection and never answers.
+func silent(t *testing.T, addr string) {
+	t.Helper()
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+		}
+	}()
+	t.Cleanup(func() {
+		l.Close()
+		<-done
+	})
+}
+
+const silentLine = "something is listening at Pat's address"
+
+// A Pat that is slow to answer is not an absent one.
+func TestSilentPatIsNotAbsent(t *testing.T) {
+	for _, withPat := range []bool{false, true} {
+		t.Run(fmt.Sprintf("with pat %v", withPat), func(t *testing.T) {
+			o, addr := patOptions(t, "")
+			silent(t, addr)
+			o.WithPat = withPat
+			s := startSvc(t, o)
+			if !withPat {
+				err := s.PatStart()
+				wantCode(t, err, "pat_unreachable")
+				if err == nil || !strings.Contains(err.Error(), silentLine) {
+					t.Errorf("error %v", err)
+				}
+			}
+			if _, err := os.Stat(os.Getenv(patStubLog)); !errors.Is(err, os.ErrNotExist) || patPID(s) != 0 {
+				t.Errorf("pat was started: %v", err)
+			}
+			if s.Pat().Started || logged(s, "", silentLine) != 1 {
+				dumpPat(t, s)
+				t.Error("Started is set, or the log does not have the line once")
+			}
+		})
+	}
+}
+
+// The silent listener takes the address in the pause after patcc's own Pat exits.
+func TestNoRestartBesideASilentPat(t *testing.T) {
+	o, addr := patOptions(t, "")
+	o.Timings.BackoffMin = time.Second
+	s := startSvc(t, o)
+	pid := startPat(t, s)
+	kill(t, pid)
+	eventually(t, 5*time.Second, func() bool { return logged(s, "", "Pat exited") == 1 })
+	silent(t, addr)
+	eventually(t, 15*time.Second, func() bool { return !s.Pat().Started })
+	if patPID(s) != pid || len(patStarts(t)) != 1 || logged(s, "", silentLine) != 1 {
+		dumpPat(t, s)
+		t.Error("patcc did not leave it at the silent listener")
+	}
+	wantCode(t, s.PatStop(true), "invalid")
+}
+
 func TestStopUsesInterrupt(t *testing.T) {
 	o, _ := patOptions(t, "")
 	o.Timings.PatStopGrace = 10 * time.Second

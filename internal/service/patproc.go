@@ -17,6 +17,10 @@ import (
 // first interrupt only ends its session if it has one.
 const secondInterrupt = 3 * time.Second
 
+// dialLimit is how long patcc tries to connect to an address where no Pat
+// answered, to see whether something is there all the same.
+const dialLimit = time.Second
+
 // patRun keeps the Pat that patcc started running. Only its own goroutine
 // starts and stops that Pat.
 type patRun struct {
@@ -31,7 +35,15 @@ type patRun struct {
 // errPatRuns means that a Pat answers which this patRun did not start.
 var errPatRuns = errors.New("Pat is already running")
 
-// PatStart starts Pat, unless one answers at Pat's address already.
+// isSilent says whether launch started nothing because something listens at
+// Pat's address without answering.
+func isSilent(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Code == "pat_unreachable"
+}
+
+// PatStart starts Pat, unless one answers at Pat's address already. It fails if
+// something listens there that does not answer.
 func (s *Service) PatStart() error {
 	end, err := s.begin()
 	if err != nil {
@@ -109,7 +121,7 @@ func (s *Service) PatStop(confirm bool) error {
 }
 
 // run starts Pat, and starts it again whenever it exits by itself, until ctx
-// ends or another Pat answers. The outcome of the first start goes to first; if
+// ends or something else is at Pat's address. The outcome of the first start goes to first; if
 // that is an error, run ends.
 func (r *patRun) run(ctx context.Context, why string, first chan<- error) {
 	s := r.s
@@ -160,8 +172,8 @@ func (r *patRun) again(ctx context.Context, pause time.Duration, wait *backoff) 
 			r.stopped = true
 			r.s.log.Add("", "Pat is not started again (%v)", stopReason(ctx))
 			return nil
-		case errors.Is(err, errPatRuns):
-			return nil
+		case errors.Is(err, errPatRuns) || isSilent(err):
+			return nil // launch has logged it
 		case err.Error() != failure:
 			failure = err.Error()
 			r.s.log.Add("", "Pat not started again: %v; trying again in %v or later", err, wait.pause)
@@ -169,8 +181,9 @@ func (r *patRun) again(ctx context.Context, pause time.Duration, wait *backoff) 
 	}
 }
 
-// launch starts Pat as the settings say now, unless a Pat answers there. That
-// one may be in use, so it is errPatRuns and logged.
+// launch starts Pat as the settings say now, unless a Pat answers there or
+// something listens there without answering, which may be a slow Pat: a second
+// one would empty its log. Both are logged; see errPatRuns and isSilent.
 func (r *patRun) launch(ctx context.Context, why string) (*proc.Proc, error) {
 	s := r.s
 	c := s.patClient()
@@ -184,6 +197,19 @@ func (r *patRun) launch(ctx context.Context, why string) (*proc.Proc, error) {
 	}
 	listen, err := patListen(c.Base)
 	if err != nil {
+		return nil, err
+	}
+	dialer := net.Dialer{Timeout: dialLimit}
+	conn, err := dialer.DialContext(ctx, "tcp", listen)
+	if err == nil {
+		conn.Close()
+	}
+	switch {
+	case ctx.Err() != nil:
+		return nil, stopReason(ctx)
+	case err == nil:
+		err := refuse("pat_unreachable", "something is listening at Pat's address %s but does not answer as Pat; nothing started", c.Base)
+		s.log.Add("", "%v", err)
 		return nil, err
 	}
 	bin, err := patBin(s.o.Env("PATCC_PAT_BIN"), s.Settings().PatBin, s.o.LookPath)
