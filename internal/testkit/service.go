@@ -72,6 +72,8 @@ func Options(t testing.TB, hamlibDir, patAddr string) service.Options {
 			RigTimeout:   500 * time.Millisecond,
 			PatPoll:      50 * time.Millisecond,
 			PatStopGrace: time.Second,
+			ReloadPoll:   10 * time.Millisecond,
+			ReloadWait:   10 * time.Second,
 		},
 	}
 }

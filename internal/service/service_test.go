@@ -194,6 +194,8 @@ func testTimings() Timings {
 		RigTimeout:   500 * time.Millisecond,
 		PatPoll:      50 * time.Millisecond,
 		PatStopGrace: time.Second,
+		ReloadPoll:   10 * time.Millisecond,
+		ReloadWait:   10 * time.Second,
 	}
 }
 

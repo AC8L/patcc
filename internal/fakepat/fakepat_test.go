@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AC8L/patcc/internal/fakepat"
 )
@@ -111,6 +112,37 @@ func TestFakepatCmdRefusesLivePort(t *testing.T) {
 	for _, addr := range []string{"127.0.0.1:45900", "127.0.0.1:0"} {
 		if err := fakepat.CheckAddr(addr); err != nil {
 			t.Errorf("CheckAddr(%q) = %v", addr, err)
+		}
+	}
+}
+
+func TestAwayAfterReload(t *testing.T) {
+	s := fakepat.New(`{}`)
+	server := httptest.NewServer(s.Handler())
+	defer server.Close()
+	answers := func() bool {
+		resp, err := http.Get(server.URL + "/api/status")
+		if err != nil {
+			return false
+		}
+		resp.Body.Close()
+		return true
+	}
+	s.SetReloadTime(500 * time.Millisecond)
+	if !answers() {
+		t.Fatal("away before a reload")
+	}
+	resp, err := http.Post(server.URL+"/api/reload", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || answers() {
+		t.Errorf("reload answered %d, and then it is not away", resp.StatusCode)
+	}
+	for end := time.Now().Add(5 * time.Second); !answers(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("it does not come back")
 		}
 	}
 }

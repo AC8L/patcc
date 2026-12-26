@@ -142,10 +142,16 @@ func waitPat(t *testing.T, s *Service, name, want string) RadioView {
 	return last
 }
 
+// addInPat adds a radio and returns when its rig is in Pat and the add is over,
+// with its wait for the reloaded Pat: what a test then does to that Pat meets no
+// request of the add.
 func addInPat(t *testing.T, s *Service, name string) RadioView {
 	t.Helper()
 	add(t, s, dummy(name))
-	return waitPat(t, s, name, "in_pat")
+	v := waitPat(t, s, name, "in_pat")
+	s.op.Lock()
+	defer s.op.Unlock()
+	return v
 }
 
 func asJSON(t *testing.T, v any) string {

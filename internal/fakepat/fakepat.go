@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"time"
 )
 
 const (
@@ -25,6 +26,8 @@ type Server struct {
 	config             map[string]any
 	dialing, connected bool
 	puts, reloads      int
+	reloadTime         time.Duration
+	awayUntil          time.Time // while it reloads
 }
 
 // New is a pretend Pat whose config is configJSON. It panics if that is not one
@@ -62,7 +65,25 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/config", s.putConfig)
 	mux.HandleFunc("POST /api/reload", s.reload)
 	mux.HandleFunc("GET /api/status", s.status)
-	return http.NewCrossOriginProtection().Handler(mux)
+	handler := http.NewCrossOriginProtection().Handler(mux)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		away := time.Now().Before(s.awayUntil)
+		s.mu.Unlock()
+		if away {
+			panic(http.ErrAbortHandler) // the connection ends without an answer
+		}
+		handler.ServeHTTP(w, r)
+	})
+}
+
+// SetReloadTime sets for how long after each reload no request is answered. A
+// real Pat refuses connections then; this one takes them and closes them without
+// an answer, so that its address stays its own.
+func (s *Server) SetReloadTime(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reloadTime = d
 }
 
 // SetSession sets what the status says about a radio session.
@@ -139,6 +160,7 @@ func (s *Server) reload(http.ResponseWriter, *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reloads++
+	s.awayUntil = time.Now().Add(s.reloadTime)
 }
 
 func (s *Server) status(w http.ResponseWriter, _ *http.Request) {

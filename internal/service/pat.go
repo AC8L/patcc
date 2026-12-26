@@ -47,6 +47,8 @@ type patState struct {
 	rigs      []patapi.Rig
 	writes    int // counts them, so that a config read before one is not used after it
 
+	reloading bool // a reload is being sent or waited for, and readPat asks nothing
+
 	// Rigs changed in Pat's config since Pat was last reloaded. Whether there
 	// are any is kept in the stored file too; owedAll is set when an earlier run
 	// of patcc left it there, and then any rig may be one of them.
@@ -190,8 +192,11 @@ func (s *Service) readPat() {
 
 func (s *Service) lookAtPat() {
 	s.mu.Lock()
-	writes := s.pat.writes
+	writes, reloading := s.pat.writes, s.pat.reloading
 	s.mu.Unlock()
+	if reloading {
+		return
+	}
 
 	c := s.patClient()
 	config, err := c.Config(s.bg)
@@ -589,11 +594,14 @@ func (s *Service) storeOwed() {
 }
 
 // reloadPat has Pat read its config again, unless Pat reports a session or
-// cannot say. It returns the rigs whose change that has put into effect.
+// cannot say, and waits until Pat answers again. It returns the rigs whose
+// change that has put into effect.
 func (s *Service) reloadPat(ctx context.Context, c patapi.Client) (applied []string, err error) {
 	// Nothing may come between these two requests.
 	status, err := c.Status(ctx)
 	if err == nil && !status.Session() {
+		s.setReloading(true)
+		defer s.setReloading(false)
 		err = c.Reload(ctx)
 	}
 
@@ -613,7 +621,39 @@ func (s *Service) reloadPat(ctx context.Context, c patapi.Client) (applied []str
 	s.pat.owedAll = false
 	s.mu.Unlock()
 	s.storeOwed()
+	s.awaitPat(c)
 	return applied, nil
+}
+
+// setReloading keeps readPat from asking a Pat that is away only to reload.
+// What it is asking at the moment is not used.
+func (s *Service) setReloading(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pat.reloading = on
+	s.pat.writes++
+}
+
+// awaitPat waits until Pat answers again after a reload it has accepted: it
+// starts its page anew and refuses connections meanwhile. Close ends the wait.
+func (s *Service) awaitPat(c patapi.Client) {
+	t := s.o.Timings
+	ctx, cancel := context.WithTimeout(s.bg, t.ReloadWait)
+	defer cancel()
+	var err error
+	for {
+		// The pause comes first: at once, the Pat from before may still answer.
+		sleep(ctx, t.ReloadPoll)
+		if ctx.Err() != nil {
+			break
+		}
+		if _, err = c.Status(ctx); err == nil || isAnswer(err) {
+			return
+		}
+	}
+	if s.bg.Err() == nil {
+		s.log.Add("", "Pat was reloaded but has not answered again within %v: %v", t.ReloadWait, err)
+	}
 }
 
 // PatApply has Pat read its config again now. While Pat reports a session that
