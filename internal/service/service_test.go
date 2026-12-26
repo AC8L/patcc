@@ -125,7 +125,9 @@ func standIn(t *testing.T, dir, name string) string {
 		name += ".exe"
 	}
 	path := filepath.Join(dir, name)
-	if os.Symlink(self, path) == nil {
+	// On Windows a program started through a link runs under the name of the
+	// file linked to, and there patcc knows a leftover only by its name.
+	if runtime.GOOS != "windows" && os.Symlink(self, path) == nil {
 		return path
 	}
 	data, err := os.ReadFile(self)
@@ -292,6 +294,11 @@ func waitState(t *testing.T, s *Service, name, state string) RadioView {
 	}
 	for _, e := range s.Log("", 0) {
 		t.Log(e.Radio, e.Text)
+	}
+	if lines, err := s.Output(name); err == nil {
+		for _, line := range lines {
+			t.Log("rigctld printed:", line)
+		}
 	}
 	t.Fatalf("%s: state %q (%s), want %q", name, last.State, last.Detail, state)
 	return last

@@ -178,7 +178,9 @@ func standIn(t testing.TB, dir, name string) {
 		name += ".exe"
 	}
 	path := filepath.Join(dir, name)
-	if os.Symlink(self, path) == nil {
+	// On Windows a program started through a link runs under the name of the
+	// file linked to, and there patcc knows a leftover only by its name.
+	if runtime.GOOS != "windows" && os.Symlink(self, path) == nil {
 		return
 	}
 	data, err := os.ReadFile(self)
