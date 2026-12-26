@@ -11,7 +11,12 @@ import (
 	"syscall"
 )
 
-func setup(*exec.Cmd) {}
+// setup gives the child its own process group, so that Ctrl-C in a terminal
+// reaches only patcc, which can then stop transmitting before it stops the
+// child.
+func setup(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+}
 
 func interrupt(p *os.Process) error { return p.Signal(os.Interrupt) }
 
