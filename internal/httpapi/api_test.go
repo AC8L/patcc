@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -419,10 +420,28 @@ func TestLog(t *testing.T) {
 
 func TestSettings(t *testing.T) {
 	a := newAPI(t, testkit.RigOK, `{}`, nil)
-	data := a.into(200, "GET", "/api/settings", "", nil)
-	want := []string{"first_port", "hamlib_dir", "pat_addr", "pat_bin", "with_pat"}
+	var shown struct {
+		store.Settings
+		Env map[string]string
+	}
+	data := a.into(200, "GET", "/api/settings", "", &shown)
+	want := []string{"env", "first_port", "hamlib_dir", "pat_addr", "pat_bin", "with_pat", "with_pat_option"}
 	if got := keys(t, data); !slices.Equal(got, want) {
 		t.Errorf("keys %v, want %v", got, want)
+	}
+	// The variables that the service runs with and that go before a setting.
+	wantEnv := map[string]string{}
+	for _, name := range []string{"PATCC_PAT_ADDR", "PATCC_HAMLIB_DIR", "PATCC_FIRST_PORT"} {
+		wantEnv[name] = a.o.Env(name)
+	}
+	if !maps.Equal(shown.Env, wantEnv) || shown.Settings != (store.Settings{}) {
+		t.Errorf("shown %+v, want no settings and the variables %v", shown, wantEnv)
+	}
+	// What GET gave can be sent back: env is not a setting, and changes nothing.
+	a.into(200, "PUT", "/api/settings", data, nil)
+	a.into(200, "PUT", "/api/settings", `{"env":{"PATCC_PAT_BIN":"/nowhere/pat"},"with_pat_option":true}`, &shown)
+	if !maps.Equal(shown.Env, wantEnv) || shown.Settings != (store.Settings{}) {
+		t.Errorf("after sending it back: %+v", shown)
 	}
 	var s store.Settings
 	a.into(200, "PUT", "/api/settings", `{"first_port":5000,"pat_bin":" /nowhere/pat ","with_pat":true}`, &s)
