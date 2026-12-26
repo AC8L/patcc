@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -235,7 +236,18 @@ func TestPauseGrows(t *testing.T) {
 	}
 }
 
+// needFileAsPort skips a test that gives the real Hamlib a file in place of a
+// serial port. Hamlib takes a Windows path, with the colon after its drive
+// letter, for a network address; a real port there has a name like COM3.
+func needFileAsPort(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Hamlib takes a Windows path for a network address")
+	}
+}
+
 func TestUnplugAndPlug(t *testing.T) {
+	needFileAsPort(t)
 	s := newSvc(t, needHamlib(t))
 	in := dummy("QMX")
 	in.Port = tempDevice(t)
@@ -590,6 +602,7 @@ func TestNotAnswering(t *testing.T) {
 }
 
 func TestAutomaticActionsChangeNoSetting(t *testing.T) {
+	needFileAsPort(t)
 	s := newSvc(t, needHamlib(t))
 	in := dummy("QMX")
 	in.Port = tempDevice(t)
