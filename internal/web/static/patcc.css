@@ -1,0 +1,314 @@
+/* What patcc's page needs beyond Pat's stylesheet, css/style.css, which is a
+   copy and is not edited. Each colour here has a dark value at the end. */
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin-bottom: 30px;
+}
+
+/* Pat's own pages make room for a fixed bar. This one scrolls with the page,
+   as it can be several lines high on a phone. */
+body > .container {
+  padding-top: 0;
+}
+
+/* On this page red means trouble, so names of programs are not red.
+   (:root, as Pat's dark theme has it.) */
+:root code {
+  color: inherit;
+}
+
+/* The top */
+#top > .container {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 20px;
+  margin-bottom: 0;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+#top > .container::before,
+#top > .container::after {
+  content: none;
+}
+
+.top-name {
+  margin: 0;
+  font-size: 18px;
+}
+
+.top-state {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Panels that open */
+summary {
+  display: block;
+  cursor: pointer;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+details[open] > summary .glyphicon-chevron-right,
+[aria-expanded="true"] > .glyphicon-chevron-right {
+  transform: rotate(90deg);
+}
+
+.panel-title small {
+  margin-left: 6px;
+}
+
+/* A radio's row */
+.rig-line {
+  display: grid;
+  grid-template-columns: 16px 1.2fr 1.2fr 1.9fr 1.3fr 1.1fr 1.6fr 108px;
+  gap: 4px 12px;
+  align-items: center;
+}
+
+.rig-line > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rig-mark {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.rig-head {
+  padding-top: 5px;
+  padding-bottom: 5px;
+  font-size: 12px;
+}
+
+.rig-label {
+  display: none;
+}
+
+.rig-buttons {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+
+.rig-notes {
+  margin-left: 28px;
+}
+
+.rig-notes > * {
+  margin: 6px 0 0;
+}
+
+.rig-notes p {
+  overflow-wrap: anywhere;
+}
+
+.rig-more {
+  margin: 12px 0 0 28px;
+}
+
+.rig-more dd {
+  overflow-wrap: anywhere;
+}
+
+.rig-more code {
+  white-space: normal;
+}
+
+.rig-heading {
+  margin: 12px 0 6px;
+  font-size: 14px;
+}
+
+/* Output and log */
+.lines {
+  max-height: 300px;
+  margin-bottom: 0;
+  overflow-y: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Forms */
+.checkbox input[type="checkbox"],
+.checkbox-inline input[type="checkbox"] {
+  margin-top: 3px;
+}
+
+.form-control.short {
+  max-width: 220px;
+}
+
+.form-inline .short {
+  display: inline-block;
+  width: 110px;
+}
+
+/* Browsers draw these differently: one arrow for all, and no steppers. */
+select.form-control {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 28px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 15px center, right 10px center;
+  background-repeat: no-repeat;
+  background-size: 5px 5px;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.dropdown > .dropdown-menu {
+  width: 100%;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.dropdown-menu > li > a {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* The on/off switch */
+.switch {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background-color: #8a8a8a;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 8px;
+  background-color: #fff;
+}
+
+.switch[aria-checked="true"] {
+  background-color: #3c763d;
+}
+
+.switch[aria-checked="true"]::after {
+  left: 21px;
+}
+
+.switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Pat's stylesheet takes the outline from buttons; the keyboard needs one. */
+.switch:focus-visible,
+.btn:focus-visible,
+summary:focus-visible,
+.lines:focus-visible {
+  outline: 2px solid #337ab7 !important;
+  outline-offset: 2px;
+}
+
+/* The question before an action */
+dialog.modal-content {
+  width: 480px;
+  max-width: calc(100vw - 30px);
+  padding: 0;
+  color: inherit;
+}
+
+dialog.modal-content::backdrop {
+  background-color: rgba(0, 0, 0, 0.5);
+}
+
+dialog p {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 991px) {
+  .rig-head {
+    display: none;
+  }
+
+  .rig-line {
+    grid-template-columns: 16px 1fr auto;
+  }
+
+  .rig-line > * {
+    grid-column: 2 / -1;
+  }
+
+  .rig-line > .rig-mark {
+    grid-area: 1 / 1;
+  }
+
+  .rig-line > .rig-name {
+    grid-area: 1 / 2;
+  }
+
+  .rig-line > .rig-buttons {
+    grid-area: 1 / 3;
+  }
+
+  .rig-label {
+    display: inline;
+    opacity: 0.75;
+  }
+
+  .rig-label::after {
+    content: ":";
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .switch {
+    background-color: #6b6e75;
+  }
+
+  .switch::after {
+    background-color: #f0f1f3;
+  }
+
+  .switch[aria-checked="true"] {
+    background-color: #3f8f4a;
+  }
+
+  .switch:focus-visible,
+  .btn:focus-visible,
+  summary:focus-visible,
+  .lines:focus-visible {
+    outline-color: #4d8fd1 !important;
+  }
+
+  dialog.modal-content::backdrop {
+    background-color: rgba(0, 0, 0, 0.65);
+  }
+}

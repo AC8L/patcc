@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>patcc</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="patcc.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header id="top" class="navbar navbar-default navbar-static-top">
+    <div class="container">
+      <h1 class="top-name">patcc</h1>
+      <div class="top-state">
+        <div id="hamlib-state"></div>
+        <div>
+          <span id="pat-state"></span>
+          <a id="pat-link" target="_blank" rel="noopener" hidden>Open Pat</a>
+        </div>
+        <div id="pat-busy" class="text-muted" role="status" hidden></div>
+        <div id="pat-error" class="text-danger" role="alert" hidden></div>
+      </div>
+      <div class="top-buttons">
+        <button id="pat-apply" type="button" class="btn btn-primary btn-sm" hidden>Apply to Pat</button>
+        <button id="pat-start" type="button" class="btn btn-default btn-sm" hidden>Start Pat</button>
+        <button id="pat-stop" type="button" class="btn btn-default btn-sm" hidden>Stop Pat</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="container">
+    <noscript><div class="alert alert-danger">This page needs JavaScript.</div></noscript>
+    <div id="no-answer" class="alert alert-danger" role="alert" hidden></div>
+    <div id="page-error" class="alert alert-danger" role="alert" hidden></div>
+
+    <main id="main" hidden>
+      <div id="net-warning" class="alert alert-warning" hidden>
+        <strong>This page is open to the network and has no password.</strong>
+        Anyone who can reach it can start programs and key radios.
+      </div>
+
+      <div id="no-hamlib" class="alert alert-danger" hidden>
+        <p><strong id="no-hamlib-reason"></strong></p>
+        <p>patcc needs Hamlib's programs <code>rigctl</code> and <code>rigctld</code>. To install them:</p>
+        <ul>
+          <li>macOS: <code>brew install hamlib</code></li>
+          <li>Linux (Debian, Raspberry Pi OS): <code>sudo apt install libhamlib-utils</code></li>
+          <li>Windows: unpack the Windows build from the Hamlib project's releases on GitHub, and give its <code>bin</code> folder here</li>
+        </ul>
+        <form id="find-hamlib">
+          <fieldset>
+            <div class="form-group">
+              <label for="find-hamlib-dir">Hamlib's folder</label>
+              <input id="find-hamlib-dir" name="dir" class="form-control" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Blank: wherever rigctld is found">
+            </div>
+            <button type="submit" class="btn btn-default">Look for Hamlib again</button>
+          </fieldset>
+          <p id="find-hamlib-busy" role="status" hidden></p>
+          <p id="find-hamlib-error" class="text-danger" role="alert" hidden></p>
+        </form>
+      </div>
+
+      <section class="panel panel-default">
+        <div class="panel-heading"><h2 class="panel-title">Radios</h2></div>
+        <ul id="radios" class="list-group">
+          <li class="list-group-item rig-head" aria-hidden="true">
+            <div class="rig-line text-muted">
+              <span></span><span>Name</span><span>Radio</span><span>Serial port</span><span>Address</span><span>Pat</span><span>State</span><span></span>
+            </div>
+          </li>
+        </ul>
+        <div class="panel-body">
+          <p id="no-radios" class="text-muted" hidden>No radios yet.</p>
+          <button id="add-open" type="button" class="btn btn-primary" aria-expanded="false" aria-controls="add">Add a radio</button>
+        </div>
+      </section>
+
+      <section id="add" class="panel panel-default" hidden>
+        <div class="panel-heading"><h2 class="panel-title">Add a radio</h2></div>
+        <div class="panel-body"></div>
+      </section>
+
+      <section id="other-rigs" class="panel panel-default">
+        <div class="panel-heading">
+          <h2 class="panel-title">Other rigs in Pat <small>added in Pat itself; shown here, changed only in Pat</small></h2>
+        </div>
+        <ul id="other-rigs-list" class="list-group" hidden></ul>
+        <div id="other-rigs-none" class="panel-body text-muted"></div>
+      </section>
+
+      <details id="settings" class="panel panel-default">
+        <summary class="panel-heading">
+          <h2 class="panel-title"><span class="glyphicon glyphicon-chevron-right" aria-hidden="true"></span> Settings</h2>
+        </summary>
+        <form id="settings-form" class="panel-body">
+          <fieldset>
+            <div class="form-group">
+              <label for="set-pat-addr">Pat's address</label>
+              <input id="set-pat-addr" name="pat_addr" class="form-control" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Blank: Pat's usual address on this machine">
+              <span class="help-block">In use now: <span id="pat-addr-now"></span></span>
+            </div>
+            <div class="form-group">
+              <label for="set-pat-bin">The <code>pat</code> program</label>
+              <input id="set-pat-bin" name="pat_bin" class="form-control" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Blank: the pat on the PATH">
+            </div>
+            <div class="form-group">
+              <label for="set-hamlib-dir">Hamlib's folder</label>
+              <input id="set-hamlib-dir" name="hamlib_dir" class="form-control" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Blank: wherever rigctld is found">
+              <span class="help-block">A new folder is used after Save settings and Look for Hamlib again.</span>
+              <button id="hamlib-rescan" type="button" class="btn btn-default btn-sm">Look for Hamlib again</button>
+            </div>
+            <div class="form-group">
+              <label for="set-first-port">First port number for <code>rigctld</code></label>
+              <input id="set-first-port" name="first_port" type="number" min="1024" max="65535" class="form-control short" placeholder="4532">
+              <span class="help-block">A new radio gets the first free number from here upward.</span>
+            </div>
+            <div class="checkbox">
+              <label><input name="with_pat" type="checkbox"> Start Pat with patcc</label>
+              <span class="help-block">Used the next time patcc starts.</span>
+            </div>
+            <button type="submit" class="btn btn-primary">Save settings</button>
+          </fieldset>
+          <p id="settings-busy" class="text-muted" role="status" hidden></p>
+          <p id="settings-error" class="text-danger" role="alert" hidden></p>
+        </form>
+      </details>
+
+      <details id="pat-output" class="panel panel-default" hidden>
+        <summary class="panel-heading">
+          <h2 class="panel-title"><span class="glyphicon glyphicon-chevron-right" aria-hidden="true"></span> Pat's output</h2>
+        </summary>
+        <div class="panel-body"><pre id="pat-output-lines" class="lines" tabindex="0"></pre></div>
+      </details>
+
+      <section id="log" class="panel panel-default">
+        <div class="panel-heading"><h2 class="panel-title">Log</h2></div>
+        <div class="panel-body">
+          <p id="log-error" class="text-danger" role="alert" hidden></p>
+          <pre id="log-lines" class="lines" tabindex="0"></pre>
+        </div>
+      </section>
+
+      <p id="version" class="text-muted"></p>
+    </main>
+  </div>
+
+  <dialog id="confirm" class="modal-content" aria-labelledby="confirm-text">
+    <div class="modal-body"><p id="confirm-text"></p></div>
+    <div class="modal-footer">
+      <button id="confirm-no" type="button" class="btn btn-default" autofocus>No</button>
+      <button id="confirm-yes" type="button" class="btn btn-danger">Yes</button>
+    </div>
+  </dialog>
+
+  <template id="radio-row">
+    <li class="list-group-item rig">
+      <div class="rig-line">
+        <span class="rig-mark" aria-hidden="true"></span>
+        <strong class="rig-name"></strong>
+        <span><span class="rig-label">Radio</span> <span data-is="model"></span></span>
+        <span><span class="rig-label">Serial port</span> <span data-is="port"></span></span>
+        <span><span class="rig-label">Address</span> <span data-is="address"></span></span>
+        <span><span class="rig-label">Pat</span> <span data-is="pat"></span></span>
+        <span><span class="rig-label">State</span> <span data-is="state"></span></span>
+        <span class="rig-buttons">
+          <button data-is="switch" type="button" class="switch" role="switch"></button>
+          <button data-is="open" type="button" class="btn btn-default btn-sm" aria-expanded="false"><span class="glyphicon glyphicon-chevron-right" aria-hidden="true"></span><span class="sr-only">Details</span></button>
+        </span>
+      </div>
+      <div class="rig-notes">
+        <p data-is="detail" class="text-danger" hidden></p>
+        <p data-is="keying-note" class="text-muted small" hidden>The modem keys through this address itself, or "PTT control" is ticked for the transport in Pat and Pat keys through the rig.</p>
+        <div data-is="conflict" hidden>
+          <p class="text-muted small">patcc does not change the number by itself. It starts rigctld as soon as the port is free.</p>
+          <button data-is="change-port" type="button" class="btn btn-default btn-sm">Change port</button>
+          <button data-is="next-port" type="button" class="btn btn-default btn-sm">Use the next free port</button>
+        </div>
+        <form data-is="port-form" class="form-inline" hidden>
+          <fieldset>
+            <label>New port <input name="port" type="number" min="1024" max="65535" required class="form-control input-sm short"></label>
+            <button type="submit" class="btn btn-primary btn-sm">Save</button>
+            <button data-is="port-cancel" type="button" class="btn btn-default btn-sm">Cancel</button>
+          </fieldset>
+        </form>
+        <p data-is="pending" class="text-warning" hidden></p>
+        <button data-is="to-pat" type="button" class="btn btn-default btn-sm" hidden></button>
+        <p data-is="choose" class="text-info" hidden>
+          <span data-is="choose-text"></span>
+          <a data-is="choose-link" target="_blank" rel="noopener">Open Pat's Configure page</a>
+          <button data-is="choose-done" type="button" class="btn btn-default btn-xs">Done</button>
+        </p>
+        <p data-is="moved" class="text-warning" hidden>
+          <span data-is="moved-text"></span>
+          <button data-is="moved-done" type="button" class="btn btn-default btn-xs">Done</button>
+        </p>
+        <p data-is="busy" class="text-muted" role="status" hidden></p>
+        <p data-is="error" class="text-danger" role="alert" hidden></p>
+      </div>
+      <div data-is="more" class="rig-more" hidden>
+        <p>
+          <button data-is="edit" type="button" class="btn btn-default btn-sm">Edit</button>
+          <button data-is="restart" type="button" class="btn btn-default btn-sm">Restart</button>
+          <button data-is="remove" type="button" class="btn btn-danger btn-sm">Remove</button>
+        </p>
+        <div data-is="edit-form" class="well" hidden></div>
+        <dl class="dl-horizontal">
+          <dt>Speed</dt><dd data-is="speed"></dd>
+          <dt>Keying</dt><dd data-is="keying"></dd>
+          <dt>RTS and DTR</dt><dd data-is="lines"></dd>
+          <dt>Extra arguments</dt><dd data-is="extra"></dd>
+          <dt>Command</dt><dd><code data-is="command"></code></dd>
+        </dl>
+        <h3 class="rig-heading">Output of rigctld</h3>
+        <pre data-is="output" class="lines" tabindex="0"></pre>
+        <h3 class="rig-heading">Log of this radio</h3>
+        <pre data-is="log" class="lines" tabindex="0"></pre>
+      </div>
+    </li>
+  </template>
+
+  <template id="radio-form">
+    <form>
+      <fieldset>
+        <div class="form-group">
+          <label>Name</label>
+          <input name="name" required class="form-control" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <span class="help-block">The name Pat will show.</span>
+        </div>
+        <div class="form-group">
+          <label>Port</label>
+          <div class="dropdown">
+            <input name="port" class="form-control" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Choose a serial port, or type one">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Radio</label>
+          <label class="checkbox-inline pull-right"><input name="test" type="checkbox"> Show test models</label>
+          <div class="dropdown">
+            <input name="model" required class="form-control" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type to search">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Speed</label>
+          <input name="speed" type="number" min="1" class="form-control short" placeholder="Model's default">
+        </div>
+        <div class="form-group">
+          <label>Keying</label>
+          <select name="keying" class="form-control short">
+            <option value="cat">By CAT command</option>
+            <option value="rts">RTS line</option>
+            <option value="dtr">DTR line</option>
+            <option value="none">None</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Extra arguments</label>
+          <input name="extra" class="form-control" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <span class="help-block">Passed to <code>rigctld</code> as they are.</span>
+        </div>
+        <div class="checkbox">
+          <label><input name="leave_lines" type="checkbox"> Leave RTS and DTR as Hamlib sets them</label>
+          <span class="help-block">For an interface that takes its power from these lines. Otherwise patcc holds them off, except a keying line.</span>
+        </div>
+        <div class="form-group" data-is="tcp">
+          <label>Port number of <code>rigctld</code></label>
+          <input name="tcp_port" type="number" min="1024" max="65535" required class="form-control short">
+          <span class="help-block">A modem that keys through the address has to be given a new number too.</span>
+        </div>
+        <button data-is="save" type="submit" class="btn btn-primary">Save and start</button>
+        <button data-is="cancel" type="button" class="btn btn-default">Cancel</button>
+      </fieldset>
+      <p data-is="busy" class="text-muted" role="status" hidden></p>
+      <p data-is="error" class="text-danger" role="alert" hidden></p>
+    </form>
+  </template>
+</body>
+</html>

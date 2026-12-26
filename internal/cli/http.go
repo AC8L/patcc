@@ -1,0 +1,194 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"syscall"
+	"time"
+
+	"github.com/AC8L/patcc/internal/dirs"
+	"github.com/AC8L/patcc/internal/httpapi"
+	"github.com/AC8L/patcc/internal/lockfile"
+	"github.com/AC8L/patcc/internal/service"
+)
+
+// headerTimeout is how long a request's header may take. There is no limit on
+// the answer: an action may have to stop a program, wait for Pat to return after
+// a reload, and wait for another action before that.
+const headerTimeout = 10 * time.Second
+
+// openWarning is what to say at start when the page can be reached from other
+// machines, or "".
+func openWarning(addr net.Addr) string {
+	if tcp, ok := addr.(*net.TCPAddr); ok && tcp.IP.IsLoopback() {
+		return ""
+	}
+	return "Warning: the page is open to the network. It has no password, and anyone " +
+		"who can reach it can start programs and key radios."
+}
+
+// The files that the running patcc holds in its folders. The two folders may be
+// one, so the names differ.
+const (
+	stateLockName  = "patcc.lock"
+	configLockName = "patcc-config.lock"
+)
+
+// errWindowsAddrInUse is Windows' WSAEADDRINUSE, which syscall.EADDRINUSE does
+// not match there.
+const errWindowsAddrInUse = syscall.Errno(10048)
+
+// lockFolder takes the lock on the file called name in the folder, which is
+// patcc's state or config folder, as what says.
+func lockFolder(what, folder, name string) (release func(), err error) {
+	release, err = lockfile.Acquire(filepath.Join(folder, name))
+	if errors.Is(err, lockfile.ErrLocked) {
+		err = fmt.Errorf("patcc is already running with the %s folder %s", what, folder)
+	}
+	return release, err
+}
+
+// stopSignals are the signals that end patcc. A hangup that was ignored when
+// patcc started, as under nohup, stays ignored.
+func stopSignals(ignored func(os.Signal) bool) []os.Signal {
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if runtime.GOOS != "windows" && !ignored(syscall.SIGHUP) {
+		signals = append(signals, syscall.SIGHUP)
+	}
+	return signals
+}
+
+// ordinaryEnd says whether err only tells that the page's listener or its server
+// was closed, as at every stop.
+func ordinaryEnd(err error) bool {
+	return errors.Is(err, net.ErrClosed) || errors.Is(err, http.ErrServerClosed)
+}
+
+func runHTTP(env *Env, args []string) int {
+	c := newCmdline(env, "http")
+	c.flags.StringVarP(&c.addr, "addr", "a", "", "address of the page (default "+defaultAddr+")")
+	withPat := c.flags.Bool("with-pat", false, "start Pat too")
+	if _, code, ok := c.parse(args, 0, 0); !ok {
+		return code
+	}
+	addr := address(c.addr, env.Getenv)
+	if _, _, err := net.SplitHostPort(addr); err != nil {
+		return c.usage("the address %q is not HOST:PORT", addr)
+	}
+
+	config, err := dirs.Config(env.Getenv)
+	if err != nil {
+		return c.end(err)
+	}
+	state, err := dirs.State(env.Getenv)
+	if err != nil {
+		return c.end(err)
+	}
+	// Before anything else: a second patcc on this state folder would take the
+	// first one's rigctld for left over and stop it, and one on this config
+	// folder would overwrite its radios. The locks are given up last, when the
+	// service is closed.
+	releaseState, err := lockFolder("state", state, stateLockName)
+	if err != nil {
+		return c.end(err)
+	}
+	defer releaseState()
+	releaseConfig, err := lockFolder("config", config, configLockName)
+	if err != nil {
+		return c.end(err)
+	}
+	defer releaseConfig()
+	svc, err := service.New(service.Options{
+		ConfigDir:  config,
+		StateDir:   state,
+		ListenAddr: addr,
+		Env:        env.Getenv,
+		LogOut:     env.Stdout,
+		WithPat:    *withPat,
+	})
+	if err != nil {
+		return c.end(err)
+	}
+	// The address comes before the start: a patcc whose address is taken ends
+	// here, before it has run anything.
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		svc.Close()
+		if errors.Is(err, syscall.EADDRINUSE) || errors.Is(err, errWindowsAddrInUse) {
+			err = fmt.Errorf("patcc is already running at %s, or another program uses that address\n(%w)", addr, err)
+		}
+		return c.end(err)
+	}
+
+	// Every rigctld, and Pat, has a process group of its own: a Ctrl-C in the
+	// terminal reaches patcc alone, which must stop them. The channel stays
+	// registered to the end, so that further signals do nothing.
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, stopSignals(signal.Ignored)...)
+	defer signal.Stop(stop)
+	// When what reads patcc's output is gone, a write must fail and not end it.
+	broken := make(chan os.Signal, 1)
+	signal.Notify(broken, syscall.SIGPIPE)
+	defer signal.Stop(broken)
+
+	if warning := openWarning(listener.Addr()); warning != "" {
+		fmt.Fprintln(env.Stderr, warning)
+	}
+	server := &http.Server{Handler: httpapi.New(svc, Version), ReadHeaderTimeout: headerTimeout}
+	served := make(chan error, 1)
+	// Starting may take long, and a signal is acted on meanwhile: Close cuts
+	// the start short.
+	started := make(chan struct{})
+	go func() {
+		defer close(started)
+		svc.Start(context.Background())
+	}()
+
+	code := exitDone
+	stopped := false
+	select {
+	case <-stop:
+		stopped = true
+	case <-started:
+		go func() { served <- server.Serve(listener) }()
+		fmt.Fprintf(env.Stdout, "patcc serves its page at http://%s/\n", listener.Addr())
+		select {
+		case <-stop:
+			stopped = true
+		case err := <-served:
+			if !ordinaryEnd(err) {
+				code = c.end(fmt.Errorf("the page cannot be served: %w", err))
+			}
+		}
+	}
+	listener.Close() // the server does not know of it if it never served
+	if stopped {
+		fmt.Fprintln(env.Stderr, "patcc is stopping its programs; this can take up to half a minute")
+	}
+
+	// No new requests, while the service stops its programs.
+	ctx, cancel := context.WithCancel(context.Background())
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		if err := server.Shutdown(ctx); err != nil && !errors.Is(err, context.Canceled) && !ordinaryEnd(err) {
+			fmt.Fprintln(env.Stderr, err)
+		}
+	}()
+	svc.Close()
+	<-started // Close need not have waited for a start that had yet to begin
+	select {  // let a request under way have its answer
+	case <-answered:
+	case <-time.After(time.Second):
+	}
+	cancel()
+	server.Close()
+	return code
+}

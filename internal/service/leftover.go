@@ -1,0 +1,218 @@
+package service
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/AC8L/patcc/internal/netport"
+	"github.com/AC8L/patcc/internal/proc"
+)
+
+const runFileName = "run.json"
+
+// runEntry is one program that patcc started and has not stopped: the rigctld
+// of a radio, or Pat.
+type runEntry struct {
+	Radio   string `json:"radio"` // "" for Pat, as in the log
+	PID     int    `json:"pid"`
+	TCPPort int    `json:"tcp_port"` // 0 for Pat
+}
+
+// runFile records the running programs, so that the next patcc knows of them if
+// this one ends without stopping them.
+type runFile struct {
+	path string
+
+	mu      sync.Mutex
+	entries []runEntry
+}
+
+func (r *runFile) add(e runEntry) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.entries = append(r.entries, e)
+	return r.save()
+}
+
+func (r *runFile) remove(pid int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.entries = slices.DeleteFunc(r.entries, func(e runEntry) bool { return e.PID == pid })
+	return r.save()
+}
+
+// load reads the entries of the run before this one.
+func (r *runFile) load() ([]runEntry, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	data, err := os.ReadFile(r.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var entries []runEntry
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return nil, fmt.Errorf("%s is damaged: %w", r.path, err)
+	}
+	r.entries = entries
+	return slices.Clone(entries), nil
+}
+
+// save replaces the file in one step. The caller holds mu.
+func (r *runFile) save() error {
+	entries := r.entries
+	if entries == nil {
+		entries = []runEntry{} // [] and not null
+	}
+	data, err := json.Marshal(entries)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(r.path), 0o700); err != nil {
+		return err
+	}
+	tmp := r.path + ".tmp"
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, r.path)
+}
+
+// recorded logs a failure to write the run file. The program runs all the same.
+func (s *Service) recorded(err error) {
+	if err != nil {
+		s.log.Add("", "the list of running programs cannot be written: %v", err)
+	}
+}
+
+// stopLeftovers stops each rigctld that an earlier run started and did not
+// stop. A Pat of that run is left alone. They are dealt with side by side, as a
+// silent rigctld takes seconds.
+func (s *Service) stopLeftovers() {
+	entries, err := s.run.load()
+	if err != nil {
+		s.log.Add("", "a rigctld left over from an earlier run cannot be looked for: %v", err)
+	}
+	var wg sync.WaitGroup
+	for _, e := range entries {
+		wg.Go(func() {
+			if s.stopLeftover(e) {
+				s.recorded(s.run.remove(e.PID))
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// stopLeftover reports whether the entry is dealt with.
+func (s *Service) stopLeftover(e runEntry) bool {
+	if e.Radio == "" {
+		s.leavePat(e.PID)
+		return true
+	}
+	if !isOurRigctld(proc.CommandLine(e.PID), e.TCPPort) {
+		s.log.Add(e.Radio, "the rigctld of an earlier run (process %d) is no longer there; nothing stopped", e.PID)
+		return true
+	}
+	r, _ := s.lookup(e.Radio) // no keying is known of a radio that is gone
+	s.unkey(e.Radio, e.TCPPort, r.Keying)
+	if err := stopPID(e.PID, s.o.Timings.StopGrace); err != nil {
+		s.log.Add(e.Radio, "leftover rigctld of an earlier run (process %d) could not be stopped: %v", e.PID, err)
+		return false
+	}
+	s.log.Add(e.Radio, "leftover rigctld of an earlier run (process %d, port %d) stopped", e.PID, e.TCPPort)
+	return true
+}
+
+// leavePat logs what became of the Pat of an earlier run. It is not stopped, as
+// it may be in a Winlink session, and from now on it is like any other Pat.
+func (s *Service) leavePat(pid int) {
+	if isPat(proc.CommandLine(pid)) {
+		s.log.Add("", "the Pat of an earlier run (process %d) is still running; patcc will not stop it", pid)
+	} else {
+		s.log.Add("", "the Pat of an earlier run (process %d) is no longer there; nothing stopped", pid)
+	}
+}
+
+// isPat reports whether a process with this command line is "pat http".
+func isPat(commandLine string) bool {
+	named := func(word string) bool {
+		name := strings.ToLower(filepath.Base(word))
+		return strings.HasPrefix(name, "pat") && !strings.HasPrefix(name, "patcc")
+	}
+	if runtime.GOOS == "windows" {
+		return named(commandLine) // only the program's name; see proc.CommandLine
+	}
+	words := strings.Fields(commandLine)
+	for i, word := range words {
+		if i > 0 && word == "http" && named(words[i-1]) {
+			return true
+		}
+	}
+	return false
+}
+
+// isOurRigctld reports whether a process with this command line is the rigctld
+// that patcc started on the port. The process id alone says nothing: the system
+// may have given it to another program since.
+func isOurRigctld(commandLine string, tcpPort int) bool {
+	if !strings.Contains(commandLine, "rigctld") {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		// Only the program's name is known there; see proc.CommandLine.
+		return !netport.Free(tcpPort)
+	}
+	words := strings.Fields(commandLine)
+	for i, word := range words[:len(words)-1] {
+		if word == "-t" && words[i+1] == strconv.Itoa(tcpPort) {
+			return true
+		}
+	}
+	return false
+}
+
+// stopPID ends a process that is not a child of this patcc, killing it if it
+// has not gone after grace.
+func stopPID(pid int, grace time.Duration) error {
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return err
+	}
+	defer p.Release()
+	// Windows has no SIGTERM and gives an error; the kill covers that.
+	if p.Signal(syscall.SIGTERM) == nil && gone(pid, grace) {
+		return nil
+	}
+	err = p.Kill()
+	if gone(pid, time.Second) {
+		return nil
+	}
+	if err == nil {
+		err = errors.New("it does not end")
+	}
+	return err
+}
+
+// gone waits up to limit for a process to end.
+func gone(pid int, limit time.Duration) bool {
+	for end := time.Now().Add(limit); proc.Alive(pid); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			return false
+		}
+	}
+	return true
+}

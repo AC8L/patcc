@@ -1,0 +1,142 @@
+// Package cli is the patcc command line.
+package cli
+
+import (
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"slices"
+)
+
+// Version is the version of patcc.
+var Version = "0.1.0-dev"
+
+// Exit statuses.
+const (
+	exitDone   = 0
+	exitFailed = 1 // could not
+	exitUsage  = 2 // wrong command line
+)
+
+// Env is what a command may read and write.
+type Env struct {
+	Stdin          io.Reader
+	Stdout, Stderr io.Writer
+	Getenv         func(string) string
+}
+
+type command struct {
+	Usage string // the command line, starting with "patcc"
+	Short string // one line for the list of commands
+	Run   func(env *Env, args []string) int
+}
+
+// commands is filled by init functions, because help reads the table itself.
+var commands = map[string]command{}
+
+func init() {
+	commands["help"] = command{
+		Usage: "patcc help [command]",
+		Short: "Show the commands, or how to use one",
+		Run:   runHelp,
+	}
+	commands["version"] = command{
+		Usage: "patcc version",
+		Short: "Print the version",
+		Run:   runVersion,
+	}
+	for name, cmd := range map[string]command{
+		"http": {"patcc http [-a ADDRESS] [--with-pat]",
+			"Run the service: the web page and each radio's rigctld", runHTTP},
+		"install": {"patcc install [--with-pat] [--boot] [-a ADDRESS]",
+			"Start the service at login", runInstall},
+		"uninstall": {"patcc uninstall",
+			"No longer start the service at login", runUninstall},
+		"status": {"patcc status",
+			"Show the radios, Hamlib and Pat", runStatus},
+		"models": {"patcc models [TEXT]",
+			"List Hamlib's radio models, or those matching the text", runModels},
+		"ports": {"patcc ports",
+			"List the serial ports", runPorts},
+		"add": {"patcc add NAME --port DEVICE --model MODEL [--speed N] [--keying cat|rts|dtr|none] [--extra \"ARGS\"] [--leave-lines] [--tcp-port N]",
+			"Set up a radio and start it", runAdd},
+		"edit": {"patcc edit NAME [--rename NEW] [--port DEVICE] [--model MODEL] [--speed N] [--keying cat|rts|dtr|none] [--extra \"ARGS\"] [--leave-lines] [--tcp-port N] [--yes]",
+			"Change a radio", runEdit},
+		"remove": {"patcc remove NAME [--yes]",
+			"Remove a radio", runRemove},
+		"on": {"patcc on NAME",
+			"Switch a radio on", runOn},
+		"off": {"patcc off NAME [--yes]",
+			"Switch a radio off", runOff},
+		"restart": {"patcc restart NAME [--yes]",
+			"Start a radio's rigctld again", runRestart},
+		"move": {"patcc move NAME [--to PORT] [--yes]",
+			"Move a radio to another TCP port", runMove},
+		"output": {"patcc output NAME",
+			"Show what a radio's rigctld printed last", runOutput},
+		"log": {"patcc log [NAME] [-n N]",
+			"Show what patcc did, and when", runLog},
+		"pat": {"patcc pat [start | stop [--yes] | add NAME | apply]",
+			"Show Pat's state, start or stop Pat, or give it a radio", runPat},
+		"settings": {"patcc settings [--pat-addr URL] [--pat-bin PATH] [--hamlib-dir DIR] [--first-port N] [--with-pat[=false]]",
+			"Show patcc's settings, or change those that are given", runSettings},
+		"hamlib": {"patcc hamlib rescan",
+			"Look for Hamlib again, as after installing it or changing its folder", runHamlib},
+	} {
+		commands[name] = cmd
+	}
+}
+
+// Main runs one command line, without the program name, and returns the
+// exit status.
+func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	env := &Env{Stdin: stdin, Stdout: stdout, Stderr: stderr, Getenv: os.Getenv}
+	if len(args) == 0 {
+		args = []string{"help"}
+	}
+	cmd, ok := commands[args[0]]
+	if !ok {
+		return unknownCommand(env, args[0])
+	}
+	return cmd.Run(env, args[1:])
+}
+
+func unknownCommand(env *Env, name string) int {
+	fmt.Fprintf(env.Stderr, "patcc: unknown command %q\nRun \"patcc help\" for the list of commands.\n", name)
+	return exitUsage
+}
+
+func wrongUsage(env *Env, name string) int {
+	fmt.Fprintf(env.Stderr, "usage: %s\n", commands[name].Usage)
+	return exitUsage
+}
+
+func runVersion(env *Env, args []string) int {
+	if len(args) != 0 {
+		return wrongUsage(env, "version")
+	}
+	fmt.Fprintf(env.Stdout, "patcc %s\n", Version)
+	return exitDone
+}
+
+func runHelp(env *Env, args []string) int {
+	switch len(args) {
+	case 0:
+		fmt.Fprint(env.Stdout, "patcc runs Hamlib's rigctld for Pat. Its service is \"patcc http\".\n\n"+
+			"usage: patcc <command> [arguments]\n\nCommands:\n")
+		for _, name := range slices.Sorted(maps.Keys(commands)) {
+			fmt.Fprintf(env.Stdout, "  %-10s %s\n", name, commands[name].Short)
+		}
+		fmt.Fprint(env.Stdout, "\nCommands that use the service take --addr ADDRESS (or PATCC_ADDR) and --json.\n")
+	case 1:
+		cmd, ok := commands[args[0]]
+		if !ok {
+			return unknownCommand(env, args[0])
+		}
+		fmt.Fprintf(env.Stdout, "usage: %s\n\n%s.\n", cmd.Usage, cmd.Short)
+	default:
+		return wrongUsage(env, "help")
+	}
+	return exitDone
+}

@@ -1,0 +1,203 @@
+# Checklist with a real radio
+
+What the automated tests cannot show: that patcc works with a real radio, on a real machine, next to a real
+Pat. Go through it on a Mac and on a Raspberry Pi Zero 2 W, and with a Windows machine if there is one. Each
+step says what to do and, after **See:**, what should happen. Note the version (`patcc version`), the system,
+the Hamlib version and the radio, and everything that differs.
+
+**Before you start**
+
+- Connect the radio to a dummy load and set it to its lowest power. Some steps key it.
+- Have a power meter, or a clear view of the radio's TX light.
+- Keep the power switch in reach. If the radio transmits when it should not, switch it off first and look for
+  the reason afterwards.
+- Make a copy of Pat's `config.json`.
+- If other programs on the machine already use TCP ports near 4532, set another **First port number** under
+  **Settings** on the page before you add a radio.
+
+`patcc` below stands for the program you built. NAME is the name you give the radio.
+
+## 1. Start
+
+1. Build with `go build`, or copy a built program to the machine. For a Raspberry Pi, build on another machine
+   with `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build` for a 64-bit system, or with
+   `CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build` for a 32-bit one.
+   **See:** `patcc version` prints a version on the machine itself.
+2. Start Pat as usual, then run `patcc http` in a terminal.
+   **See:** it prints the address of its page. The page at <http://127.0.0.1:8090/> shows the Hamlib version and
+   its folder, and "running (not started by patcc)" for Pat. The rigs already in Pat are listed under **Other
+   rigs in Pat**.
+3. Run `patcc http` a second time in another terminal.
+   **See:** it ends at once and says that patcc is already running with the same folder. No second `rigctld` or Pat is started, and
+   the first patcc goes on.
+
+## 2. Add the radio
+
+1. Press **Add a radio**. Choose the serial port and the model, give a name, choose the keying, and press
+   **Save and start**.
+   **See:** the row shows the radio's frequency within a few seconds, and "in Pat". The radio does not transmit.
+2. With a radio whose model uses hardware handshake, as several Yaesu and Kenwood models do, step 1 ends
+   differently.
+   **See:** the row says "not answering", and that Hamlib refused to hold RTS and DTR off. Tick **Leave RTS and
+   DTR as Hamlib sets them** with **Edit** and save, and watch the TX light: the radio starts, and the frequency
+   appears.
+3. Turn the radio's dial.
+   **See:** the frequency on the page follows within a few seconds.
+4. Follow the link in the row to Pat's Configure page and choose the rig for a transport, such as VARA HF. Save.
+   **See:** the rig is in the list under the name you gave it.
+5. In Pat's connect dialog choose that transport, enter a frequency and tune the radio.
+   **See:** the radio changes to that frequency.
+6. Give the modem the address shown in the row (`127.0.0.1` and the port) for keying, or tick **PTT control**
+   for the transport in Pat. Key the radio from the modem, for example with its tune function.
+   **See:** the radio transmits while the modem keys, and stops when the modem stops.
+7. Add two of Hamlib's Dummy radios right after each other:
+   `patcc add Test1 --model 1 && patcc add Test2 --model 1`.
+   **See:** both are in Pat within a few seconds, without pressing anything. Remove both again, one directly after
+   the other, with `patcc remove`, which asks first: both rigs are gone from Pat.
+
+## 3. Starting and stopping does not key the radio
+
+Watch the meter or the TX light all the time. Choose the keying with **Edit** and save, then use the switch in the
+row to switch the radio off and on, and **Restart** to start `rigctld` again. Do this three times for each line
+of the table. Skip a keying that your radio or interface does not have.
+
+| Keying | Leave RTS and DTR as Hamlib sets them | See |
+| --- | --- | --- |
+| By CAT command | not ticked | The radio never transmits, not even for a moment |
+| RTS line | not ticked | The same |
+| DTR line | not ticked | The same |
+| The one you use | ticked | Note what happens. Here Hamlib decides about the lines, and a radio keyed by RTS or DTR may transmit |
+
+Leave the radio with the settings that you use, and with the box not ticked unless your interface needs it.
+
+## 4. Unplugging, port conflicts, switching off
+
+1. Unplug the radio's USB cable while it receives, and plug it in again.
+   **See:** the row says "radio unplugged" within a few seconds. After plugging in, the frequency comes back by
+   itself. If the serial port has another name now, the row stays at "radio unplugged" until you choose the new
+   port with **Edit**.
+2. Switch the radio off on the page.
+   **See:** the row says "off", its `rigctld` is gone, and another program can open the serial port. Switch it
+   on again: the frequency comes back.
+3. Switch the radio off and hold its port with another program, with the radio's port number for 4532:
+   `python3 -m http.server 4532 --bind 127.0.0.1`. Switch the radio on.
+   **See:** the row shows in red that the port is in use. patcc does not choose another port.
+4. End that program with Ctrl-C.
+   **See:** `rigctld` starts within a few seconds, and the row shows the frequency.
+5. Make the conflict again. This time press **Use the next free port**, or **Change port** and enter one.
+   **See:** the radio starts on the new port, the rig in Pat has the new address, and the page reminds you to
+   change the address in the modem. Change it there, and key the radio once more from the modem.
+
+## 5. The command line and the log
+
+1. Run `patcc status`.
+   **See:** the same radios, states and frequencies as on the page, and Pat's other rigs.
+2. Run `patcc log`, and `patcc log NAME`.
+   **See:** one line for each thing done so far, with the time: starts, stops, the conflict, the changes in Pat.
+3. Run `patcc settings`, then `patcc settings --first-port 4600`, and `patcc settings --first-port 0` to go back
+   to the usual number. If you had set another first port, give that one instead of 0.
+   **See:** each prints the settings, and only the first port changes. The page shows the same under **Settings**
+   when you open them again.
+4. Run `patcc hamlib rescan`.
+   **See:** it prints Hamlib's version and folder, as at the top of the page. The radio goes on running.
+
+## 6. During a Winlink session
+
+1. Start a real session over the radio from Pat. While Pat is dialing or connected, press **Restart**, change
+   something with **Edit**, use the switch, and run `patcc move NAME`. Answer No each time.
+   **See:** each asks first and says that Pat is in a Winlink session. After No nothing has changed, and the
+   session goes on.
+2. If patcc started Pat (step 8.2), press **Stop Pat** during a session and answer No.
+   **See:** it asks first, and Pat goes on.
+3. During a session, add a Dummy radio (`patcc add Test --model 1`).
+   **See:** the rig is written to Pat, but Pat is not reloaded. After the session, press **Apply to Pat**: the
+   notice goes away. Remove the Dummy radio again.
+
+## 7. Stopping while the radio transmits
+
+Key the radio from the modem and press Ctrl-C in the terminal of `patcc http`.
+**See:** the radio stops transmitting. patcc ends within half a minute, and no `rigctld` that it started is left
+(`ps ax | grep rigctld`). Start patcc again for the next steps.
+
+## 8. Removing the radio, and starting Pat
+
+1. Remove the radio on the page.
+   **See:** it asks first and names the transports that will have no rig. Afterwards the rig is gone from Pat,
+   and Pat's other rigs are as before. Compare Pat's `config.json` with your copy: except for this rig, and
+   what you changed in Pat yourself, the settings are the same. Pat may have added settings with their defaults.
+   Add the radio again for the next steps.
+2. Stop Pat and patcc. Run `patcc http --with-pat`.
+   **See:** Pat runs, and the page says "running, started by patcc". Ctrl-C ends both.
+3. Start Pat yourself, then run `patcc http --with-pat`.
+   **See:** patcc uses the Pat that runs and starts no second one. Ctrl-C ends patcc, and Pat goes on.
+
+## 9. Starting at login
+
+Put the program in a lasting place first. Stop the patcc in the terminal before you install the service, and
+keep the radio switched on.
+
+**macOS**
+
+1. Run `patcc install`, log out and log in again.
+   **See:** the page answers and the radio shows its frequency. patcc's messages are in
+   `~/Library/Logs/patcc.log`.
+2. Run `patcc install` a second time while the radio runs.
+   **See:** the old patcc stops before the new one starts, and the radio comes back with a single `rigctld`. If
+   the command fails and says that patcc may still be stopping, run it again after a minute.
+3. Key the radio from the modem and stop the service: `launchctl bootout gui/$(id -u)/io.github.ac8l.patcc`.
+   **See:** the radio stops transmitting, and no `rigctld` that patcc started is left. `patcc install` starts the
+   service again.
+4. Run `patcc uninstall`.
+   **See:** patcc and its `rigctld` are gone, also after the next login.
+
+**Linux**
+
+1. Run `patcc install`, then `systemd-analyze --user verify ~/.config/systemd/user/patcc.service`.
+   **See:** no complaint about the file. `systemctl --user status patcc` says that it runs.
+2. Run `patcc install` again while the radio runs, and then the restart command that its message gives.
+   **See:** the message says that the running patcc goes on as before. After the restart the radio comes back
+   with a single `rigctld`.
+3. Key the radio from the modem and stop the service: `systemctl --user stop patcc`.
+   **See:** the radio stops transmitting, and no `rigctld` that patcc started is left. Start it again with
+   `systemctl --user start patcc`.
+4. Log out and in again, and later run `patcc uninstall`.
+   **See:** it runs after the login, and is gone after the uninstall.
+
+## 10. On a Raspberry Pi with no screen
+
+1. Install Hamlib with `sudo apt install libhamlib-utils`. The user who runs patcc must be allowed to use the
+   serial port, on most systems by being in the group `dialout`.
+2. Run `patcc http -a 0.0.0.0:8090`.
+   **See:** a warning in the terminal, and on the page, that the page is open to the network and has no
+   password.
+3. Open the page from another device by the machine's IP address, and by its name with `.local`.
+   **See:** both work, and the buttons do too.
+4. Ask for the page under a name that is not the machine's:
+   `curl -H "Host: radio.example.org" http://127.0.0.1:8090/`.
+   **See:** it is refused, with a message that says by which names the page can be opened.
+5. Run Pat so that it listens on the network too, by starting it yourself with `pat http -a 0.0.0.0:8080`. Pat
+   has no password then either. On the other device, follow **Open Pat** and the link to Pat's Configure page on
+   patcc's page.
+   **See:** both open Pat's pages on the Pi.
+6. Now let patcc start Pat like that. Run `patcc settings --pat-addr 0.0.0.0:8080`, and stop Pat and patcc. Run
+   `patcc install --boot --with-pat -a 0.0.0.0:8090` and restart the Pi. Do not log in.
+   **See:** after the start the page answers from the other device, and the radio shows its frequency. The page
+   says "running, started by patcc" for Pat, its log says that Pat listens on every network interface, and both
+   links open Pat's pages from the other device.
+7. Leave it running for a day with the radio on.
+   **See:** the page still answers quickly, and `patcc log` shows no restarts that you cannot explain.
+
+## 11. On Windows, if a machine is at hand
+
+1. Build with `go build` and run `patcc.exe http`. Give Hamlib's `bin` folder on the page if it is not found.
+   Add the radio.
+   **See:** the serial ports are listed as COM ports, and the frequency appears.
+2. Press Ctrl-C.
+   **See:** patcc ends, and no `rigctld.exe` that it started is left in the Task Manager.
+3. Start it again, and close the console window instead.
+   **See:** note whether a `rigctld.exe` is left.
+4. Start it once more.
+   **See:** patcc stops a `rigctld.exe` left from before, `patcc log` says so, and the radio works.
+5. Run `patcc.exe install`.
+   **See:** it installs nothing and says how to make a shortcut in the Startup folder. Make it, log out and in:
+   patcc runs.

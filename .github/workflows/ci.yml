@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Without this, Windows checks out CRLF line ends and gofmt rejects them.
+      - name: Keep line ends as committed
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26"
+
+      - name: Install Hamlib (macOS)
+        if: runner.os == 'macOS'
+        run: brew install hamlib
+
+      - name: Install Hamlib (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libhamlib-utils
+
+      - name: Install Hamlib (Windows)
+        if: runner.os == 'Windows'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R Hamlib/Hamlib -p 'hamlib-w64-*.zip' -D "$RUNNER_TEMP/hamlib-zip"
+          7z x -y -o"$RUNNER_TEMP/hamlib" "$RUNNER_TEMP"/hamlib-zip/*.zip > /dev/null
+          bin=$(echo "$RUNNER_TEMP"/hamlib/*/bin)
+          test -f "$bin/rigctld.exe"
+          echo "PATCC_HAMLIB_DIR=$(cygpath -w "$bin")" >> "$GITHUB_ENV"
+
+      - name: Check formatting
+        run: |
+          files=$(gofmt -l .)
+          if [ -n "$files" ]; then
+            echo "Not formatted with gofmt:"
+            echo "$files"
+            exit 1
+          fi
+
+      - run: go vet ./...
+
+      - run: go test ./...
+
+  build:
+    name: build (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Raspberry Pi 64-bit
+            goos: linux
+            goarch: arm64
+          - name: Raspberry Pi 32-bit
+            goos: linux
+            goarch: arm
+          - name: Linux x86-64
+            goos: linux
+            goarch: amd64
+          - name: macOS Apple silicon
+            goos: darwin
+            goarch: arm64
+          - name: macOS Intel
+            goos: darwin
+            goarch: amd64
+          - name: Windows x86-64
+            goos: windows
+            goarch: amd64
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26"
+
+      - name: Build
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: "6" # read only by the 32-bit Arm build; runs on every Pi, the first Zero included
+        run: |
+          ext=
+          if [ "$GOOS" = windows ]; then ext=.exe; fi
+          go build -o "dist/patcc-$GOOS-$GOARCH$ext" .
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: patcc-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/
+          if-no-files-found: error

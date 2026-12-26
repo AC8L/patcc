@@ -1,0 +1,1013 @@
+// The page of patcc. It is a client of patcc's JSON API and of nothing else.
+//
+// What comes from the service or from Pat is put into the page as text, never as
+// HTML. The page is built once and only what differs is written, so that a form
+// the operator is filling in stays as it is.
+'use strict';
+
+const POLL = 3000; // ms between questions for the state
+const PATIENCE = 10000; // ms to wait for an answer that needs no action
+// ms to wait for an action. To stop a program can take half a minute, Pat may be
+// away for 10 seconds after a reload, and another action may have to end first.
+const ACTION_PATIENCE = 60000;
+const LOG_LINES = 50;
+
+const $ = (id) => document.getElementById(id);
+
+// ---- Small helpers for the page ----
+
+function setText(el, text) {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+function show(el, visible) {
+  if (el.hidden === visible) el.hidden = !visible;
+}
+
+// note shows text in el, or hides el when there is none.
+function note(el, text) {
+  setText(el, text || '');
+  show(el, Boolean(text));
+}
+
+function setClass(el, name) {
+  if (el.className !== name) el.className = name;
+}
+
+function setAttr(el, name, value) {
+  if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+}
+
+// setLines shows lines in a <pre>, and keeps its end in view if it was.
+function setLines(el, lines, none) {
+  const text = lines.length > 0 ? lines.join('\n') : none;
+  if (el.textContent === text) return;
+  const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 5;
+  el.textContent = text;
+  if (atEnd) el.scrollTop = el.scrollHeight;
+}
+
+// parts are the elements of a cloned template by their data-is.
+function parts(root) {
+  const found = {};
+  for (const el of root.querySelectorAll('[data-is]')) found[el.dataset.is] = el;
+  return found;
+}
+
+function clone(id) {
+  return $(id).content.firstElementChild.cloneNode(true);
+}
+
+// ---- The API ----
+
+class ApiError extends Error {
+  constructor(code, msg) {
+    super(msg);
+    this.code = code;
+  }
+}
+
+const radioPath = (name, action = '') => '/api/radios/' + encodeURIComponent(name) + action;
+
+// request asks the service once and waits at most limit ms.
+async function request(method, path, body, limit) {
+  const options = { method, cache: 'no-store' };
+  if (body !== undefined) {
+    options.headers = { 'Content-Type': 'application/json' };
+    options.body = JSON.stringify(body);
+  }
+  const abort = new AbortController();
+  options.signal = abort.signal;
+  const timer = setTimeout(() => abort.abort(), limit);
+  let response;
+  let text;
+  try {
+    response = await fetch(path, options);
+    text = await response.text();
+  } catch {
+    throw new ApiError('no_answer', 'patcc does not answer');
+  } finally {
+    clearTimeout(timer);
+  }
+  let answer = null;
+  try {
+    answer = text === '' ? null : JSON.parse(text);
+  } catch {
+    // told below
+  }
+  if (!response.ok) {
+    const error = (answer && answer.error) || {};
+    throw new ApiError(error.code || '', error.msg || `patcc answered with status ${response.status}`);
+  }
+  return answer;
+}
+
+const get = (path) => request('GET', path, undefined, PATIENCE);
+
+// CANCELLED is what an action gives when the operator answers "No".
+const CANCELLED = Symbol('cancelled');
+
+// change asks for an action, and for the operator's word if the service wants it.
+async function change(method, path, body) {
+  try {
+    return await request(method, path, body, ACTION_PATIENCE);
+  } catch (error) {
+    if (error.code !== 'needs_confirm') throw error;
+    if (!(await confirmed(error.message))) return CANCELLED;
+    return request(method, path + '?confirm=1', body, ACTION_PATIENCE);
+  }
+}
+
+const SETTLE = 300; // ms for which a new question takes no click
+
+let lastQuestion = Promise.resolve();
+let askedAt = 0; // when the question on the page came up
+
+// confirmed shows the service's message and waits for Yes or No. Questions of
+// several actions come one after the other.
+function confirmed(message) {
+  const answer = lastQuestion.then(() => new Promise((resolve) => {
+    const dialog = $('confirm');
+    setText($('confirm-text'), message);
+    dialog.returnValue = '';
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'yes'), { once: true });
+    dialog.showModal();
+    askedAt = performance.now();
+  }));
+  lastQuestion = answer;
+  return answer;
+}
+
+// answerQuestion closes the question with the button that was clicked, unless
+// the click cannot be meant for it: the second one of a double click on the
+// question before, or one from just when this question came up.
+function answerQuestion(event, answer) {
+  if (event.detail > 1 || event.timeStamp - askedAt < SETTLE) return;
+  $('confirm').close(answer);
+}
+
+// ---- What the page knows ----
+
+let state = null; // the last answer of /api/state
+let noAnswer = ''; // since when the service has not answered
+
+// A scope is a part of the page with actions of its own: while one is under way
+// its buttons are disabled, and its last error stays until the next action.
+const scope = () => ({ busy: '', error: '' });
+const pat = scope();
+const add = scope();
+const settings = Object.assign(scope(), { loaded: false, done: '' });
+const finder = Object.assign(scope(), { filled: false, edited: false });
+const rows = new Map(); // by the radio's name
+
+const hamlibMissing = () => state === null || state.hamlib.error !== '';
+
+// act does one action of a scope and returns its answer, or null when it failed
+// or was cancelled. While one is under way, another is not begun. The scope stays
+// busy until the page shows a state from after the action: what the page showed
+// before could offer the same action again.
+async function act(where, doing, action) {
+  if (where.busy) return null;
+  where.busy = doing;
+  where.error = '';
+  note($('page-error'), '');
+  render();
+  let answer = null;
+  let unknown = false; // whether the action was done
+  try {
+    const got = await action();
+    if (got !== CANCELLED) answer = got === null ? {} : got;
+  } catch (error) {
+    unknown = error.code === 'no_answer';
+    where.error = unknown ? 'The page got no answer; the log shows whether this was done.' : error.message;
+    if (unknown) where.busy = 'Waiting for patcc to answer…';
+    if (!(error instanceof ApiError)) console.error(error);
+    render();
+  }
+  // A state that cannot be had does not lock the scope for good, unless it alone
+  // can tell what became of the action.
+  while (!(await refresh()) && unknown) await new Promise((resolve) => setTimeout(resolve, POLL));
+  where.busy = '';
+  if (where.gone) note($('page-error'), where.error);
+  render();
+  return answer;
+}
+
+// ---- Asking for the state ----
+
+let current = null; // the question under way
+let following = null; // the one to come after it
+
+function question() {
+  current = ask()
+    .catch((error) => {
+      console.error(error);
+      return false;
+    })
+    .finally(() => { current = null; });
+  return current;
+}
+
+// refresh asks for the state after an action and says whether it was drawn. A
+// question already under way may be older than the action, so another follows it.
+function refresh() {
+  if (!current) return question();
+  following ||= current.then(() => {
+    following = null;
+    return current || question();
+  });
+  return following;
+}
+
+async function ask() {
+  let answer;
+  try {
+    answer = await get('/api/state');
+  } catch (error) {
+    if (!noAnswer) noAnswer = new Date().toLocaleTimeString();
+    note($('no-answer'), state === null
+      ? `${error.message}. Is it running?`
+      : `${error.message} since ${noAnswer}. What is shown below is from before that.`);
+    return false;
+  }
+  noAnswer = '';
+  note($('no-answer'), '');
+  state = answer;
+  render();
+  askDetails();
+  return true;
+}
+
+let askingDetails = false;
+
+// askDetails gets the log and what open rows show. The state does not wait for it.
+async function askDetails() {
+  if (askingDetails) return;
+  askingDetails = true;
+  const open = [...rows.values()].filter((row) => row.open);
+  await Promise.all([askLog(), ...open.map(askRow)]);
+  askingDetails = false;
+}
+
+const logLine = (e) => `${e.time.slice(0, 19).replace('T', ' ')}  ${e.radio.padEnd(8)} ${e.text}`;
+
+async function askLog() {
+  try {
+    const events = await get(`/api/log?n=${LOG_LINES}`);
+    setLines($('log-lines'), events.map(logLine), 'Nothing yet.');
+  } catch {
+    // The next question for the state tells if the service is gone.
+  }
+}
+
+// askRow gets what an open row shows beyond the state.
+async function askRow(row) {
+  const name = row.name;
+  try {
+    const [output, events] = await Promise.all([
+      get(radioPath(name, '/output')),
+      get(`/api/log?n=${LOG_LINES}&radio=${encodeURIComponent(name)}`),
+    ]);
+    setLines(row.is.output, output, 'Nothing printed.');
+    setLines(row.is.log, events.map(logLine), 'Nothing yet.');
+  } catch {
+    // The radio may be gone; the next state tells.
+  }
+}
+
+// ---- Drawing ----
+
+function render() {
+  if (state === null) return;
+  show($('main'), true);
+  renderTop();
+  show($('net-warning'), state.open_to_network);
+  renderNoHamlib();
+  renderRadios();
+  renderAdd();
+  renderOtherRigs();
+  renderSettings();
+  note($('log-error'), state.log_error && `The log file cannot be written: ${state.log_error}`);
+  setText($('version'), `patcc ${state.version}`);
+}
+
+const LOOPBACK = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/i;
+const EVERYWHERE = /^(0\.0\.0\.0|\[::\])$/; // every network interface of a machine
+
+// patURL is a page of Pat for the operator's browser, or '' if Pat's address
+// gives none. An address on patcc's machine is, seen from another device, the
+// name under which that device reached this page. A Pat on every interface is at
+// that name for any browser.
+function patURL(path) {
+  let url;
+  try {
+    url = new URL(state.pat.addr);
+  } catch {
+    return '';
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+  // By localhost the browser tries both the IPv4 and the IPv6 address.
+  const here = EVERYWHERE.test(location.hostname) || location.hostname === '[::1]' ? 'localhost' : location.hostname;
+  if (EVERYWHERE.test(url.hostname) || (LOOPBACK.test(url.hostname) && !LOOPBACK.test(here))) url.hostname = here;
+  url.pathname = url.pathname.replace(/\/$/, '') + path;
+  return url.href;
+}
+
+function setLink(el, path) {
+  const url = state.pat.reachable ? patURL(path) : '';
+  if (url) setAttr(el, 'href', url);
+  show(el, url !== '');
+}
+
+function patText(p) {
+  if (!p.reachable) return p.started ? 'started by patcc, not reachable' : 'not reachable';
+  return (p.started ? 'running, started by patcc' : 'running (not started by patcc)') +
+    (p.session ? ', in a Winlink session' : '');
+}
+
+function renderTop() {
+  const { hamlib, pat: p } = state;
+  setText($('hamlib-state'), hamlib.error ? 'Hamlib not found' : `Hamlib ${hamlib.version} in ${hamlib.dir}`);
+  setClass($('hamlib-state'), hamlib.error ? 'text-danger' : '');
+  setText($('pat-state'), `Pat at ${p.addr.replace(/^\w+:\/\//, '')}: ${patText(p)}`);
+  setLink($('pat-link'), '/');
+  show($('pat-start'), !p.reachable && !p.started);
+  show($('pat-stop'), p.started);
+  show($('pat-apply'), p.needs_apply);
+  for (const id of ['pat-start', 'pat-stop', 'pat-apply']) $(id).disabled = pat.busy !== '';
+  note($('pat-busy'), pat.busy);
+  note($('pat-error'), pat.error);
+  show($('pat-output'), p.output.length > 0);
+  setLines($('pat-output-lines'), p.output, '');
+}
+
+function renderNoHamlib() {
+  const { error } = state.hamlib;
+  show($('no-hamlib'), error !== '');
+  setText($('no-hamlib-reason'), error);
+  $('find-hamlib').querySelector('fieldset').disabled = finder.busy !== '';
+  note($('find-hamlib-busy'), finder.busy);
+  // Hamlib still missing is told above already.
+  note($('find-hamlib-error'), finder.error === error ? '' : finder.error);
+  if (!error) finder.filled = false; // read it again the next time
+  if (error && !finder.filled) {
+    finder.filled = true;
+    get('/api/settings').then((s) => {
+      if (!finder.edited) $('find-hamlib-dir').value = s.hamlib_dir;
+    }, () => { finder.filled = false; });
+  }
+}
+
+function renderOtherRigs() {
+  const { reachable, other_rigs: rigs } = state.pat;
+  const list = $('other-rigs-list');
+  const lines = rigs.map((r) => [r.name, r.address + (r.network === 'tcp' ? '' : ` (${r.network})`)]);
+  if (list.children.length !== lines.length ||
+      lines.some(([name, address], i) => {
+        const [a, b] = list.children[i].children;
+        return a.textContent !== name || b.textContent !== address;
+      })) {
+    list.replaceChildren(...lines.map(([name, address]) => {
+      const item = document.createElement('li');
+      item.className = 'list-group-item';
+      const strong = document.createElement('strong');
+      strong.textContent = name;
+      const span = document.createElement('span');
+      span.textContent = address;
+      item.append(strong, ' ', span);
+      return item;
+    }));
+  }
+  show(list, lines.length > 0);
+  note($('other-rigs-none'), lines.length > 0 ? ''
+    : reachable ? 'None.' : 'Pat is not reachable, so its rigs cannot be listed.');
+}
+
+// ---- Radios ----
+
+const KEYING = { cat: 'By CAT command', rts: 'RTS line', dtr: 'DTR line', none: 'None' };
+const PROBLEMS = {
+  port_conflict: 'port conflict',
+  stopped: 'rigctld stopped',
+  not_answering: 'not answering',
+};
+const OUTPUT_HINT = 'Open this row to see what rigctld printed.';
+const UNPLUGGED = 'radio unplugged';
+
+// megahertz writes hertz as "7.074 000 MHz".
+function megahertz(hz) {
+  const digits = String(hz).padStart(7, '0');
+  return `${digits.slice(0, -6)}.${digits.slice(-6, -3)} ${digits.slice(-3)} MHz`;
+}
+
+// describe gives a radio's state in words and what else there is to say, which
+// is about Pat unless the radio itself has the problem.
+function describe(r) {
+  if (r.state in PROBLEMS) {
+    const detail = r.state === 'not_answering' ? [r.detail, OUTPUT_HINT].filter(Boolean).join('. ') : r.detail;
+    return { mark: '✕', color: 'text-danger', text: PROBLEMS[r.state], detail };
+  }
+  if (r.state === 'ready') {
+    return { mark: '●', color: 'text-success', text: r.freq ? megahertz(r.freq) : 'ready', detail: r.detail };
+  }
+  if (r.state === 'unplugged') {
+    const detail = r.detail === UNPLUGGED ? '' : r.detail.replace(UNPLUGGED + '; ', '');
+    return { mark: '○', color: 'text-muted', text: UNPLUGGED, detail };
+  }
+  return { mark: '○', color: 'text-muted', text: r.state, detail: r.detail }; // off, starting
+}
+
+function describePat(r) {
+  switch (r.pat) {
+    case 'in_pat': return ['in Pat', ''];
+    case 'not_in_pat': return ['not in Pat', 'text-warning'];
+    case 'differs': return ['other address in Pat', 'text-warning'];
+    case 'pending': return ['in Pat, not applied yet', 'text-warning'];
+    default: return [state.pat.reachable ? 'not known' : 'Pat not reachable', 'text-muted'];
+  }
+}
+
+// quoted writes a command as it could be typed. patcc itself uses no shell.
+const quoted = (args) => args
+  .map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replaceAll("'", "'\\''")}'`))
+  .join(' ');
+
+// told holds the radios for which the operator has dismissed the hint to choose
+// the rig in Pat. The browser keeps it.
+const told = {
+  names: new Set(),
+  load() {
+    try {
+      this.names = new Set(JSON.parse(localStorage.getItem('patcc.told') || '[]'));
+    } catch {
+      // Without storage the hint comes again with the next visit.
+    }
+  },
+  set(name, on) {
+    if (this.names.has(name) === on) return;
+    if (on) this.names.add(name);
+    else this.names.delete(name);
+    try {
+      localStorage.setItem('patcc.told', JSON.stringify([...this.names]));
+    } catch {
+      // as above
+    }
+  },
+};
+
+function renderRadios() {
+  // A radio renamed from this page keeps its row, also while that is under way.
+  for (const row of [...rows.values()]) {
+    const has = (name) => state.radios.some((r) => r.name === name);
+    if (row.newName && !has(row.name) && has(row.newName)) {
+      rows.delete(row.name);
+      told.set(row.newName, told.names.has(row.name));
+      told.set(row.name, false);
+      row.name = row.newName;
+      row.newName = '';
+      rows.set(row.name, row);
+    }
+  }
+  const names = new Set(state.radios.map((r) => r.name));
+  for (const [name, row] of rows) {
+    if (names.has(name)) continue;
+    row.gone = true;
+    row.el.remove();
+    rows.delete(name);
+    told.set(name, false); // a new radio of that name is to be chosen again
+  }
+  let before = $('radios').firstElementChild; // the head
+  for (const r of state.radios) {
+    let row = rows.get(r.name);
+    if (!row) {
+      row = newRow(r.name);
+      rows.set(r.name, row);
+    }
+    if (before.nextElementSibling !== row.el) before.after(row.el);
+    before = row.el;
+    renderRow(row, r);
+  }
+  show($('radios'), state.radios.length > 0);
+  show($('no-radios'), state.radios.length === 0);
+}
+
+function renderRow(row, r) {
+  row.radio = r;
+  const { is } = row;
+  const locked = row.busy !== '' || hamlibMissing();
+  const { mark, color, text, detail } = describe(r);
+  setText(row.mark, mark);
+  setClass(row.mark, `rig-mark ${color}`);
+  setText(row.title, r.name);
+  setText(is.model, r.model_name);
+  setText(is.port, r.port || 'none');
+  setText(is.address, r.address);
+  const [patState, patColor] = describePat(r);
+  setText(is.pat, patState);
+  setClass(is.pat, patColor);
+  // What is wrong with the radio itself stands in the row, the rest below it.
+  const problem = r.state in PROBLEMS && r.state !== 'not_answering' && detail !== '';
+  setText(is.state, problem ? detail : text);
+  setClass(is.state, r.state === 'ready' ? '' : color);
+  note(is.detail, problem ? '' : detail);
+
+  setAttr(is.switch, 'aria-checked', String(r.on));
+  setAttr(is.switch, 'aria-label', `${r.name} on`);
+  setAttr(is.switch, 'title', r.on ? 'Switch off' : 'Switch on');
+
+  show(is['keying-note'], r.state === 'ready');
+  show(is.conflict, r.state === 'port_conflict' && is['port-form'].hidden);
+  const absent = r.pat === 'not_in_pat' || r.pat === 'differs';
+  // A radio that starts for the first time is added by the service itself.
+  show(is['to-pat'], absent && r.state !== 'starting');
+  setText(is['to-pat'], r.in_pat || r.pat === 'differs' ? 'Add to Pat again' : 'Add to Pat');
+  note(is.pending, r.pat !== 'pending' ? ''
+    : state.pat.session
+      ? 'Pat is in a session. Press "Apply to Pat" at the top when it is over.'
+      : 'Pat has yet to read this. Press "Apply to Pat" at the top.');
+
+  setText(is['choose-text'], `Now choose ${r.name} under VARA HF (or another transport) in Pat's Configure page.`);
+  setLink(is['choose-link'], '/ui/config');
+  show(is.choose, (r.pat === 'in_pat' || r.pat === 'pending') && !told.names.has(r.name));
+  setText(is['moved-text'], row.oldAddress &&
+    `The address was ${row.oldAddress} and is now ${r.address}. Update any modem that keys through the old one.`);
+  show(is.moved, row.oldAddress !== '' && row.oldAddress !== r.address);
+
+  // While the radio is edited, they stand in the form.
+  note(is.busy, row.form ? '' : row.busy);
+  note(is.error, row.form ? '' : row.error);
+  for (const name of ['switch', 'change-port', 'next-port', 'to-pat', 'edit', 'remove']) is[name].disabled = locked;
+  is.restart.disabled = locked || !r.on;
+  is['port-form'].querySelector('fieldset').disabled = locked;
+  if (row.form) row.form.render(locked, row.busy, row.error);
+
+  setText(is.speed, r.speed ? String(r.speed) : "Model's default");
+  setText(is.keying, KEYING[r.keying] || r.keying);
+  setText(is.lines, r.leave_lines ? 'As Hamlib sets them' : 'Held off, except a keying line');
+  setText(is.extra, r.extra || 'None');
+  setText(is.command, quoted(r.command));
+}
+
+function newRow(name) {
+  const el = clone('radio-row');
+  const is = parts(el);
+  const row = Object.assign(scope(), {
+    name,
+    newName: '', // what it is being renamed to
+    el,
+    is,
+    mark: el.querySelector('.rig-mark'),
+    title: el.querySelector('.rig-name'),
+    radio: null, // as in the last state
+    open: false,
+    form: null, // while it is being edited
+    oldAddress: '', // before a change of the port number from this page
+    gone: false,
+  });
+
+  const post = (doing, action, body) => act(row, doing, () => change('POST', radioPath(row.name, action), body));
+
+  is.switch.addEventListener('click', () => {
+    if (row.radio.on) post('Switching off…', '/off');
+    else post('Switching on…', '/on');
+  });
+  is.restart.addEventListener('click', () => post('Restarting…', '/restart'));
+  is['to-pat'].addEventListener('click', () => post('Adding to Pat…', '/pat'));
+  is.remove.addEventListener('click', () => {
+    act(row, 'Removing…', () => change('DELETE', radioPath(row.name)));
+  });
+
+  is.open.addEventListener('click', () => {
+    row.open = !row.open;
+    setAttr(is.open, 'aria-expanded', String(row.open));
+    show(is.more, row.open);
+    if (row.open) askRow(row);
+  });
+
+  const move = async (port) => {
+    const old = row.radio.address;
+    const answer = await post('Changing the port…', '/move', { port });
+    if (!answer) return;
+    row.oldAddress ||= old;
+    showPortForm(false);
+  };
+  const portForm = is['port-form'];
+  const showPortForm = (visible) => {
+    show(portForm, visible);
+    render();
+  };
+  is['next-port'].addEventListener('click', () => move(0)); // 0 is the next free one
+  is['change-port'].addEventListener('click', () => {
+    portForm.elements.port.value = '';
+    showPortForm(true);
+    portForm.elements.port.focus();
+  });
+  is['port-cancel'].addEventListener('click', () => showPortForm(false));
+  portForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    move(Number(portForm.elements.port.value));
+  });
+
+  is.edit.addEventListener('click', () => {
+    if (row.form) closeEdit();
+    else openEdit();
+  });
+  const closeEdit = () => {
+    row.form = null;
+    is['edit-form'].replaceChildren();
+    show(is['edit-form'], false);
+  };
+  const openEdit = () => {
+    row.form = new RadioForm(row.radio, async (input) => {
+      const old = row.radio.address;
+      row.newName = input.name === row.name ? '' : input.name;
+      const answer = await act(row, 'Saving…', () => change('PUT', radioPath(row.name), input));
+      if (!answer) {
+        row.newName = '';
+        return;
+      }
+      if (answer.address !== old) row.oldAddress ||= old;
+      closeEdit();
+      render();
+    }, closeEdit);
+    is['edit-form'].replaceChildren(row.form.el);
+    show(is['edit-form'], true);
+    row.form.focus();
+  };
+
+  is['choose-done'].addEventListener('click', () => {
+    told.set(row.name, true);
+    render();
+  });
+  is['moved-done'].addEventListener('click', () => {
+    row.oldAddress = '';
+    render();
+  });
+  return row;
+}
+
+// ---- The form of a radio ----
+
+// A Picker is a text field with a list of choices below it. Typing narrows the
+// list to the choices that hold every word typed.
+class Picker {
+  constructor(input, id) {
+    this.input = input;
+    this.choices = [];
+    this.found = [];
+    this.active = -1;
+    this.wanted = false; // open, or to be opened once there are choices
+    this.list = document.createElement('ul');
+    this.list.className = 'dropdown-menu';
+    this.list.id = id;
+    this.list.setAttribute('role', 'listbox');
+    input.after(this.list);
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-controls', id);
+    input.setAttribute('aria-expanded', 'false');
+
+    input.addEventListener('focus', () => this.open(''));
+    input.addEventListener('click', () => { if (!this.isOpen()) this.open(''); });
+    input.addEventListener('input', () => this.open(input.value));
+    input.addEventListener('blur', () => this.close());
+    input.addEventListener('keydown', (event) => this.key(event));
+    this.list.addEventListener('mousedown', (event) => event.preventDefault()); // keeps the focus in the field
+    this.list.addEventListener('click', (event) => {
+      const item = event.target.closest('li');
+      if (item) this.pick([...this.list.children].indexOf(item));
+    });
+  }
+
+  isOpen() {
+    return this.input.parentElement.classList.contains('open');
+  }
+
+  setChoices(choices) {
+    this.choices = choices;
+    if (this.wanted) this.open(this.typed);
+  }
+
+  open(typed) {
+    this.wanted = true;
+    this.typed = typed;
+    const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
+    this.found = this.choices.filter((c) => words.every((w) => c.toLowerCase().includes(w)));
+    this.list.replaceChildren(...this.found.map((choice, i) => {
+      const item = document.createElement('li');
+      item.id = `${this.list.id}-${i}`;
+      item.setAttribute('role', 'option');
+      const a = document.createElement('a');
+      a.textContent = choice;
+      item.append(a);
+      return item;
+    }));
+    const visible = this.found.length > 0;
+    this.input.parentElement.classList.toggle('open', visible);
+    this.input.setAttribute('aria-expanded', String(visible));
+    this.activate(this.found.indexOf(this.input.value));
+  }
+
+  close() {
+    this.wanted = false;
+    this.input.parentElement.classList.remove('open');
+    this.input.setAttribute('aria-expanded', 'false');
+    this.input.removeAttribute('aria-activedescendant');
+  }
+
+  activate(index) {
+    const items = this.list.children;
+    if (items[this.active]) items[this.active].className = '';
+    this.active = index;
+    [...items].forEach((item, i) => item.setAttribute('aria-selected', String(i === index)));
+    if (index < 0) {
+      this.input.removeAttribute('aria-activedescendant');
+      return;
+    }
+    items[index].className = 'active';
+    this.input.setAttribute('aria-activedescendant', items[index].id);
+    // Not scrollIntoView, which would move the page too.
+    const { offsetTop, offsetHeight } = items[index];
+    const { scrollTop, clientHeight } = this.list;
+    if (offsetTop < scrollTop) this.list.scrollTop = offsetTop;
+    else if (offsetTop + offsetHeight > scrollTop + clientHeight) this.list.scrollTop = offsetTop + offsetHeight - clientHeight;
+  }
+
+  pick(index) {
+    this.input.value = this.found[index];
+    this.input.dispatchEvent(new Event('change'));
+    this.close();
+  }
+
+  key(event) {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (step) {
+      event.preventDefault();
+      if (!this.isOpen()) this.open('');
+      const n = this.found.length;
+      if (n > 0) this.activate(this.active < 0 && step < 0 ? n - 1 : (this.active + step + n) % n);
+    } else if (event.key === 'Enter' && this.isOpen() && this.active >= 0) {
+      event.preventDefault();
+      this.pick(this.active);
+    } else if (event.key === 'Escape' && this.isOpen()) {
+      event.preventDefault();
+      this.close();
+    }
+  }
+}
+
+const modelText = (m) => `${m.mfg} ${m.name} (${m.id})`;
+
+let forms = 0; // makes the ids of each form its own
+
+class RadioForm {
+  // radio is the one to edit, or null for a new one. save gets what the
+  // operator entered.
+  constructor(radio, save, cancel) {
+    this.el = clone('radio-form');
+    this.is = parts(this.el);
+    this.models = [];
+    this.listError = ''; // why there are no models to choose from
+    const prefix = `form${++forms}-`;
+    for (const group of this.el.querySelectorAll('.form-group')) {
+      const field = group.querySelector('.form-control');
+      field.id = prefix + field.name;
+      group.querySelector('label').htmlFor = field.id;
+    }
+    const f = this.fields = this.el.elements;
+    this.port = new Picker(f.port, prefix + 'ports');
+    this.model = new Picker(f.model, prefix + 'models');
+    f.port.addEventListener('focus', () => this.loadPorts());
+    f.test.addEventListener('change', () => this.loadModels());
+    // The message of an earlier try goes when the field is changed.
+    for (const type of ['input', 'change']) f.model.addEventListener(type, () => f.model.setCustomValidity(''));
+    this.is.cancel.addEventListener('click', cancel);
+    this.el.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const input = this.input();
+      if (input) save(input);
+    });
+
+    this.portEdited = false;
+    f.tcp_port.addEventListener('input', () => { this.portEdited = true; });
+    setText(this.is.save, radio ? 'Save' : 'Save and start');
+    show(this.is.tcp, radio !== null);
+    f.tcp_port.disabled = radio === null;
+    if (radio) {
+      f.name.value = radio.name;
+      f.port.value = radio.port;
+      f.speed.value = radio.speed || '';
+      f.keying.value = radio.keying;
+      f.extra.value = radio.extra;
+      f.leave_lines.checked = radio.leave_lines;
+      f.tcp_port.value = radio.tcp_port;
+    }
+    this.loadPorts();
+    this.loadModels(radio ? radio.model : 0);
+  }
+
+  focus() {
+    this.fields.name.focus();
+  }
+
+  async loadPorts() {
+    try {
+      this.port.setChoices(await get('/api/ports'));
+    } catch {
+      // A port can be typed as well.
+    }
+  }
+
+  // loadModels fills the list of models and, if given, chooses one by number.
+  async loadModels(chosen = 0) {
+    const f = this.fields;
+    try {
+      let models = await get(f.test.checked ? '/api/models?test=1' : '/api/models');
+      if (chosen && !models.some((m) => m.id === chosen)) {
+        f.test.checked = true;
+        models = await get('/api/models?test=1');
+      }
+      this.listError = '';
+      this.models = models;
+      this.model.setChoices(models.map(modelText));
+      const model = models.find((m) => m.id === chosen);
+      if (model) f.model.value = modelText(model);
+    } catch (error) {
+      this.listError = `The radio models cannot be listed: ${error.message}`;
+    }
+  }
+
+  // chosenModel is the model that the text in the field stands for.
+  chosenModel() {
+    const text = this.fields.model.value.trim().toLowerCase();
+    const whole = this.models.filter((m) =>
+      [modelText(m), `${m.mfg} ${m.name}`, String(m.id)].some((t) => t.toLowerCase() === text));
+    return whole.length === 1 ? whole[0] : null;
+  }
+
+  // input is what the operator entered, or null if no model is chosen.
+  input() {
+    const f = this.fields;
+    const model = this.chosenModel();
+    if (!model) {
+      f.model.setCustomValidity('Choose a radio from the list.');
+      f.model.reportValidity();
+      return null;
+    }
+    return {
+      name: f.name.value.trim(),
+      port: f.port.value.trim(),
+      model: model.id,
+      speed: Number(f.speed.value),
+      keying: f.keying.value,
+      extra: f.extra.value.trim(),
+      leave_lines: f.leave_lines.checked,
+      // 0 is the next free one for a new radio, and no change for another: the
+      // radio may have been moved since the form was opened.
+      tcp_port: this.portEdited ? Number(f.tcp_port.value) : 0,
+    };
+  }
+
+  render(locked, busy, error) {
+    this.el.querySelector('fieldset').disabled = locked;
+    note(this.is.busy, busy);
+    note(this.is.error, error || this.listError);
+  }
+}
+
+function renderAdd() {
+  $('add-open').disabled = hamlibMissing();
+  if (add.form) add.form.render(add.busy !== '' || hamlibMissing(), add.busy, add.error);
+}
+
+function closeAdd() {
+  add.form = null;
+  add.error = '';
+  show($('add'), false);
+  setAttr($('add-open'), 'aria-expanded', 'false');
+}
+
+function openAdd() {
+  if (!add.form) {
+    add.form = new RadioForm(null, async (input) => {
+      if (await act(add, 'Saving and starting…', () => change('POST', '/api/radios', input))) closeAdd();
+    }, closeAdd);
+    $('add').querySelector('.panel-body').replaceChildren(add.form.el);
+    show($('add'), true);
+    setAttr($('add-open'), 'aria-expanded', 'true');
+  }
+  add.form.focus();
+}
+
+// ---- Settings ----
+
+const settingsFields = () => $('settings-form').elements;
+
+function renderSettings() {
+  const locked = settings.busy !== '' || !settings.loaded || hamlibMissing();
+  $('settings-form').querySelector('fieldset').disabled = locked;
+  setText($('pat-addr-now'), state.pat.addr);
+  note($('settings-busy'), settings.busy || settings.done);
+  note($('settings-error'), settings.error);
+}
+
+function fillSettings(s) {
+  const f = settingsFields();
+  f.pat_addr.value = s.pat_addr;
+  f.pat_bin.value = s.pat_bin;
+  f.hamlib_dir.value = s.hamlib_dir;
+  f.first_port.value = s.first_port || '';
+  f.with_pat.checked = s.with_pat;
+  settings.loaded = true;
+}
+
+async function loadSettings() {
+  if (settings.busy) return;
+  Object.assign(settings, { busy: 'Reading…', error: '', done: '', loaded: false });
+  render();
+  try {
+    fillSettings(await get('/api/settings'));
+  } catch (error) {
+    settings.error = error.message;
+  }
+  settings.busy = '';
+  render();
+}
+
+async function saveSettings() {
+  const f = settingsFields();
+  settings.done = '';
+  const answer = await act(settings, 'Saving…', () => change('PUT', '/api/settings', {
+    pat_addr: f.pat_addr.value,
+    pat_bin: f.pat_bin.value,
+    hamlib_dir: f.hamlib_dir.value,
+    with_pat: f.with_pat.checked,
+    first_port: Number(f.first_port.value), // blank is 0, the default
+  }));
+  if (answer) {
+    fillSettings(answer);
+    settings.done = 'Saved.';
+    render();
+  }
+}
+
+async function rescan() {
+  settings.done = '';
+  const found = await act(settings, 'Looking for Hamlib…', () => change('POST', '/api/hamlib/rescan'));
+  if (found) {
+    settings.done = `Using Hamlib ${found.version} in ${found.dir}.`;
+    render();
+  }
+}
+
+// findHamlib is the way out when Hamlib is missing and the settings are off.
+async function findHamlib() {
+  const dir = $('find-hamlib-dir').value.trim();
+  await act(finder, 'Looking for Hamlib…', async () => {
+    // Only a folder that the operator entered is stored.
+    if (finder.edited) {
+      const stored = await get('/api/settings');
+      if (stored.hamlib_dir !== dir) await change('PUT', '/api/settings', { ...stored, hamlib_dir: dir });
+      finder.edited = false;
+    }
+    return change('POST', '/api/hamlib/rescan');
+  });
+  if ($('settings').open) loadSettings();
+}
+
+// ---- Start ----
+
+function start() {
+  told.load();
+  $('confirm-yes').addEventListener('click', (event) => answerQuestion(event, 'yes'));
+  $('confirm-no').addEventListener('click', (event) => answerQuestion(event, 'no'));
+
+  const patAction = (doing, path) => () => act(pat, doing, () => change('POST', path));
+  $('pat-start').addEventListener('click', patAction('Starting Pat…', '/api/pat/start'));
+  $('pat-stop').addEventListener('click', patAction('Stopping Pat…', '/api/pat/stop'));
+  $('pat-apply').addEventListener('click', patAction('Applying…', '/api/pat/apply'));
+
+  $('add-open').addEventListener('click', openAdd);
+  $('settings').addEventListener('toggle', () => { if ($('settings').open) loadSettings(); });
+  $('settings-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    saveSettings();
+  });
+  $('hamlib-rescan').addEventListener('click', rescan);
+  $('find-hamlib-dir').addEventListener('input', () => { finder.edited = true; });
+  $('find-hamlib').addEventListener('submit', (event) => {
+    event.preventDefault();
+    findHamlib();
+  });
+
+  const poll = async () => {
+    try {
+      await (current || question());
+    } finally {
+      setTimeout(poll, POLL);
+    }
+  };
+  poll();
+}
+
+start();
