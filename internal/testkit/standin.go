@@ -31,6 +31,7 @@ const (
 	envCommands = "PATCC_TESTKIT_COMMANDS" // file to which rigctld adds each command it gets
 	envRuns     = "PATCC_TESTKIT_RUNS"     // file to which rigctld adds its arguments when run
 	envModels   = "PATCC_TESTKIT_MODELS"   // lines that rigctl lists as well
+	envHang     = "PATCC_TESTKIT_HANG"     // file that rigctl makes before it hangs
 )
 
 // Main is the whole of a TestMain: under the names of Hamlib's programs the
@@ -38,6 +39,11 @@ const (
 func Main(m *testing.M) {
 	switch strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") {
 	case "rigctl":
+		if path := os.Getenv(envHang); path != "" {
+			addLine(path, "hanging")
+			time.Sleep(time.Minute) // never outlive a test run that was killed
+			os.Exit(4)
+		}
 		fmt.Println(" Rig #  Mfg                    Model                   Version         Status      Macro")
 		fmt.Println("     1  Hamlib                 Dummy                   20240709.0      Stable      RIG_MODEL_DUMMY")
 		fmt.Println("  2057  QRPLabs                QMX                     20240101.0      Stable      RIG_MODEL_QRPLABS_QMX")
@@ -118,6 +124,15 @@ func readLines(t testing.TB, path string) []string {
 func MoreModels(t testing.TB, lines ...string) {
 	t.Helper()
 	t.Setenv(envModels, strings.Join(lines, "\n"))
+}
+
+// HangRigctl has the stand-in for rigctl answer nothing, until the test ends.
+// hanging says whether one has been run.
+func HangRigctl(t testing.TB) (hanging func() bool) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "hanging")
+	t.Setenv(envHang, path)
+	return func() bool { return len(readLines(t, path)) > 0 }
 }
 
 // Hamlib is a folder of stand-ins for Hamlib's programs.

@@ -254,7 +254,16 @@ func TestAskingOnATerminal(t *testing.T) {
 		if code != 1 {
 			t.Errorf("answer %q: code %d", typed, code)
 		}
-		contains(t, errOut, "Remove A? [y/N]", "nothing was changed")
+		contains(t, errOut, "Remove A? [y/N]")
+		// Nothing typed at all, as with /dev/null, may be nobody to ask.
+		if typed == "" {
+			contains(t, errOut, "Give --yes to answer in advance. Nothing was changed.")
+		} else {
+			contains(t, errOut, "nothing was changed")
+			if strings.Contains(errOut, "--yes") {
+				t.Errorf("answer %q: %q", typed, errOut)
+			}
+		}
 	}
 	if got := s.names(); !slices.Equal(got, []string{"A"}) {
 		t.Fatalf("radios after refusals: %v", got)
@@ -735,15 +744,28 @@ type program struct {
 	state  string
 	pipes  []io.Closer
 	stderr chan string // its lines
+	served chan string // the address of its page, once it says so
 
 	reap func()        // begins to wait for the program's end
 	done chan struct{} // closed when it has ended
 	err  error         // how it ended; read it after done
 }
 
-// startProgram builds patcc and starts "patcc http" with a clean environment.
-// The end of the test leaves neither it nor a rigctld of its behind.
+// startProgram is launchProgram and waits until the page is served.
 func startProgram(t *testing.T, args []string, env ...string) *program {
+	t.Helper()
+	p := launchProgram(t, args, env...)
+	select {
+	case p.addr = <-p.served:
+	case <-time.After(30 * time.Second):
+		t.Fatal("patcc http did not say where its page is")
+	}
+	return p
+}
+
+// launchProgram builds patcc and starts "patcc http" with a clean environment.
+// The end of the test leaves neither it nor a rigctld of its behind.
+func launchProgram(t *testing.T, args []string, env ...string) *program {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "patcc")
 	if runtime.GOOS == "windows" {
@@ -784,6 +806,7 @@ func startProgram(t *testing.T, args []string, env ...string) *program {
 	}
 
 	served := make(chan string, 1)
+	p.served = served
 	go func() {
 		lines := bufio.NewScanner(stdout)
 		for lines.Scan() {
@@ -805,11 +828,6 @@ func startProgram(t *testing.T, args []string, env ...string) *program {
 		}()
 	})
 	t.Cleanup(p.cleanUp)
-	select {
-	case p.addr = <-served:
-	case <-time.After(30 * time.Second):
-		t.Fatal("patcc http did not say where its page is")
-	}
 	return p
 }
 
@@ -971,21 +989,16 @@ func TestHTTPStopsChildrenWhenItsOutputIsGone(t *testing.T) {
 	p.ends(pids)
 }
 
-// A second patcc on the same state folder would stop the first one's rigctld as
-// left over, so it does not run, whatever address it is given.
-func TestHTTPOnePerStateFolder(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a signal cannot be sent to a child on Windows")
-	}
-	h := testkit.NewHamlib(t, testkit.RigOK)
-	p := startProgram(t, nil, standInEnv(h)...)
-	pids := p.ready()
-
-	// The same folders and another free address.
+// refusedSecond runs a second "patcc http" beside p, with another free address
+// and these changes to its environment. It must end without doing anything, and
+// leave the first as it was.
+func refusedSecond(p *program, h testkit.Hamlib, pids []int, want string, env ...string) {
+	t := p.t
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	second := exec.CommandContext(ctx, p.cmd.Path, "http", "-a", "127.0.0.1:0")
-	second.Env = p.cmd.Env
+	second.Env = append(slices.Clone(p.cmd.Env), env...)
 	second.Cancel = func() error { return second.Process.Signal(syscall.SIGTERM) }
 	var out, errOut bytes.Buffer
 	second.Stdout, second.Stderr = &out, &errOut
@@ -995,8 +1008,7 @@ func TestHTTPOnePerStateFolder(t *testing.T) {
 	if !errors.As(err, &exit) || exit.ExitCode() != 1 || ctx.Err() != nil {
 		t.Errorf("the second patcc http ended with %v", err)
 	}
-	want := "patcc is already running with the state folder " + p.state + "\n"
-	if errOut.String() != want || out.Len() != 0 {
+	if errOut.String() != want+"\n" || out.Len() != 0 {
 		t.Errorf("out %q, err %q, want only %q", out.String(), errOut.String(), want)
 	}
 	if runs := h.Runs(t); len(runs) != 1 {
@@ -1008,8 +1020,108 @@ func TestHTTPOnePerStateFolder(t *testing.T) {
 	if got := (testService{t: t, addr: p.addr}).radio("D"); got.Name != "D" {
 		t.Errorf("the first one answers %+v", got)
 	}
+}
+
+// configDir is the config folder of the program.
+func (p *program) configDir() string {
+	for _, v := range p.cmd.Env {
+		if dir, ok := strings.CutPrefix(v, "PATCC_CONFIG_DIR="); ok {
+			return dir
+		}
+	}
+	p.t.Fatal("no config folder")
+	return ""
+}
+
+// A second patcc on the same state folder would stop the first one's rigctld as
+// left over, and one on the same config folder would overwrite its radios. It
+// does not run, whatever address it is given.
+func TestHTTPOnePerFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a signal cannot be sent to a child on Windows")
+	}
+	h := testkit.NewHamlib(t, testkit.RigOK)
+	p := startProgram(t, nil, standInEnv(h)...)
+	pids := p.ready()
+
+	t.Run("state folder", func(t *testing.T) {
+		p.t = t
+		refusedSecond(p, h, pids, "patcc is already running with the state folder "+p.state,
+			"PATCC_CONFIG_DIR="+t.TempDir())
+	})
+	t.Run("config folder", func(t *testing.T) {
+		p.t = t
+		state := t.TempDir()
+		refusedSecond(p, h, pids, "patcc is already running with the config folder "+p.configDir(),
+			"PATCC_STATE_DIR="+state)
+		if _, err := os.Stat(filepath.Join(state, eventlog.FileName)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("a log in the second one's state folder: %v", err)
+		}
+	})
+	p.t = t
 	p.signal(os.Interrupt)
 	p.ends(pids)
+}
+
+// On macOS the two folders are one by default.
+func TestHTTPWithOneFolderForBoth(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a signal cannot be sent to a child on Windows")
+	}
+	h := testkit.NewHamlib(t, testkit.RigOK)
+	dir := t.TempDir()
+	p := startProgram(t, nil, append(standInEnv(h), "PATCC_CONFIG_DIR="+dir, "PATCC_STATE_DIR="+dir)...)
+	p.state = dir
+	pids := p.ready()
+	p.signal(os.Interrupt)
+	p.ends(pids)
+}
+
+// Ctrl-C while patcc is still starting, here with a rigctl that hangs, is acted
+// on at once.
+func TestHTTPInterruptDuringStart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a signal cannot be sent to a child on Windows")
+	}
+	h := testkit.NewHamlib(t, testkit.RigOK)
+	hanging := testkit.HangRigctl(t)
+	config := t.TempDir()
+	radio := store.Radio{Name: "D", Kind: "serial", Model: 1, Keying: "cat", On: true, TCPPort: testkit.FreePort(t)}
+	if err := store.Save(config, store.File{Radios: []store.Radio{radio}}); err != nil {
+		t.Fatal(err)
+	}
+	p := launchProgram(t, nil, append(standInEnv(h), "PATCC_CONFIG_DIR="+config)...)
+	eventually(t, hanging)
+
+	began := time.Now()
+	p.signal(os.Interrupt)
+	p.line("stopping")
+	p.ends(nil)
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("ending took %v", took)
+	}
+	if runs := h.Runs(t); len(runs) != 0 {
+		t.Errorf("rigctld was run: %q", runs)
+	}
+	select {
+	case addr := <-p.served:
+		t.Errorf("the page was served at %s", addr)
+	default:
+	}
+}
+
+// Only a taken address is another patcc's.
+func TestHTTPAddressThatCannotBeUsed(t *testing.T) {
+	t.Setenv("PATCC_CONFIG_DIR", t.TempDir())
+	t.Setenv("PATCC_STATE_DIR", t.TempDir())
+	// An address of no machine, and a port out of range. Neither is connected to.
+	for _, addr := range []string{"192.0.2.1:45990", "127.0.0.1:70000"} {
+		code, errOut := serveToExit(t, "-a", addr)
+		if code != 1 || strings.Contains(errOut, "already running") {
+			t.Errorf("%s: code %d, err %q", addr, code, errOut)
+		}
+		contains(t, errOut, "listen tcp")
+	}
 }
 
 // Under nohup the hangup is ignored, and stays so.

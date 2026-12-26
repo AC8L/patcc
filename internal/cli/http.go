@@ -33,8 +33,26 @@ func openWarning(addr net.Addr) string {
 		"who can reach it can start programs and key radios."
 }
 
-// lockName is the file in the state folder that the running patcc holds.
-const lockName = "patcc.lock"
+// The files that the running patcc holds in its folders. The two folders may be
+// one, so the names differ.
+const (
+	stateLockName  = "patcc.lock"
+	configLockName = "patcc-config.lock"
+)
+
+// errWindowsAddrInUse is Windows' WSAEADDRINUSE, which syscall.EADDRINUSE does
+// not match there.
+const errWindowsAddrInUse = syscall.Errno(10048)
+
+// lockFolder takes the lock on the file called name in the folder, which is
+// patcc's state or config folder, as what says.
+func lockFolder(what, folder, name string) (release func(), err error) {
+	release, err = lockfile.Acquire(filepath.Join(folder, name))
+	if errors.Is(err, lockfile.ErrLocked) {
+		err = fmt.Errorf("patcc is already running with the %s folder %s", what, folder)
+	}
+	return release, err
+}
 
 // stopSignals are the signals that end patcc. A hangup that was ignored when
 // patcc started, as under nohup, stays ignored.
@@ -67,16 +85,19 @@ func runHTTP(env *Env, args []string) int {
 		return c.end(err)
 	}
 	// Before anything else: a second patcc on this state folder would take the
-	// first one's rigctld for left over, and stop it. The lock is given up last,
-	// when the service is closed.
-	release, err := lockfile.Acquire(filepath.Join(state, lockName))
-	switch {
-	case errors.Is(err, lockfile.ErrLocked):
-		return c.end(fmt.Errorf("patcc is already running with the state folder %s", state))
-	case err != nil:
+	// first one's rigctld for left over and stop it, and one on this config
+	// folder would overwrite its radios. The locks are given up last, when the
+	// service is closed.
+	releaseState, err := lockFolder("state", state, stateLockName)
+	if err != nil {
 		return c.end(err)
 	}
-	defer release()
+	defer releaseState()
+	releaseConfig, err := lockFolder("config", config, configLockName)
+	if err != nil {
+		return c.end(err)
+	}
+	defer releaseConfig()
 	svc, err := service.New(service.Options{
 		ConfigDir:  config,
 		StateDir:   state,
@@ -93,7 +114,10 @@ func runHTTP(env *Env, args []string) int {
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		svc.Close()
-		return c.end(fmt.Errorf("patcc is already running at %s, or another program uses that address\n(%w)", addr, err))
+		if errors.Is(err, syscall.EADDRINUSE) || errors.Is(err, errWindowsAddrInUse) {
+			err = fmt.Errorf("patcc is already running at %s, or another program uses that address\n(%w)", addr, err)
+		}
+		return c.end(err)
 	}
 
 	// Every rigctld, and Pat, has a process group of its own: a Ctrl-C in the
@@ -110,18 +134,34 @@ func runHTTP(env *Env, args []string) int {
 	if warning := openWarning(listener.Addr()); warning != "" {
 		fmt.Fprintln(env.Stderr, warning)
 	}
-	svc.Start(context.Background())
 	server := &http.Server{Handler: httpapi.New(svc, Version), ReadHeaderTimeout: headerTimeout}
 	served := make(chan error, 1)
-	go func() { served <- server.Serve(listener) }()
-	fmt.Fprintf(env.Stdout, "patcc serves its page at http://%s/\n", listener.Addr())
+	// Starting may take long, and a signal is acted on meanwhile: Close cuts
+	// the start short.
+	started := make(chan struct{})
+	go func() {
+		defer close(started)
+		svc.Start(context.Background())
+	}()
 
 	code := exitDone
+	stopped := false
 	select {
 	case <-stop:
+		stopped = true
+	case <-started:
+		go func() { served <- server.Serve(listener) }()
+		fmt.Fprintf(env.Stdout, "patcc serves its page at http://%s/\n", listener.Addr())
+		select {
+		case <-stop:
+			stopped = true
+		case err := <-served:
+			code = c.end(fmt.Errorf("the page cannot be served: %w", err))
+		}
+	}
+	listener.Close() // the server does not know of it if it never served
+	if stopped {
 		fmt.Fprintln(env.Stderr, "patcc is stopping its programs; this can take up to half a minute")
-	case err := <-served:
-		code = c.end(fmt.Errorf("the page cannot be served: %w", err))
 	}
 
 	// No new requests, while the service stops its programs.
@@ -134,7 +174,8 @@ func runHTTP(env *Env, args []string) int {
 		}
 	}()
 	svc.Close()
-	select { // let a request under way have its answer
+	<-started // Close need not have waited for a start that had yet to begin
+	select {  // let a request under way have its answer
 	case <-answered:
 	case <-time.After(time.Second):
 	}

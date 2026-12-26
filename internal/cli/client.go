@@ -241,13 +241,19 @@ func (c *cmdline) confirmed(cl client, method, path, question string, body any) 
 		return data, err
 	}
 	fmt.Fprintln(c.env.Stderr, refused.msg)
+	const cannotAsk = "patcc cannot ask, because standard input is not a terminal. " +
+		"Give --yes to answer in advance. Nothing was changed."
 	if !isTerminal(c.env.Stdin) {
-		fmt.Fprintln(c.env.Stderr, "patcc cannot ask, because standard input is not a terminal. "+
-			"Give --yes to answer in advance. Nothing was changed.")
+		fmt.Fprintln(c.env.Stderr, cannotAsk)
 		return nil, errDeclined
 	}
 	fmt.Fprintf(c.env.Stderr, "%s [y/N] ", question)
-	typed, _ := bufio.NewReader(c.env.Stdin).ReadString('\n') // no line is no yes
+	typed, err := bufio.NewReader(c.env.Stdin).ReadString('\n') // no line is no yes
+	// Nothing at all to read, as from /dev/null, which looks like a terminal.
+	if typed == "" && errors.Is(err, io.EOF) {
+		fmt.Fprintf(c.env.Stderr, "\n%s\n", cannotAsk)
+		return nil, errDeclined
+	}
 	if answer := strings.ToLower(strings.TrimSpace(typed)); answer != "y" && answer != "yes" {
 		fmt.Fprintln(c.env.Stderr, "nothing was changed")
 		return nil, errDeclined
