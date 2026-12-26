@@ -3,11 +3,14 @@ package patapi_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AC8L/patcc/internal/fakepat"
 	"github.com/AC8L/patcc/internal/patapi"
@@ -105,9 +108,11 @@ func TestNumbersGoBackAsWritten(t *testing.T) {
 			_, _ = w.Write([]byte(numbers))
 			return
 		}
-		data := make([]byte, 1024)
-		n, _ := r.Body.Read(data)
-		sent = strings.TrimSpace(string(data[:n]))
+		data, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		sent = strings.TrimSpace(string(data))
 		if origin := r.Header.Get("Origin"); origin != "" {
 			t.Errorf("Origin = %q", origin)
 		}
@@ -227,6 +232,19 @@ func TestChangesThatWouldLoseSomething(t *testing.T) {
 	}
 }
 
+// The case where the old rig is gone from Pat but a transport still names it.
+func TestRenameOfAMissingRigOntoAnother(t *testing.T) {
+	const start = `{"hamlib_rigs":{"b":{"address":"h:2"}},"varahf":{"rig":"a"}}`
+	_, client := pretend(t, start)
+	c := get(t, client)
+	if got := c.RenameRig("a", "b"); len(got) != 0 {
+		t.Errorf("RenameRig = %v", got)
+	}
+	if !reflect.DeepEqual(map[string]any(c), decode(t, start)) {
+		t.Errorf("config = %v", c)
+	}
+}
+
 func TestStatusAndReload(t *testing.T) {
 	s, client := pretend(t, cfg0)
 	for _, want := range []patapi.Status{{}, {Dialing: true}, {Connected: true}} {
@@ -252,8 +270,16 @@ func TestPutRefused(t *testing.T) {
 	c := get(t, client)
 	c["gpsd"].(map[string]any)["enable_http"] = true
 	err := client.PutConfig(ctx, c)
-	if err == nil || !strings.Contains(err.Error(), "refused") || !strings.Contains(err.Error(), "403") {
+	if err == nil || !strings.Contains(err.Error(), "was refused by Pat") || !strings.Contains(err.Error(), "403") {
 		t.Errorf("PutConfig = %v", err)
+	}
+	var status *patapi.StatusError
+	if !errors.As(err, &status) {
+		t.Fatalf("PutConfig = %T, want a *StatusError", err)
+	}
+	if status.Code != http.StatusForbidden || status.Method != "PUT" || status.Path != "/api/config" ||
+		!strings.Contains(status.Said, "enable_http") && !strings.Contains(status.Said, "EnableHTTP") {
+		t.Errorf("StatusError = %#v", status)
 	}
 	if !reflect.DeepEqual(s.Stored(), decode(t, cfg0)) || s.Puts() != 0 {
 		t.Errorf("stored = %v, Puts() = %d", s.Stored(), s.Puts())
@@ -352,10 +378,47 @@ func TestRedirectIsNotFollowed(t *testing.T) {
 func TestUnreachable(t *testing.T) {
 	client := patapi.Client{Base: "http://127.0.0.1:1"}
 	every(t, client, "unreachable")
-	if err := client.PutConfig(ctx, patapi.Config{"a": 1}); err == nil {
-		t.Error("PutConfig succeeded")
+	_, configErr := client.Config(ctx)
+	_, statusErr := client.Status(ctx)
+	for _, err := range []error{configErr, statusErr, client.PutConfig(ctx, patapi.Config{"a": 1}), client.Reload(ctx)} {
+		var status *patapi.StatusError
+		if err == nil || errors.As(err, &status) {
+			t.Errorf("unreachable: %T %v, want an error that is not a *StatusError", err, err)
+		}
 	}
-	if err := client.Reload(ctx); err == nil {
-		t.Error("Reload succeeded")
+}
+
+// A Pat that stops answering must not hang a call, whichever client is used.
+func TestNoAnswer(t *testing.T) {
+	patapi.SetTimeout(t, 100*time.Millisecond)
+	for what, begin := range map[string]func(http.ResponseWriter){
+		"no answer": func(http.ResponseWriter) {},
+		"half an answer": func(w http.ResponseWriter) {
+			_, _ = w.Write([]byte(`{"mycall":`))
+			w.(http.Flusher).Flush()
+		},
+	} {
+		release := make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			begin(w)
+			<-release
+		}))
+		for _, client := range []patapi.Client{{Base: srv.URL}, {Base: srv.URL, HTTP: &http.Client{}}} {
+			done := make(chan error, 1)
+			go func() {
+				_, err := client.Config(ctx)
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Errorf("%s, HTTP %v: Config() succeeded", what, client.HTTP)
+				}
+			case <-time.After(2 * time.Second):
+				t.Errorf("%s, HTTP %v: Config() still waiting", what, client.HTTP)
+			}
+		}
+		close(release)
+		srv.Close()
 	}
 }

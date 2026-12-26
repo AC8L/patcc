@@ -65,11 +65,11 @@ func (c Config) RemoveRig(name string) (cleared []string) {
 
 // RenameRig gives the rig old the name new and returns the transports that now
 // name new. It changes nothing if either name is empty, if they are the same, or
-// if it would overwrite another rig.
+// if new is another rig's name.
 func (c Config) RenameRig(old, new string) (updated []string) {
 	entry, have := c.rigs()[old]
 	_, taken := c.rigs()[new]
-	if old == "" || new == "" || old == new || (have && taken) {
+	if old == "" || new == "" || old == new || taken {
 		return nil
 	}
 	updated = c.TransportsUsing(old)

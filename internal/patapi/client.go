@@ -15,15 +15,32 @@ import (
 	"time"
 )
 
-const (
-	timeout   = 5 * time.Second
-	maxAnswer = 1 << 20
-)
+const maxAnswer = 1 << 20
+
+// timeout limits one request, from connecting to the end of the answer. It is a
+// variable so that a test can shorten it.
+var timeout = 5 * time.Second
 
 // Client talks to the Pat at Base.
 type Client struct {
 	Base string       // as given by the operator; see Normalize
-	HTTP *http.Client // nil means a client with a 5 second timeout
+	HTTP *http.Client // nil means a plain client; each request has 5 seconds either way
+}
+
+// StatusError is an answer from Pat that is not 2xx. Any other error from a
+// request means there was no usable answer, such as when Pat cannot be reached.
+type StatusError struct {
+	Method, Path string
+	Code         int
+	Said         string // the start of the answer's body
+}
+
+func (e *StatusError) Error() string {
+	what := "failed"
+	if e.Code == http.StatusForbidden {
+		what = "was refused"
+	}
+	return fmt.Sprintf("%s %s %s by Pat: %d %s: %q", e.Method, e.Path, what, e.Code, http.StatusText(e.Code), e.Said)
 }
 
 // Normalize turns an address as an operator writes it into Pat's base URL:
@@ -133,6 +150,9 @@ func (c Client) do(ctx context.Context, method, path string, body []byte) ([]byt
 	if err != nil {
 		return nil, err
 	}
+	// Covers connecting, waiting and reading, whichever client is used.
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, base+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -141,7 +161,7 @@ func (c Client) do(ctx context.Context, method, path string, body []byte) ([]byt
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	client := http.Client{Timeout: timeout}
+	var client http.Client
 	if c.HTTP != nil {
 		client = *c.HTTP
 	}
@@ -158,12 +178,8 @@ func (c Client) do(ctx context.Context, method, path string, body []byte) ([]byt
 		return nil, fmt.Errorf("Pat's answer to %s %s: %w", method, path, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		what := "failed"
-		if resp.StatusCode == http.StatusForbidden {
-			what = "was refused"
-		}
 		said := strings.TrimSpace(string(data[:min(len(data), 300)]))
-		return nil, fmt.Errorf("%s %s %s by Pat: %s: %q", method, path, what, resp.Status, said)
+		return nil, &StatusError{Method: method, Path: path, Code: resp.StatusCode, Said: said}
 	}
 	if len(data) > maxAnswer {
 		return nil, fmt.Errorf("Pat's answer to %s %s is over %d bytes", method, path, maxAnswer)
