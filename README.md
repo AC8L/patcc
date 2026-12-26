@@ -68,6 +68,15 @@ up the modems as well as Pat.
 - [Hamlib](https://hamlib.github.io/) installed, for `rigctl` and `rigctld`. patcc does not bundle it.
 - Pat, for the rig to be added to.
 
-## Licence
+## License
 
-MIT. See [LICENSE](LICENSE).
+Copyright © 2026 Sardar Azari. Licensed under the [MIT License](LICENSE).
+
+### Third-Party Components
+
+Nothing is bundled yet. The page of the first version is planned to use a copy of the stylesheet of
+**[Pat](https://github.com/la5nta/pat)** (`MIT`), which contains **Bootstrap 3** (`MIT`) and its Glyphicons
+font. **Hamlib** (`GPLv2+` / `LGPLv2.1+`) and **Pat** itself are not included: you install them yourself,
+and patcc runs them as separate programs.
+
+<p align="center"><br><b>73 de AC8L</b></p>
