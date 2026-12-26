@@ -51,7 +51,8 @@ func TestNothingNamesTheLivePat(t *testing.T) {
 		if rel == "internal/cli/guard_test.go" {
 			return nil
 		}
-		if !strings.HasSuffix(rel, "_test.go") && !strings.HasPrefix(rel, "scripts/") {
+		if !strings.HasSuffix(rel, "_test.go") && !strings.HasPrefix(rel, "scripts/") &&
+			!strings.HasPrefix(rel, "internal/testkit/") {
 			return nil
 		}
 		data, err := os.ReadFile(path)

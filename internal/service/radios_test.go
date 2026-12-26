@@ -614,3 +614,18 @@ func TestAutomaticActionsChangeNoSetting(t *testing.T) {
 		t.Errorf("the stored file changed from\n%s\nto\n%s", before, after)
 	}
 }
+
+// "." and ".." cannot be part of a URL path, so no page could name such a radio.
+func TestDotNamesRefused(t *testing.T) {
+	dir, _ := stubHamlib(t, "ok")
+	s := newSvc(t, dir)
+	for _, name := range []string{".", "..", " .. "} {
+		_, err := s.AddRadio(RadioInput{Name: name, Model: 1, Keying: "cat"})
+		wantCode(t, err, "invalid")
+	}
+	if _, err := s.AddRadio(RadioInput{Name: "...", Model: 1, Keying: "cat"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.EditRadio("...", RadioInput{Name: "..", Model: 1, Keying: "cat"}, true)
+	wantCode(t, err, "invalid")
+}

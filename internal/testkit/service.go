@@ -1,0 +1,99 @@
+package testkit
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AC8L/patcc/internal/fakepat"
+	"github.com/AC8L/patcc/internal/service"
+)
+
+// NoPat is an address for Pat where nothing answers.
+const NoPat = "http://127.0.0.1:1"
+
+// NewPat serves a pretend Pat with this config until the test ends, and returns
+// it with its address.
+func NewPat(t testing.TB, config string) (*fakepat.Server, string) {
+	t.Helper()
+	pat := fakepat.New(config)
+	server := httptest.NewServer(pat.Handler())
+	t.Cleanup(server.Close)
+	return pat, server.URL
+}
+
+// FreePort returns a TCP port of 127.0.0.1 that was free a moment ago.
+func FreePort(t testing.TB) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+// Options are the options of a Service that keeps its files in folders of the
+// test, uses the Hamlib in hamlibDir and the Pat at patAddr, and finds no
+// program on the PATH. Its Env holds what a run of patcc needs for the same.
+func Options(t testing.TB, hamlibDir, patAddr string) service.Options {
+	t.Helper()
+	config := filepath.Join(t.TempDir(), "config")
+	state := filepath.Join(t.TempDir(), "state")
+	env := map[string]string{
+		"PATCC_PAT_ADDR":   patAddr,
+		"PATCC_CONFIG_DIR": config,
+		"PATCC_STATE_DIR":  state,
+		"PATCC_HAMLIB_DIR": hamlibDir,
+		"PATCC_FIRST_PORT": strconv.Itoa(FreePort(t)),
+	}
+	if patAddr == "" { // never the default address
+		env["PATCC_PAT_ADDR"] = NoPat
+	}
+	return service.Options{
+		ConfigDir: config,
+		StateDir:  state,
+		Env:       func(name string) string { return env[name] },
+		LookPath:  func(string) (string, error) { return "", exec.ErrNotFound },
+		Timings: service.Timings{
+			PortPoll:     50 * time.Millisecond,
+			FreqPoll:     50 * time.Millisecond,
+			StopGrace:    3 * time.Second,
+			BackoffMin:   100 * time.Millisecond,
+			BackoffMax:   400 * time.Millisecond,
+			RigTimeout:   500 * time.Millisecond,
+			PatPoll:      50 * time.Millisecond,
+			PatStopGrace: time.Second,
+		},
+	}
+}
+
+// Start makes a Service, starts it and closes it when the test ends, after
+// which no child of it may be recorded as running.
+func Start(t testing.TB, o service.Options) *service.Service {
+	t.Helper()
+	s, err := service.New(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		s.Close()
+		data, err := os.ReadFile(filepath.Join(o.StateDir, "run.json"))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Error(err)
+		}
+		if left := strings.TrimSpace(string(data)); left != "" && left != "[]" && left != "null" {
+			t.Errorf("still recorded as running after Close: %s", left)
+		}
+	})
+	s.Start(context.Background())
+	return s
+}

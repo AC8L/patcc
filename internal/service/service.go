@@ -221,6 +221,17 @@ func (s *Service) update(change func(*store.File)) error {
 	return nil
 }
 
+// ListenAddr is patcc's own page address, as given in Options.
+func (s *Service) ListenAddr() string { return s.o.ListenAddr }
+
+// LogError is why the last event could not be written to the log file, or "".
+func (s *Service) LogError() string {
+	if err := s.log.Err(); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
 // Settings are the stored settings, whatever the environment says.
 func (s *Service) Settings() store.Settings {
 	s.mu.Lock()

@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AC8L/patcc/internal/eventlog"
 	"github.com/AC8L/patcc/internal/netport"
 	"github.com/AC8L/patcc/internal/proc"
 	"github.com/AC8L/patcc/internal/rigctl"
@@ -704,5 +705,31 @@ func TestLogGoesToFileAndOut(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(o.StateDir, "patcc.log"))
 	if err != nil || len(data) == 0 || string(data) != out.String() {
 		t.Errorf("file %q (%v), out %q", data, err, out.String())
+	}
+}
+
+func TestLogError(t *testing.T) {
+	o := testOptions(t, t.TempDir())
+	s := startSvc(t, o)
+	if got := s.LogError(); got != "" {
+		t.Errorf("LogError %q", got)
+	}
+
+	o = testOptions(t, t.TempDir())
+	// A folder where the log file should be.
+	if err := os.MkdirAll(filepath.Join(o.StateDir, eventlog.FileName), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s = startSvc(t, o)
+	if got := s.LogError(); !strings.Contains(got, eventlog.FileName) {
+		t.Errorf("LogError %q", got)
+	}
+}
+
+func TestListenAddr(t *testing.T) {
+	o := testOptions(t, t.TempDir())
+	o.ListenAddr = "127.0.0.1:1"
+	if got := startSvc(t, o).ListenAddr(); got != o.ListenAddr {
+		t.Errorf("ListenAddr %q", got)
 	}
 }

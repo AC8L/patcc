@@ -10,7 +10,14 @@ import (
 type Config map[string]any
 
 // Rig is one entry of the config's hamlib_rigs.
-type Rig struct{ Name, Network, Address, VFO string }
+// The JSON names are those of patcc's API; in Pat's config the keys are those
+// that Rig and SetRig use.
+type Rig struct {
+	Name    string `json:"name"`
+	Network string `json:"network"`
+	Address string `json:"address"`
+	VFO     string `json:"vfo"`
+}
 
 // transports are the config sections whose "rig" names a rig, sorted.
 var transports = []string{"ardop", "ax25", "pactor", "varafm", "varahf"}

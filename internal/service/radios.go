@@ -414,6 +414,8 @@ func checkName(name string) error {
 		return refuse("invalid", "the name is longer than %d characters", maxName)
 	case strings.Contains(name, "/"):
 		return refuse("invalid", "the name cannot contain a slash")
+	case name == "." || name == "..": // the page could not address such a radio
+		return refuse("invalid", "the name cannot be %q", name)
 	}
 	return nil
 }
