@@ -30,7 +30,7 @@ func TestForeignHostRefused(t *testing.T) {
 	h := httpapi.NewOnMachine(a.svc, "test", "Shack-Pi")
 	for _, host := range []string{
 		"evil.example", "evil.example:8090", "", ":8090", "localhost.evil.example",
-		"127.0.0.1.evil.example", "shack-pi.evil.example", "shack", ".local", "[evil.example]:1",
+		"127.0.0.1.evil.example", "shack-pi.evil.example", "shack-pi.local.evil.example", "shack", ".local", "[evil.example]:1",
 	} {
 		for _, r := range []struct{ method, path, body string }{
 			{"GET", "/api/state", ""},
@@ -62,7 +62,7 @@ func TestOwnHostsAccepted(t *testing.T) {
 			"localhost:1", "LOCALHOST", "shack-pi", "SHACK-PI:8090", "shack-pi.local", "Shack-Pi.Local:8090",
 		},
 		"shack-pi.local":   {"shack-pi.local:1", "shack-pi:1"},
-		"shack-pi.example": {"shack-pi.example:1", "shack-pi.example.local:1", "shack-pi:1"},
+		"shack-pi.example": {"shack-pi.example:1", "shack-pi.example.local:1", "shack-pi:1", "shack-pi.local:1"},
 		"":                 {"localhost:1", "127.0.0.1:1"}, // a machine that does not tell its name
 	} {
 		h := httpapi.NewOnMachine(a.svc, "test", machine)
@@ -71,6 +71,37 @@ func TestOwnHostsAccepted(t *testing.T) {
 				if w := as(h, host, "GET", path, ""); w.Code != 200 {
 					t.Errorf("machine %q, Host %q: GET %s: %d %s", machine, host, path, w.Code, w.Body)
 				}
+			}
+		}
+	}
+}
+
+// A page of another site must not show patcc's page in a frame, where a click
+// meant for that site would work a radio.
+func TestContentSecurityPolicy(t *testing.T) {
+	a := newAPI(t, testkit.RigOK, `{}`, nil)
+	h := httpapi.NewOnMachine(a.svc, "test", "shack-pi")
+	for _, r := range []struct {
+		host, method, path string
+		header             []string
+		status             int
+	}{
+		{"localhost", "GET", "/", nil, 200},
+		{"localhost", "GET", "/app.js", nil, 200},
+		{"localhost", "GET", "/no-such-file", nil, 404},
+		{"localhost", "GET", "/api/state", nil, 200},
+		{"localhost", "GET", "/api/nothing", nil, 404},
+		{"localhost", "POST", "/api/pat/apply", []string{"Sec-Fetch-Site", "cross-site"}, 403},
+		{"evil.example", "GET", "/", nil, 403},
+	} {
+		w := as(h, r.host, r.method, r.path, "", r.header...)
+		if w.Code != r.status {
+			t.Errorf("%s %s at %s: %d, want %d", r.method, r.path, r.host, w.Code, r.status)
+		}
+		policy := w.Header().Get("Content-Security-Policy")
+		for _, want := range []string{"default-src 'self'", "frame-ancestors 'none'"} {
+			if !strings.Contains(policy, want) {
+				t.Errorf("%s %s at %s: policy %q lacks %s", r.method, r.path, r.host, policy, want)
 			}
 		}
 	}

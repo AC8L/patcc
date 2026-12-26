@@ -101,7 +101,18 @@ func newHandler(svc *service.Service, version, hostname string) http.Handler {
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		mux.ServeHTTP(w, r)
 	})
-	return checkHost(hostname, protection.Handler(limited))
+	return withPolicy(checkHost(hostname, protection.Handler(limited)))
+}
+
+// policy lets the page load only its own files, and lets no page of another
+// site show it in a frame, where a click meant for that site would work a radio.
+const policy = "default-src 'self'; frame-ancestors 'none'"
+
+func withPolicy(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", policy)
+		next.ServeHTTP(w, r)
+	})
 }
 
 // checkHost passes on only requests whose Host names this machine in a way that
@@ -113,7 +124,7 @@ func checkHost(hostname string, next http.Handler) http.Handler {
 	if hostname != "" {
 		short := strings.TrimSuffix(strings.ToLower(hostname), ".local")
 		first, _, _ := strings.Cut(hostname, ".")
-		names = append(names, short, short+".local", first)
+		names = append(names, short, short+".local", first, first+".local")
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, err := net.SplitHostPort(r.Host)
