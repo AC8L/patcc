@@ -3,7 +3,9 @@ package cli
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -967,6 +969,65 @@ func TestHTTPStopsChildrenWhenItsOutputIsGone(t *testing.T) {
 	}
 	p.signal(os.Interrupt)
 	p.ends(pids)
+}
+
+// A second patcc on the same state folder would stop the first one's rigctld as
+// left over, so it does not run, whatever address it is given.
+func TestHTTPOnePerStateFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a signal cannot be sent to a child on Windows")
+	}
+	h := testkit.NewHamlib(t, testkit.RigOK)
+	p := startProgram(t, nil, standInEnv(h)...)
+	pids := p.ready()
+
+	// The same folders and another free address.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	second := exec.CommandContext(ctx, p.cmd.Path, "http", "-a", "127.0.0.1:0")
+	second.Env = p.cmd.Env
+	second.Cancel = func() error { return second.Process.Signal(syscall.SIGTERM) }
+	var out, errOut bytes.Buffer
+	second.Stdout, second.Stderr = &out, &errOut
+	err := second.Run()
+
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || ctx.Err() != nil {
+		t.Errorf("the second patcc http ended with %v", err)
+	}
+	want := "patcc is already running with the state folder " + p.state + "\n"
+	if errOut.String() != want || out.Len() != 0 {
+		t.Errorf("out %q, err %q, want only %q", out.String(), errOut.String(), want)
+	}
+	if runs := h.Runs(t); len(runs) != 1 {
+		t.Errorf("rigctld was run again: %q", runs)
+	}
+	if got := p.pids(); !slices.Equal(got, pids) || !proc.Alive(pids[0]) {
+		t.Errorf("the first one's rigctld: recorded %v, want %v alive", got, pids)
+	}
+	if got := (testService{t: t, addr: p.addr}).radio("D"); got.Name != "D" {
+		t.Errorf("the first one answers %+v", got)
+	}
+	p.signal(os.Interrupt)
+	p.ends(pids)
+}
+
+// Under nohup the hangup is ignored, and stays so.
+func TestStopSignals(t *testing.T) {
+	ignoring := func(ignored ...os.Signal) func(os.Signal) bool {
+		return func(s os.Signal) bool { return slices.Contains(ignored, s) }
+	}
+	plain := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	withHangup := plain
+	if runtime.GOOS != "windows" {
+		withHangup = []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
+	}
+	if got := stopSignals(ignoring()); !slices.Equal(got, withHangup) {
+		t.Errorf("nothing ignored: %v, want %v", got, withHangup)
+	}
+	if got := stopSignals(ignoring(syscall.SIGHUP)); !slices.Equal(got, plain) {
+		t.Errorf("hangup ignored: %v, want %v", got, plain)
+	}
 }
 
 // From outside loopback, anyone can work the radios, and patcc says so.

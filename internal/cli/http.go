@@ -8,12 +8,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"syscall"
 	"time"
 
 	"github.com/AC8L/patcc/internal/dirs"
 	"github.com/AC8L/patcc/internal/httpapi"
+	"github.com/AC8L/patcc/internal/lockfile"
 	"github.com/AC8L/patcc/internal/service"
 )
 
@@ -31,10 +33,14 @@ func openWarning(addr net.Addr) string {
 		"who can reach it can start programs and key radios."
 }
 
-// stopSignals are the signals that end patcc.
-func stopSignals() []os.Signal {
+// lockName is the file in the state folder that the running patcc holds.
+const lockName = "patcc.lock"
+
+// stopSignals are the signals that end patcc. A hangup that was ignored when
+// patcc started, as under nohup, stays ignored.
+func stopSignals(ignored func(os.Signal) bool) []os.Signal {
 	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
-	if runtime.GOOS != "windows" {
+	if runtime.GOOS != "windows" && !ignored(syscall.SIGHUP) {
 		signals = append(signals, syscall.SIGHUP)
 	}
 	return signals
@@ -60,6 +66,17 @@ func runHTTP(env *Env, args []string) int {
 	if err != nil {
 		return c.end(err)
 	}
+	// Before anything else: a second patcc on this state folder would take the
+	// first one's rigctld for left over, and stop it. The lock is given up last,
+	// when the service is closed.
+	release, err := lockfile.Acquire(filepath.Join(state, lockName))
+	switch {
+	case errors.Is(err, lockfile.ErrLocked):
+		return c.end(fmt.Errorf("patcc is already running with the state folder %s", state))
+	case err != nil:
+		return c.end(err)
+	}
+	defer release()
 	svc, err := service.New(service.Options{
 		ConfigDir:  config,
 		StateDir:   state,
@@ -71,8 +88,8 @@ func runHTTP(env *Env, args []string) int {
 	if err != nil {
 		return c.end(err)
 	}
-	// The address comes before the start: a second patcc ends here, before it
-	// has run anything.
+	// The address comes before the start: a patcc whose address is taken ends
+	// here, before it has run anything.
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		svc.Close()
@@ -83,7 +100,7 @@ func runHTTP(env *Env, args []string) int {
 	// terminal reaches patcc alone, which must stop them. The channel stays
 	// registered to the end, so that further signals do nothing.
 	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, stopSignals()...)
+	signal.Notify(stop, stopSignals(signal.Ignored)...)
 	defer signal.Stop(stop)
 	// When what reads patcc's output is gone, a write must fail and not end it.
 	broken := make(chan os.Signal, 1)
