@@ -63,7 +63,30 @@ jobs:
       - run: go test ./...
 
   build:
+    name: build (${{ matrix.name }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Raspberry Pi 64-bit
+            goos: linux
+            goarch: arm64
+          - name: Raspberry Pi 32-bit
+            goos: linux
+            goarch: arm
+          - name: Linux x86-64
+            goos: linux
+            goarch: amd64
+          - name: macOS Apple silicon
+            goos: darwin
+            goarch: arm64
+          - name: macOS Intel
+            goos: darwin
+            goarch: amd64
+          - name: Windows x86-64
+            goos: windows
+            goarch: amd64
     steps:
       - uses: actions/checkout@v7
 
@@ -71,21 +94,19 @@ jobs:
         with:
           go-version: "1.26"
 
-      - name: Build for all targets
+      - name: Build
         env:
           CGO_ENABLED: "0"
-          GOARM: "6" # read only by the linux/arm build
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: "6" # read only by the 32-bit Arm build; runs on every Pi, the first Zero included
         run: |
-          for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 linux/arm windows/amd64; do
-            os=${target%/*}
-            arch=${target#*/}
-            ext=
-            if [ "$os" = windows ]; then ext=.exe; fi
-            GOOS=$os GOARCH=$arch go build -o "dist/patcc-$os-$arch$ext" .
-          done
+          ext=
+          if [ "$GOOS" = windows ]; then ext=.exe; fi
+          go build -o "dist/patcc-$GOOS-$GOARCH$ext" .
 
       - uses: actions/upload-artifact@v7
         with:
-          name: patcc
+          name: patcc-${{ matrix.goos }}-${{ matrix.goarch }}
           path: dist/
           if-no-files-found: error
