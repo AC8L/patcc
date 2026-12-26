@@ -89,6 +89,8 @@ where nobody logs in, use `patcc install --boot`.
 | `patcc output NAME` | Show what a radio's `rigctld` printed last |
 | `patcc log [NAME] [-n N]` | Show what patcc did, and when |
 | `patcc pat [start \| stop \| add NAME \| apply]` | Show Pat's state, start or stop Pat, give it a radio, or have it reload its config |
+| `patcc settings [--pat-addr URL] [--pat-bin PATH] [--hamlib-dir DIR] [--first-port N] [--with-pat[=false]]` | Show patcc's settings, or change those that are given |
+| `patcc hamlib rescan` | Look for Hamlib again, as after installing it or changing its folder |
 | `patcc install [--with-pat] [--boot] [-a ADDRESS]` | Start the service at login |
 | `patcc uninstall` | No longer start the service at login |
 | `patcc version` | Print the version |
@@ -98,11 +100,15 @@ where nobody logs in, use `patcc install --boot`.
 without it too. They take `--addr ADDRESS` if the service is not at the usual address, and `--json`. The exit
 status is 0 for done, 1 for could not, and 2 for a wrong command line.
 
+`remove` always asks first. `edit`, `off`, `restart`, `move` and `pat stop` ask while Pat has a Winlink session
+or does not say whether it has one. `--yes` answers yes in advance. Without a terminal to ask at, and without
+`--yes`, they fail and change nothing.
+
 ## Environment variables
 
-For Pat's address and program, Hamlib's folder, the first port and starting Pat, the page has settings too. A
-variable goes before the setting. A service started by `patcc install` does not see the variables of your
-terminal.
+For Pat's address and program, Hamlib's folder, the first port and starting Pat, the page and `patcc settings`
+have settings too. A variable goes before the setting. A service started by `patcc install` does not see the
+variables of your terminal.
 
 | Variable | Meaning | If not set |
 | --- | --- | --- |
@@ -117,27 +123,50 @@ terminal.
 
 ## Good to know
 
-- **The page has no password.** At first it can be opened only on the machine patcc runs on. With
-  `patcc http -a 0.0.0.0:8090` anyone who can reach the machine can start programs and key radios, so do this
-  only on a network you trust.
+- **The page has no password.** At its usual address, on `127.0.0.1`, any user and any program on the same
+  machine can use it, and through the setting for the `pat` program it can start a program. With
+  `patcc http -a 0.0.0.0:8090` anyone who can reach the machine can do that and key radios, so do this only on
+  a network you trust.
 - The page answers only when it is opened by IP address, as `localhost`, or by the machine's own name, also
   with `.local`. By any other name it is refused.
-- patcc starts Pat only when Pat's address is `localhost` or a loopback address such as `127.0.0.1`. Pat's own
-  page can then be opened only on that machine. To open it from other devices, start Pat yourself.
+- patcc starts Pat only on its own machine: when Pat's address is `localhost`, a loopback address such as
+  `127.0.0.1`, or `0.0.0.0`. With `localhost` or a loopback address, a Pat that patcc starts can be opened only
+  on that machine.
+- Pat's address `0.0.0.0`, as in `patcc settings --pat-addr 0.0.0.0:8080`, means every network interface of
+  the machine (`[::]` does too, for IPv6). A Pat that patcc starts then **answers the whole network without a
+  password**, so do this only on a network you trust. patcc itself talks to it at `127.0.0.1`.
 - patcc never stops a Pat it did not start. The Pat it did start is stopped when patcc exits.
 - While Pat has a Winlink session, patcc asks before it does anything that would disturb it, and Pat is not
   reloaded until you press **Apply to Pat** after the session.
 - If Pat is not running when a new radio answers for the first time, the radio stays "not in Pat". Start Pat and
-  press **Add to Pat**.
+  press **Add to Pat**. The same can happen when Pat needs more than 10 seconds to return after a reload; the
+  log says so, and **Add to Pat** repairs it.
 - Rigs in Pat that patcc did not create are listed and never changed.
 - Only one patcc can run with the same config or state folder. A second one ends with a message.
 - If another program takes a radio's port, the page shows the conflict. patcc does not choose another port by
   itself: free the port, or give the radio a new one. A modem that keys through the old address needs the new
   one too.
 - RTS and DTR are held off when `rigctld` starts, except a line you chose for keying, so that starting it
-  should not key the radio. "Leave RTS and DTR as Hamlib sets them" turns that off.
-- "Extra arguments" go to `rigctld` as they are, but may not set what patcc sets itself: the model, the serial
-  port, the speed, the TCP port and the keying.
+  should not key the radio. "Leave RTS and DTR as Hamlib sets them" (`--leave-lines`) turns that off.
+- A radio whose model uses hardware handshake, as several Yaesu and Kenwood models do, does not start until
+  "Leave RTS and DTR as Hamlib sets them" is ticked. Its row says so.
+- If `rigctld`'s output says that the speed is not supported, choose a speed instead of "Model's default". The
+  default of some models is one that the operating system refuses.
+- "Extra arguments" go to `rigctld` as they are, but these are refused:
+  - the model, the device and the speed;
+  - the listening address and port, and `--bind-all`;
+  - the devices and types for keying and carrier detect;
+  - the RTS and DTR state and the handshake, unless "Leave RTS and DTR as Hamlib sets them" is ticked;
+  - the multicast settings, and the program that controls a tuner;
+  - a bare `--`, and settings for `--set-conf` that are not written as name=value.
+
+  Write an option letter and its value as separate words, as in `-C timeout=500`. In `-Ctimeout=500` patcc takes
+  every letter for an option, and refuses it.
+- The log file is `patcc.log` in the state folder: `~/Library/Application Support/patcc` on macOS,
+  `~/.local/state/patcc` on Linux and `%LocalAppData%\patcc` on Windows, unless `PATCC_STATE_DIR` or
+  `XDG_STATE_HOME` says otherwise. `patcc log` and the page show only what happened since patcc started.
+- On Linux the user who runs patcc needs permission to use the serial port. On Raspberry Pi OS and Debian, that
+  is being in the group `dialout`.
 - On Windows, starting at login is set up by hand. `patcc install` installs nothing there and tells you how.
 
 ## Not in the first version
@@ -172,7 +201,9 @@ Copyright © 2026 Sardar Azari. Licensed under the [MIT License](LICENSE).
 The page uses a copy of the stylesheet of **[Pat](https://github.com/la5nta/pat)** (`MIT`), which contains
 **Bootstrap 3** (`MIT`), and its Glyphicons font (`MIT`). Pat's notice is in
 [`internal/web/static/PAT-LICENSE`](internal/web/static/PAT-LICENSE). The program also contains
-**[pflag](https://github.com/spf13/pflag)** (`BSD-3-Clause`). **Hamlib** (`GPLv2+` / `LGPLv2.1+`) and **Pat**
-itself are not included: you install them yourself, and patcc runs them as separate programs.
+**[pflag](https://github.com/spf13/pflag)** (`BSD-3-Clause`), and on Windows
+**[golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys)** (`BSD-3-Clause`). **Hamlib** (`GPLv2+` /
+`LGPLv2.1+`) and **Pat** itself are not included: you install them yourself, and patcc runs them as separate
+programs.
 
 <p align="center"><br><b>73 de AC8L</b></p>

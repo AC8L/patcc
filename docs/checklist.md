@@ -36,16 +36,21 @@ the Hamlib version and the radio, and everything that differs.
 1. Press **Add a radio**. Choose the serial port and the model, give a name, choose the keying, and press
    **Save and start**.
    **See:** the row shows the radio's frequency within a few seconds, and "in Pat". The radio does not transmit.
-2. Turn the radio's dial.
+2. With a radio whose model uses hardware handshake, as several Yaesu and Kenwood models do, step 1 ends
+   differently.
+   **See:** the row says "not answering", and that Hamlib refused to hold RTS and DTR off. Tick **Leave RTS and
+   DTR as Hamlib sets them** with **Edit** and save, and watch the TX light: the radio starts, and the frequency
+   appears.
+3. Turn the radio's dial.
    **See:** the frequency on the page follows within a few seconds.
-3. Follow the link in the row to Pat's Configure page and choose the rig for a transport, such as VARA HF. Save.
+4. Follow the link in the row to Pat's Configure page and choose the rig for a transport, such as VARA HF. Save.
    **See:** the rig is in the list under the name you gave it.
-4. In Pat's connect dialog choose that transport, enter a frequency and tune the radio.
+5. In Pat's connect dialog choose that transport, enter a frequency and tune the radio.
    **See:** the radio changes to that frequency.
-5. Give the modem the address shown in the row (`127.0.0.1` and the port) for keying, or tick **PTT control**
+6. Give the modem the address shown in the row (`127.0.0.1` and the port) for keying, or tick **PTT control**
    for the transport in Pat. Key the radio from the modem, for example with its tune function.
    **See:** the radio transmits while the modem keys, and stops when the modem stops.
-6. Add two of Hamlib's Dummy radios right after each other:
+7. Add two of Hamlib's Dummy radios right after each other:
    `patcc add Test1 --model 1 && patcc add Test2 --model 1`.
    **See:** both are in Pat within a few seconds, without pressing anything. Remove both again, one directly after
    the other, with `patcc remove`, which asks first: both rigs are gone from Pat.
@@ -89,6 +94,12 @@ Leave the radio with the settings that you use, and with the box not ticked unle
    **See:** the same radios, states and frequencies as on the page, and Pat's other rigs.
 2. Run `patcc log`, and `patcc log NAME`.
    **See:** one line for each thing done so far, with the time: starts, stops, the conflict, the changes in Pat.
+3. Run `patcc settings`, then `patcc settings --first-port 4600`, and `patcc settings --first-port 0` to go back
+   to the usual number. If you had set another first port, give that one instead of 0.
+   **See:** each prints the settings, and only the first port changes. The page shows the same under **Settings**
+   when you open them again.
+4. Run `patcc hamlib rescan`.
+   **See:** it prints Hamlib's version and folder, as at the top of the page. The radio goes on running.
 
 ## 6. During a Winlink session
 
@@ -164,13 +175,15 @@ keep the radio switched on.
 4. Ask for the page under a name that is not the machine's:
    `curl -H "Host: radio.example.org" http://127.0.0.1:8090/`.
    **See:** it is refused, with a message that says by which names the page can be opened.
-5. Run Pat so that it listens on the network too, by starting it yourself with `pat http -a 0.0.0.0:8080`. A
-   Pat that patcc starts listens only on its own machine. On the other device, follow **Open Pat** and the link
-   to Pat's Configure page on patcc's page.
+5. Run Pat so that it listens on the network too, by starting it yourself with `pat http -a 0.0.0.0:8080`. Pat
+   has no password then either. On the other device, follow **Open Pat** and the link to Pat's Configure page on
+   patcc's page.
    **See:** both open Pat's pages on the Pi.
-6. Stop patcc. Run `patcc install --boot -a 0.0.0.0:8090`, add `--with-pat` if Pat does not start by itself,
-   and restart the Pi. Do not log in.
-   **See:** after the start the page answers from the other device, and the radio shows its frequency.
+6. Now let patcc start Pat like that. Run `patcc settings --pat-addr 0.0.0.0:8080`, and stop Pat and patcc. Run
+   `patcc install --boot --with-pat -a 0.0.0.0:8090` and restart the Pi. Do not log in.
+   **See:** after the start the page answers from the other device, and the radio shows its frequency. The page
+   says "running, started by patcc" for Pat, its log says that Pat listens on every network interface, and both
+   links open Pat's pages from the other device.
 7. Leave it running for a day with the radio on.
    **See:** the page still answers quickly, and `patcc log` shows no restarts that you cannot explain.
 
