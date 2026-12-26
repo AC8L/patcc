@@ -4,9 +4,7 @@ package install
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -99,17 +97,12 @@ func (d *done) write(file, content string) error {
 	return nil
 }
 
-// remove removes the file, and says whether it was there.
-func (d *done) remove(file string) (bool, error) {
-	err := os.Remove(file)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return false, nil
-	case err != nil:
-		return false, err
+func (d *done) remove(file string) error {
+	if err := os.Remove(file); err != nil {
+		return err
 	}
 	d.say("removed %s", file)
-	return true, nil
+	return nil
 }
 
 func exists(file string) bool {
@@ -142,7 +135,8 @@ func Install(goos string, p Params, home string, r Runner, boot bool) (messages 
 	return d.messages, err
 }
 
-// Uninstall undoes Install. That nothing is installed is no error.
+// Uninstall undoes Install. That nothing is installed is no error; that what is
+// installed cannot be stopped is one.
 func Uninstall(goos string, home string, r Runner) (messages []string, err error) {
 	d := &done{runner: r}
 	switch goos {
@@ -150,6 +144,9 @@ func Uninstall(goos string, home string, r Runner) (messages []string, err error
 		err = d.uninstallLaunchd(home)
 	case "linux":
 		err = d.uninstallSystemd(home)
+		// --boot may have turned it on, and others may rely on it.
+		d.say("If patcc was installed with --boot, lingering is still on for your user. " +
+			"If nothing else needs it: loginctl disable-linger")
 	case "windows":
 		d.say("Nothing was removed. If you added patcc to Startup, press Win+R, enter shell:startup, " +
 			"and delete the shortcut.")

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"unicode"
 )
 
 const unitName = "patcc.service"
@@ -62,6 +63,9 @@ WantedBy=default.target
 }
 
 func (d *done) installSystemd(p Params, boot bool) error {
+	if err := refusedPath(p.Exe); err != nil {
+		return err
+	}
 	file := unitFile(p.Home)
 	replacing := exists(file)
 	if err := d.write(file, Unit(p)); err != nil {
@@ -89,14 +93,30 @@ func (d *done) installSystemd(p Params, boot bool) error {
 }
 
 func (d *done) uninstallSystemd(home string) error {
-	d.try("systemctl", "--user", "disable", "--now", unitName)
-	was, err := d.remove(unitFile(home))
-	if err != nil {
+	file := unitFile(home)
+	disable := []string{"--user", "disable", "--now", unitName}
+	if !exists(file) {
+		d.try("systemctl", disable...)
+		d.try("systemctl", "--user", "daemon-reload")
+		d.say("nothing was installed: there is no %s", file)
+		return nil
+	}
+	// The file stays if this fails, so that uninstall can be run again.
+	if err := d.run("systemctl", disable...); err != nil {
 		return err
 	}
-	d.try("systemctl", "--user", "daemon-reload")
-	if !was {
-		d.say("nothing was installed: there is no %s", unitFile(home))
+	if err := d.remove(file); err != nil {
+		return err
+	}
+	return d.run("systemctl", "--user", "daemon-reload")
+}
+
+// refusedPath says why systemd would not run the program at exe, or nil. It
+// refuses these characters however they are quoted.
+func refusedPath(exe string) error {
+	if strings.ContainsAny(exe, `"'\`) || strings.IndexFunc(exe, unicode.IsControl) >= 0 {
+		return fmt.Errorf("systemd cannot run a program whose path holds a quote (\" or '), "+
+			"a backslash or a control character: %q\nMove patcc to another folder and run install from there.", exe)
 	}
 	return nil
 }

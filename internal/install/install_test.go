@@ -151,9 +151,9 @@ func TestUnitArguments(t *testing.T) {
 }
 
 func TestUnitQuotes(t *testing.T) {
-	s := Unit(Params{Exe: awkward + "/patcc", Path: awkward + `\d:/usr/bin`})
+	s := Unit(Params{Exe: "/opt/my apps/100%&<c/patcc", Path: awkward + `\d:/usr/bin`})
 	hasLines(t, s,
-		`ExecStart="/opt/my apps/a \"b\" 100%%&<c/patcc" http`,
+		`ExecStart="/opt/my apps/100%%&<c/patcc" http`,
 		`Environment="PATH=/opt/my apps/a \"b\" 100%%&<c\\d:/usr/bin"`)
 }
 
@@ -222,7 +222,8 @@ func TestInstallTwiceReplaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The agent may not be loaded: that bootout fails is no error.
-	r := &fakeRunner{fail: map[string]string{"launchctl bootout": "No such process"}}
+	r := &fakeRunner{fail: map[string]string{
+		"launchctl bootout": "No such process", "launchctl print": "Could not find service"}}
 	p := params
 	p.WithPat = true
 	messages, err := Install("darwin", p, home, r, false)
@@ -232,10 +233,12 @@ func TestInstallTwiceReplaces(t *testing.T) {
 	file := plistPath(home)
 	equal(t, "calls", r.calls, []string{
 		"launchctl bootout gui/501/io.github.ac8l.patcc",
+		"launchctl print gui/501/io.github.ac8l.patcc",
 		"launchctl bootstrap gui/501 " + file,
 	})
-	if len(messages) != 3 || !strings.HasPrefix(messages[0], "ran: launchctl bootout") ||
-		!strings.Contains(messages[0], "No such process") || messages[1] != "wrote "+file {
+	if len(messages) != 4 || !strings.HasPrefix(messages[0], "ran: launchctl bootout") ||
+		!strings.Contains(messages[0], "No such process") ||
+		!strings.HasPrefix(messages[1], "ran: launchctl print") || messages[2] != "wrote "+file {
 		t.Errorf("messages: %q", messages)
 	}
 	if !strings.Contains(read(t, file), "--with-pat") {
@@ -394,6 +397,9 @@ func TestUninstallRemovesFile(t *testing.T) {
 		for _, call := range c.calls[1:] {
 			want = append(want, "ran: "+call)
 		}
+		if c.goos == "linux" {
+			want = append(want, lingering)
+		}
 		equal(t, c.goos+" messages", messages, want)
 
 		// Again, with nothing there and every command failing.
@@ -405,6 +411,121 @@ func TestUninstallRemovesFile(t *testing.T) {
 		equal(t, c.goos+" calls again", r.calls, c.calls)
 		if !strings.Contains(strings.Join(messages, "\n"), "nothing was installed") {
 			t.Errorf("%s: messages %q", c.goos, messages)
+		}
+		if c.goos == "linux" && messages[len(messages)-1] != lingering {
+			t.Errorf("messages do not end with lingering: %q", messages)
+		}
+	}
+}
+
+const lingering = "If patcc was installed with --boot, lingering is still on for your user. " +
+	"If nothing else needs it: loginctl disable-linger"
+
+// installed is a home folder with patcc installed, and the service file there.
+func installed(t *testing.T, goos string, file func(string) string) (home, content string) {
+	t.Helper()
+	home = t.TempDir()
+	if _, err := Install(goos, params, home, &fakeRunner{}, false); err != nil {
+		t.Fatal(err)
+	}
+	return home, read(t, file(home))
+}
+
+func TestUninstallLinuxDisableFails(t *testing.T) {
+	stubUser(t)
+	home, content := installed(t, "linux", unitPath)
+	r := &fakeRunner{fail: map[string]string{"systemctl --user disable": "Failed to connect to bus\n"}}
+	messages, err := Uninstall("linux", home, r)
+	if err == nil || !strings.Contains(err.Error(), "Failed to connect to bus") {
+		t.Errorf("err %v", err)
+	}
+	if read(t, unitPath(home)) != content {
+		t.Error("the unit changed")
+	}
+	equal(t, "calls", r.calls, []string{"systemctl --user disable --now patcc.service"})
+	equal(t, "messages", messages, []string{"ran: systemctl --user disable --now patcc.service (failed)", lingering})
+}
+
+func TestUninstallLinuxReloadFails(t *testing.T) {
+	stubUser(t)
+	home, _ := installed(t, "linux", unitPath)
+	r := &fakeRunner{fail: map[string]string{"systemctl --user daemon-reload": "Failed to reload\n"}}
+	messages, err := Uninstall("linux", home, r)
+	if err == nil || !strings.Contains(err.Error(), "Failed to reload") {
+		t.Errorf("err %v", err)
+	}
+	if len(messages) == 0 || messages[len(messages)-1] != lingering {
+		t.Errorf("messages %q", messages)
+	}
+}
+
+// loaded is a launchd that fails to boot the agent out and still has it.
+func loaded() *fakeRunner {
+	return &fakeRunner{fail: map[string]string{"launchctl bootout": "Operation now in progress\n"}}
+}
+
+var stillLoadedCalls = []string{
+	"launchctl bootout gui/501/io.github.ac8l.patcc",
+	"launchctl print gui/501/io.github.ac8l.patcc",
+}
+
+func TestUninstallDarwinStillLoaded(t *testing.T) {
+	stubUser(t)
+	home, content := installed(t, "darwin", plistPath)
+	r := loaded()
+	_, err := Uninstall("darwin", home, r)
+	if err == nil || !strings.Contains(err.Error(), "Operation now in progress") {
+		t.Errorf("err %v", err)
+	}
+	if read(t, plistPath(home)) != content {
+		t.Error("the plist changed")
+	}
+	equal(t, "calls", r.calls, stillLoadedCalls)
+}
+
+func TestUninstallDarwinNotLoaded(t *testing.T) {
+	stubUser(t)
+	home, _ := installed(t, "darwin", plistPath)
+	r := &fakeRunner{fail: map[string]string{
+		"launchctl bootout": "No such process", "launchctl print": "Could not find service"}}
+	if _, err := Uninstall("darwin", home, r); err != nil {
+		t.Errorf("err %v", err)
+	}
+	if _, err := os.Stat(plistPath(home)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the plist is still there: %v", err)
+	}
+	equal(t, "calls", r.calls, stillLoadedCalls)
+}
+
+func TestInstallTwiceStillLoaded(t *testing.T) {
+	stubUser(t)
+	home, content := installed(t, "darwin", plistPath)
+	p := params
+	p.WithPat = true
+	r := loaded()
+	_, err := Install("darwin", p, home, r, false)
+	if err == nil || !strings.Contains(err.Error(), "Operation now in progress") {
+		t.Errorf("err %v", err)
+	}
+	if read(t, plistPath(home)) != content {
+		t.Error("the plist was rewritten")
+	}
+	equal(t, "calls", r.calls, stillLoadedCalls)
+}
+
+// systemd refuses a program path with these, however it is quoted.
+func TestInstallLinuxRefusesPath(t *testing.T) {
+	for _, exe := range []string{`/opt/a"b/patcc`, "/opt/a'b/patcc", `/opt/a\b/patcc`, "/opt/a\nb/patcc", "/opt/a\tb/patcc"} {
+		home, r := t.TempDir(), &fakeRunner{}
+		p := params
+		p.Exe = exe
+		messages, err := Install("linux", p, home, r, true)
+		if err == nil || !strings.Contains(err.Error(), "quote") || !strings.Contains(err.Error(), "backslash") ||
+			!strings.Contains(err.Error(), "control character") || !strings.Contains(err.Error(), "Move patcc") {
+			t.Errorf("%q: err %v", exe, err)
+		}
+		if !empty(t, home) || len(r.calls) != 0 || len(messages) != 0 {
+			t.Errorf("%q: something was done: %q %q", exe, r.calls, messages)
 		}
 	}
 }

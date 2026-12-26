@@ -65,6 +65,15 @@ func pretend(t *testing.T, system string, environment ...string) *loginMachine {
 	return m
 }
 
+// needsSlashes skips on Windows: its paths hold backslashes, which a pretend
+// Linux refuses in the program's path.
+func needsSlashes(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("a systemd unit cannot hold a Windows path")
+	}
+}
+
 // unit is the file that install writes on the pretend Linux.
 func (m *loginMachine) unit(t *testing.T) string {
 	t.Helper()
@@ -88,13 +97,14 @@ func (m *loginMachine) nothingDone(t *testing.T) {
 }
 
 func TestInstallCommand(t *testing.T) {
+	needsSlashes(t)
 	m := pretend(t, "linux", "HOME=/x")
 	c, out, errOut := run("install", "--with-pat", "-a", "127.0.0.1:9000")
 	if c != 0 || errOut != "" {
 		t.Fatalf("code %d, err %q", c, errOut)
 	}
 	for _, want := range []string{
-		`ExecStart="` + strings.ReplaceAll(m.exe, `\`, `\\`) + `" http -a 127.0.0.1:9000 --with-pat`,
+		`ExecStart="` + m.exe + `" http -a 127.0.0.1:9000 --with-pat`,
 		`Environment="PATH=/opt/ham/bin:/usr/bin"`,
 	} {
 		if !strings.Contains(m.unit(t), want) {
@@ -113,6 +123,7 @@ func TestInstallCommand(t *testing.T) {
 }
 
 func TestInstallCommandBoot(t *testing.T) {
+	needsSlashes(t)
 	m := pretend(t, "linux")
 	if c, _, errOut := run("install", "--boot"); c != 0 {
 		t.Fatalf("code %d, err %q", c, errOut)
@@ -123,6 +134,7 @@ func TestInstallCommandBoot(t *testing.T) {
 }
 
 func TestInstallNamesTheVariables(t *testing.T) {
+	needsSlashes(t)
 	m := pretend(t, "linux", "PATCC_PAT_ADDR=http://secret.example:1", "HOME=/x", "PATCC_ADDR=127.0.0.1:9999")
 	c, out, _ := run("install")
 	if c != 0 {
@@ -147,6 +159,7 @@ func TestInstallNamesTheVariables(t *testing.T) {
 }
 
 func TestInstallResolvesLinks(t *testing.T) {
+	needsSlashes(t)
 	m := pretend(t, "linux")
 	target := m.exe
 	link := filepath.Join(filepath.Dir(target), "link")
@@ -241,6 +254,23 @@ func TestInstallUsage(t *testing.T) {
 			t.Errorf("%v: code %d, out %q, err %q", args, c, out, errOut)
 		}
 		m.nothingDone(t)
+	}
+}
+
+func TestInstallPort(t *testing.T) {
+	for _, addr := range []string{"127.0.0.1:abc", "127.0.0.1:", "127.0.0.1:0", "127.0.0.1:65536", ":-1", ":http"} {
+		m := pretend(t, "darwin")
+		c, out, errOut := run("install", "-a", addr)
+		if c != 2 || out != "" || !strings.Contains(errOut, "65535") {
+			t.Errorf("%q: code %d, out %q, err %q", addr, c, out, errOut)
+		}
+		m.nothingDone(t)
+	}
+	for _, addr := range []string{"127.0.0.1:1", ":65535", "[::1]:9000"} {
+		pretend(t, "darwin")
+		if c, _, errOut := run("install", "-a", addr); c != 0 {
+			t.Errorf("%q: code %d, err %q", addr, c, errOut)
+		}
 	}
 }
 

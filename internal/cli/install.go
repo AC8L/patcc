@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/AC8L/patcc/internal/install"
@@ -104,8 +105,13 @@ func runInstall(env *Env, args []string) int {
 		return code
 	}
 	if c.addr != "" {
-		if _, _, err := net.SplitHostPort(c.addr); err != nil {
+		_, port, err := net.SplitHostPort(c.addr)
+		if err != nil {
 			return c.usage("the address %q is not HOST:PORT", c.addr)
+		}
+		// The service would fail on it at every start.
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return c.usage("the port of %q is not a number from 1 to 65535", c.addr)
 		}
 	}
 	exe, err := lastingExecutable()

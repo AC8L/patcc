@@ -1,6 +1,7 @@
 package install
 
 import (
+	"cmp"
 	"encoding/xml"
 	"fmt"
 	"os"
@@ -68,6 +69,27 @@ func Plist(p Params) string {
 // domain is the launchd domain of the logged-in user.
 func domain() string { return "gui/" + strconv.Itoa(userID()) }
 
+// unload boots the agent out. launchctl fails that also when the agent is not
+// loaded, so after a failure it is asked whether it still has the agent: only
+// then is it an error.
+func (d *done) unload() error {
+	target := domain() + "/" + label
+	out, err := d.runner.Run("launchctl", "bootout", target)
+	if err == nil {
+		d.say("ran: launchctl bootout %s", target)
+		return nil
+	}
+	reason := cmp.Or(strings.TrimSpace(out), err.Error())
+	d.say("ran: launchctl bootout %s (it failed: %s)", target, reason)
+	if _, printErr := d.runner.Run("launchctl", "print", target); printErr != nil {
+		d.say("ran: launchctl print %s (it failed, so the agent is not loaded)", target)
+		return nil
+	}
+	d.say("ran: launchctl print %s", target)
+	return fmt.Errorf("launchctl bootout %s: %w\n%s\nThe agent is still loaded and patcc may be running; "+
+		"the file was left as it is. Try again in a minute.", target, err, reason)
+}
+
 func (d *done) installLaunchd(p Params, boot bool) error {
 	if boot {
 		d.say("--boot is for Linux; on macOS patcc starts when you log in")
@@ -75,7 +97,9 @@ func (d *done) installLaunchd(p Params, boot bool) error {
 	file := plistFile(p.Home)
 	replacing := exists(file)
 	if replacing {
-		d.try("launchctl", "bootout", domain()+"/"+label)
+		if err := d.unload(); err != nil {
+			return err
+		}
 	}
 	// launchd makes the log, but not surely its folder.
 	if err := os.MkdirAll(filepath.Dir(logFile(p.Home)), 0o755); err != nil {
@@ -93,10 +117,14 @@ func (d *done) installLaunchd(p Params, boot bool) error {
 }
 
 func (d *done) uninstallLaunchd(home string) error {
-	d.try("launchctl", "bootout", domain()+"/"+label)
-	was, err := d.remove(plistFile(home))
-	if err == nil && !was {
-		d.say("nothing was installed: there is no %s", plistFile(home))
+	file := plistFile(home)
+	if !exists(file) {
+		d.try("launchctl", "bootout", domain()+"/"+label)
+		d.say("nothing was installed: there is no %s", file)
+		return nil
 	}
-	return err
+	if err := d.unload(); err != nil {
+		return err
+	}
+	return d.remove(file)
 }
