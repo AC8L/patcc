@@ -79,6 +79,10 @@ func init() {
 			"Show what patcc did, and when", runLog},
 		"pat": {"patcc pat [start | stop [--yes] | add NAME | apply]",
 			"Show Pat's state, start or stop Pat, or give it a radio", runPat},
+		"settings": {"patcc settings [--pat-addr URL] [--pat-bin PATH] [--hamlib-dir DIR] [--first-port N] [--with-pat[=false]]",
+			"Show patcc's settings, or change those that are given", runSettings},
+		"hamlib": {"patcc hamlib rescan",
+			"Look for Hamlib again, as after installing it or changing its folder", runHamlib},
 	} {
 		commands[name] = cmd
 	}

@@ -1,0 +1,126 @@
+package cli
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/AC8L/patcc/internal/httpapi"
+	"github.com/AC8L/patcc/internal/service"
+	"github.com/AC8L/patcc/internal/store"
+	"github.com/AC8L/patcc/internal/testkit"
+)
+
+// serve is startService for a service with options of the test's own.
+func serve(t *testing.T, change func(*service.Options)) (testService, *service.Service) {
+	t.Helper()
+	h := testkit.NewHamlib(t, testkit.RigOK)
+	o := testkit.Options(t, h.Dir, testkit.NoPat)
+	if change != nil {
+		change(&o)
+	}
+	svc := testkit.Start(t, o)
+	server := httptest.NewServer(httpapi.New(svc, "test"))
+	t.Cleanup(server.Close)
+	return testService{t: t, addr: strings.TrimPrefix(server.URL, "http://"), hamlib: h}, svc
+}
+
+func TestSettings(t *testing.T) {
+	s, svc := serve(t, nil)
+	contains(t, s.ok("settings"), "Pat's address", "Pat program", "Hamlib's folder", "First port", "4532", "Start Pat with patcc", "no")
+	if got := svc.Settings(); got != (store.Settings{}) {
+		t.Errorf("printing them changed them: %+v", got)
+	}
+
+	// Each flag changes its own setting and leaves the others as they are.
+	want := store.Settings{}
+	for _, c := range []struct {
+		args   []string
+		change func()
+		shown  string
+	}{
+		{[]string{"--pat-addr", "localhost:45999"}, func() { want.PatAddr = "localhost:45999" }, "localhost:45999"},
+		{[]string{"--pat-bin", "/opt/pat"}, func() { want.PatBin = "/opt/pat" }, "/opt/pat"},
+		{[]string{"--hamlib-dir=/opt/hamlib"}, func() { want.HamlibDir = "/opt/hamlib" }, "/opt/hamlib"},
+		{[]string{"--with-pat"}, func() { want.WithPat = true }, "yes"},
+		{[]string{"--first-port", "45950"}, func() { want.FirstPort = 45950 }, "45950"},
+		{[]string{"--with-pat=false", "--pat-bin="}, func() { want.WithPat, want.PatBin = false, "" }, "no"},
+		{[]string{"--first-port", "0"}, func() { want.FirstPort = 0 }, "4532"},
+	} {
+		c.change()
+		contains(t, s.ok(append([]string{"settings"}, c.args...)...), c.shown)
+		if got := svc.Settings(); got != want {
+			t.Errorf("%v: %+v, want %+v", c.args, got, want)
+		}
+	}
+
+	for _, args := range [][]string{{"settings", "--json"}, {"settings", "--first-port=45960", "--json"}} {
+		var got store.Settings
+		if err := json.Unmarshal([]byte(s.ok(args...)), &got); err != nil || got != svc.Settings() {
+			t.Errorf("%v: %+v, %v", args, got, err)
+		}
+	}
+}
+
+func TestSettingsRefused(t *testing.T) {
+	s, svc := serve(t, nil)
+	for _, args := range [][]string{{"--first-port", "80"}, {"--pat-addr", "ftp://x"}} {
+		code, out, errOut := s.run(append([]string{"settings"}, args...)...)
+		if code != 1 || out != "" || errOut == "" {
+			t.Errorf("%v: code %d, out %q, err %q", args, code, out, errOut)
+		}
+	}
+	if got := svc.Settings(); got != (store.Settings{}) {
+		t.Errorf("a refused change left %+v", got)
+	}
+}
+
+func TestHamlibRescan(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "none")
+	s, _ := serve(t, func(o *service.Options) {
+		env := o.Env
+		o.Env = func(name string) string {
+			if name == "PATCC_HAMLIB_DIR" { // the setting is to count
+				return ""
+			}
+			return env(name)
+		}
+	})
+	code, out, errOut := s.run("hamlib", "rescan")
+	if code != 1 || out != "" || !strings.Contains(errOut, "Hamlib cannot be used") {
+		t.Errorf("without Hamlib: code %d, out %q, err %q", code, out, errOut)
+	}
+	s.ok("settings", "--hamlib-dir", s.hamlib.Dir)
+	contains(t, s.ok("hamlib", "rescan"), "Hamlib 9.9.9", s.hamlib.Dir)
+	contains(t, s.ok("hamlib", "rescan", "--json"), `"version":"9.9.9"`)
+	s.ok("settings", "--hamlib-dir", missing)
+	if code, _, errOut := s.run("hamlib", "rescan"); code != 1 || !strings.Contains(errOut, missing) {
+		t.Errorf("a folder without Hamlib: code %d, err %q", code, errOut)
+	}
+}
+
+func TestSettingsCommandLines(t *testing.T) {
+	for _, args := range [][]string{{"settings"}, {"settings", "--with-pat"}, {"hamlib", "rescan"}} {
+		code, out, errOut := run(append(args, "--addr", nowhere)...)
+		if code != 1 || out != "" || !strings.Contains(errOut, "patcc is not running at "+nowhere) {
+			t.Errorf("%v: code %d, out %q, err %q", args, code, out, errOut)
+		}
+	}
+	for _, args := range [][]string{
+		{"settings", "extra"}, {"settings", "--first-port", "x"}, {"settings", "--with-pat=perhaps"},
+		{"hamlib"}, {"hamlib", "nope"}, {"hamlib", "rescan", "extra"},
+	} {
+		code, out, errOut := run(append(args, "--addr", nowhere)...)
+		if code != 2 || out != "" || !strings.Contains(errOut, "usage: patcc "+args[0]) {
+			t.Errorf("%v: code %d, out %q, err %q", args, code, out, errOut)
+		}
+	}
+	_, help, _ := run("help")
+	contains(t, help, "\n  settings ", "\n  hamlib ")
+	_, help, _ = run("settings", "--help")
+	contains(t, help, "--pat-addr", "--pat-bin", "--hamlib-dir", "--first-port", "--with-pat")
+	_, help, _ = run("help", "hamlib")
+	contains(t, help, "patcc hamlib rescan")
+}

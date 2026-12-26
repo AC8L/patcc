@@ -85,7 +85,7 @@ func unseenVariables(environment []string) string {
 	}
 	slices.Sort(names)
 	return "Note: the service will not see these variables set here: " + strings.Join(names, ", ") +
-		". Use the settings on the page instead."
+		". Use the settings on the page, or \"patcc settings\", instead."
 }
 
 // report prints what was done, and ends the command.

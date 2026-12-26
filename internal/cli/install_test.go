@@ -147,7 +147,8 @@ func TestInstallNamesTheVariables(t *testing.T) {
 		}
 	}
 	if len(naming) != 1 || !strings.Contains(naming[0], "PATCC_ADDR, PATCC_PAT_ADDR") ||
-		!strings.Contains(naming[0], "will not see") || !strings.Contains(naming[0], "settings on the page") {
+		!strings.Contains(naming[0], "will not see") || !strings.Contains(naming[0], "settings on the page") ||
+		!strings.Contains(naming[0], "patcc settings") {
 		t.Errorf("out %q", out)
 	}
 	if strings.Contains(out, "secret") || strings.Contains(out, "9999") {
