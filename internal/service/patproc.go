@@ -29,7 +29,7 @@ type patRun struct {
 	done    chan struct{}           // closed when Pat is gone and is not started again
 	stopped bool                    // because its context ended; read it after done
 
-	base string // where Pat was started, "" before that; guarded by Service.mu
+	base string // where patcc finds the Pat it started, "" before that; guarded by Service.mu
 }
 
 // errPatRuns means that a Pat answers which this patRun did not start.
@@ -125,8 +125,8 @@ func (s *Service) PatStop(confirm bool) error {
 }
 
 // run starts Pat, and starts it again whenever it exits by itself, until ctx
-// ends or something else is at Pat's address. The outcome of the first start goes to first; if
-// that is an error, run ends.
+// ends or something else is at Pat's address. The outcome of the first start
+// goes to first; if that is an error, run ends.
 func (r *patRun) run(ctx context.Context, why string, first chan<- error) {
 	s := r.s
 	defer close(r.done)
@@ -190,10 +190,11 @@ func (r *patRun) again(ctx context.Context, pause time.Duration, wait *backoff) 
 // one would empty its log. Both are logged; see errPatRuns and isSilent.
 func (r *patRun) launch(ctx context.Context, why string) (*proc.Proc, error) {
 	s := r.s
-	c := s.patClient()
-	if err := patLocal(c.Base); err != nil {
+	addr := s.patAddress()
+	if err := patLocal(addr); err != nil {
 		return nil, err
 	}
+	c := patapi.Client{Base: patReach(addr)}
 	_, err := c.Status(ctx)
 	switch {
 	case ctx.Err() != nil:
@@ -202,7 +203,7 @@ func (r *patRun) launch(ctx context.Context, why string) (*proc.Proc, error) {
 		s.log.Add("", "Pat is already running at %s, not started by patcc; nothing started", c.Base)
 		return nil, errPatRuns
 	}
-	listen, err := patListen(c.Base)
+	listen, err := patListen(addr)
 	if err != nil {
 		return nil, err
 	}
@@ -229,6 +230,9 @@ func (r *patRun) launch(ctx context.Context, why string) (*proc.Proc, error) {
 	s.mu.Unlock()
 	s.recorded(s.run.add(runEntry{PID: child.PID()}))
 	s.log.Add("", "Pat started: %s %s (%s)", bin, strings.Join(args, " "), why)
+	if everywhere(addr) {
+		s.log.Add("", "Pat listens on every network interface, so other machines can open its page; patcc gives it no password")
+	}
 	return child, nil
 }
 
@@ -259,6 +263,34 @@ func hostPort(u *url.URL) string {
 	return net.JoinHostPort(u.Hostname(), port)
 }
 
+// everywhere says whether Pat's address stands for every network interface of
+// this machine, as 0.0.0.0 and [::] do.
+func everywhere(base string) bool {
+	u, err := patURL(base)
+	return err == nil && net.ParseIP(u.Hostname()).IsUnspecified()
+}
+
+// patReach is where patcc itself finds the Pat at base: the loopback address if
+// base stands for every interface, and else base. Every request and connection
+// to Pat goes there.
+func patReach(base string) string {
+	if !everywhere(base) {
+		return base
+	}
+	u, err := patURL(base)
+	if err != nil {
+		return base
+	}
+	host := "127.0.0.1"
+	if strings.Contains(u.Hostname(), ":") {
+		host = "[::1]"
+	}
+	if port := u.Port(); port != "" {
+		host += ":" + port
+	}
+	return u.Scheme + "://" + host
+}
+
 // patLocal refuses an address that is not on this machine by its text; no name
 // is looked up. Elsewhere a Pat started here could not listen, and would empty
 // its log at every try.
@@ -268,10 +300,10 @@ func patLocal(base string) error {
 		return err
 	}
 	host := u.Hostname()
-	if strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback() {
+	if strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback() || everywhere(base) {
 		return nil
 	}
-	return refuse("invalid", "patcc can start only a Pat on this machine, at localhost or a loopback address, not at %s", base)
+	return refuse("invalid", "patcc can start only a Pat on this machine, at localhost, a loopback address or 0.0.0.0, not at %s", base)
 }
 
 // patListen is the address for "pat http -a" that makes Pat answer at base.

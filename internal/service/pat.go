@@ -103,16 +103,23 @@ func patAddr(env, setting string) string {
 	return addr // each request to it says what is wrong
 }
 
-func (s *Service) patClient() patapi.Client {
+// patAddress is Pat's address as it is set. It may stand for every interface of
+// this machine; see patReach.
+func (s *Service) patAddress() string {
 	s.mu.Lock()
 	setting := s.file.Settings.PatAddr
 	s.mu.Unlock()
-	return patapi.Client{Base: patAddr(s.o.Env("PATCC_PAT_ADDR"), setting)}
+	return patAddr(s.o.Env("PATCC_PAT_ADDR"), setting)
+}
+
+// patClient talks to the Pat at patAddress.
+func (s *Service) patClient() patapi.Client {
+	return patapi.Client{Base: patReach(s.patAddress())}
 }
 
 // Pat describes Pat as it was when it was last read. It asks Pat nothing.
 func (s *Service) Pat() PatView {
-	addr := s.patClient().Base
+	addr := s.patAddress()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	output := []string{}

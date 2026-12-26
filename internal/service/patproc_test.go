@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -41,13 +42,29 @@ func stubPat() {
 		fmt.Println("stub: unexpected arguments", args)
 		os.Exit(2)
 	}
-	if err := fakepat.CheckAddr(args[2]); err != nil {
+	// Asked to listen on every interface, it still takes only the loopback one,
+	// so that no test is open to the network.
+	host, port, err := net.SplitHostPort(args[2])
+	listen := args[2]
+	switch host {
+	case "0.0.0.0":
+		listen = net.JoinHostPort("127.0.0.1", port)
+	case "::":
+		listen = net.JoinHostPort("::1", port)
+	}
+	if err == nil {
+		err = fakepat.CheckAddr(net.JoinHostPort("127.0.0.1", port))
+	}
+	if err == nil && listen == args[2] {
+		err = fakepat.CheckAddr(listen)
+	}
+	if err != nil {
 		fmt.Println(err)
 		os.Exit(2)
 	}
 	interrupts := make(chan os.Signal, 4)
 	signal.Notify(interrupts, os.Interrupt)
-	l, err := net.Listen("tcp", args[2])
+	l, err := net.Listen("tcp", listen)
 	if err != nil {
 		fmt.Println(err)
 		os.Exit(2)
@@ -59,7 +76,11 @@ func stubPat() {
 	pat := fakepat.New(patConfig)
 	pat.SetSession(false, mode == "session")
 	var hung atomic.Bool // set by a request for /hang; then nothing is answered
+	var asked sync.Map   // the hosts that requests named, each printed once
 	go http.Serve(l, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, again := asked.LoadOrStore(r.Host, true); !again {
+			fmt.Println("stub: asked as", r.Host)
+		}
 		if hung.Load() {
 			<-r.Context().Done()
 			return
@@ -567,6 +588,8 @@ func TestPatListenAddress(t *testing.T) {
 		"http://[::1]:9":     "[::1]:9",
 		"http://pi":          "pi:80",
 		"http://[::1]":       "[::1]:80",
+		"0.0.0.0:9":          "0.0.0.0:9",
+		"http://[::]:9":      "[::]:9",
 		"https://pi:9":       "",
 		"ftp://pi":           "",
 	} {
@@ -588,7 +611,8 @@ func TestPatIsLocal(t *testing.T) {
 		"http://127.1.2.3:9":         true,
 		"http://[::1]:9":             true,
 		"http://192.0.2.1:9":         false,
-		"http://0.0.0.0:9":           false,
+		"http://0.0.0.0:9":           true, // this machine, every interface
+		"http://[::]:9":              true,
 		"http://[2001:db8::1]":       false,
 		"http://localhost.example:9": false,
 		"http://pi:9":                false,
@@ -632,12 +656,41 @@ func TestPatOnAnotherMachineIsNotStarted(t *testing.T) {
 	}
 }
 
-// 0.0.0.0 is no loopback address by its text, and still never leaves this machine.
+// The address names the other machine only while patcc decides whether to start
+// Pat: the reader of Pat has had its one turn before, and nothing asks after.
 func TestWithPatOnAnotherMachine(t *testing.T) {
 	o, _ := patOptions(t, "")
-	o.WithPat = true
-	o.Env = withEnv(o.Env, map[string]string{"PATCC_PAT_ADDR": fmt.Sprintf("http://0.0.0.0:%d", testPort(t))})
-	s := startSvc(t, o)
+	o.Timings.PatPoll = time.Hour
+	var s *Service
+	var elsewhere atomic.Bool
+	env := o.Env
+	o.Env = func(name string) string {
+		switch {
+		case name == "PATCC_WITH_PAT": // asked for just before the start of Pat
+			for end := time.Now().Add(5 * time.Second); logged(s, "", "cannot be reached") == 0; time.Sleep(5 * time.Millisecond) {
+				if time.Now().After(end) {
+					t.Error("Pat was not looked for")
+					return ""
+				}
+			}
+			elsewhere.Store(true)
+			return "true"
+		case name == "PATCC_PAT_ADDR" && elsewhere.Load():
+			return "http://192.0.2.1:45999"
+		}
+		return env(name)
+	}
+	s, err := New(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	began := time.Now()
+	s.Start(context.Background())
+	elsewhere.Store(false)
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("it took %v, as if the address was asked", took)
+	}
 	if len(patStarts(t)) != 0 || s.Pat().Started || logged(s, "", "on this machine") != 1 {
 		dumpPat(t, s)
 		t.Error("pat was started, or the log does not have the line once")

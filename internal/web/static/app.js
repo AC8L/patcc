@@ -278,10 +278,12 @@ function render() {
 }
 
 const LOOPBACK = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/i;
+const EVERYWHERE = /^(0\.0\.0\.0|\[::\])$/; // every network interface of a machine
 
 // patURL is a page of Pat for the operator's browser, or '' if Pat's address
 // gives none. An address on patcc's machine is, seen from another device, the
-// name under which that device reached this page.
+// name under which that device reached this page. A Pat on every interface is at
+// that name for any browser.
 function patURL(path) {
   let url;
   try {
@@ -290,7 +292,9 @@ function patURL(path) {
     return '';
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
-  if (LOOPBACK.test(url.hostname) && !LOOPBACK.test(location.hostname)) url.hostname = location.hostname;
+  // By localhost the browser tries both the IPv4 and the IPv6 address.
+  const here = EVERYWHERE.test(location.hostname) || location.hostname === '[::1]' ? 'localhost' : location.hostname;
+  if (EVERYWHERE.test(url.hostname) || (LOOPBACK.test(url.hostname) && !LOOPBACK.test(here))) url.hostname = here;
   url.pathname = url.pathname.replace(/\/$/, '') + path;
   return url.href;
 }
