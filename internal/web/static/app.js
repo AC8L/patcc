@@ -7,7 +7,9 @@
 
 const POLL = 3000; // ms between questions for the state
 const PATIENCE = 10000; // ms to wait for an answer that needs no action
-const ACTION_PATIENCE = 60000; // ms to wait for an action, which can take half a minute
+// ms to wait for an action. To stop a program can take half a minute, Pat may be
+// away for 10 seconds after a reload, and another action may have to end first.
+const ACTION_PATIENCE = 60000;
 const LOG_LINES = 50;
 
 const $ = (id) => document.getElementById(id);
@@ -116,7 +118,10 @@ async function change(method, path, body) {
   }
 }
 
+const SETTLE = 300; // ms for which a new question takes no click
+
 let lastQuestion = Promise.resolve();
+let askedAt = 0; // when the question on the page came up
 
 // confirmed shows the service's message and waits for Yes or No. Questions of
 // several actions come one after the other.
@@ -127,9 +132,18 @@ function confirmed(message) {
     dialog.returnValue = '';
     dialog.addEventListener('close', () => resolve(dialog.returnValue === 'yes'), { once: true });
     dialog.showModal();
+    askedAt = performance.now();
   }));
   lastQuestion = answer;
   return answer;
+}
+
+// answerQuestion closes the question with the button that was clicked, unless
+// the click cannot be meant for it: the second one of a double click on the
+// question before, or one from just when this question came up.
+function answerQuestion(event, answer) {
+  if (event.detail > 1 || event.timeStamp - askedAt < SETTLE) return;
+  $('confirm').close(answer);
 }
 
 // ---- What the page knows ----
@@ -377,6 +391,7 @@ const PROBLEMS = {
   stopped: 'rigctld stopped',
   not_answering: 'not answering',
 };
+const OUTPUT_HINT = 'Open this row to see what rigctld printed.';
 const UNPLUGGED = 'radio unplugged';
 
 // megahertz writes hertz as "7.074 000 MHz".
@@ -389,7 +404,8 @@ function megahertz(hz) {
 // is about Pat unless the radio itself has the problem.
 function describe(r) {
   if (r.state in PROBLEMS) {
-    return { mark: '✕', color: 'text-danger', text: PROBLEMS[r.state], detail: r.detail };
+    const detail = r.state === 'not_answering' ? [r.detail, OUTPUT_HINT].filter(Boolean).join('. ') : r.detail;
+    return { mark: '✕', color: 'text-danger', text: PROBLEMS[r.state], detail };
   }
   if (r.state === 'ready') {
     return { mark: '●', color: 'text-success', text: r.freq ? megahertz(r.freq) : 'ready', detail: r.detail };
@@ -963,8 +979,8 @@ async function findHamlib() {
 
 function start() {
   told.load();
-  $('confirm-yes').addEventListener('click', () => $('confirm').close('yes'));
-  $('confirm-no').addEventListener('click', () => $('confirm').close('no'));
+  $('confirm-yes').addEventListener('click', (event) => answerQuestion(event, 'yes'));
+  $('confirm-no').addEventListener('click', (event) => answerQuestion(event, 'no'));
 
   const patAction = (doing, path) => () => act(pat, doing, () => change('POST', path));
   $('pat-start').addEventListener('click', patAction('Starting Pat…', '/api/pat/start'));
