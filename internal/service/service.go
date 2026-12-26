@@ -242,6 +242,25 @@ func (s *Service) Settings() store.Settings {
 	return s.file.Settings
 }
 
+// settingVars are the variables that go before a stored setting.
+var settingVars = []string{"PATCC_PAT_ADDR", "PATCC_PAT_BIN", "PATCC_HAMLIB_DIR", "PATCC_WITH_PAT", "PATCC_FIRST_PORT"}
+
+// SettingsEnv are the variables that the service runs with and that go before
+// a stored setting, with their values. It is never nil.
+func (s *Service) SettingsEnv() map[string]string {
+	set := map[string]string{}
+	for _, name := range settingVars {
+		if value := s.o.Env(name); value != "" {
+			set[name] = value
+		}
+	}
+	return set
+}
+
+// WithPatOption says whether the service was told to start Pat by its own
+// options, which goes before the variable and the setting.
+func (s *Service) WithPatOption() bool { return s.o.WithPat }
+
 // UpdateSettings replaces the stored settings. A blank value means the default.
 // It starts and stops nothing.
 func (s *Service) UpdateSettings(in store.Settings) error {

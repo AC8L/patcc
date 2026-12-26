@@ -2,8 +2,10 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,8 +29,71 @@ func serve(t *testing.T, change func(*service.Options)) (testService, *service.S
 	return testService{t: t, addr: strings.TrimPrefix(server.URL, "http://"), hamlib: h}, svc
 }
 
+// withoutEnv makes the service run without these variables, so that the
+// settings they go before count.
+func withoutEnv(names ...string) func(*service.Options) {
+	return func(o *service.Options) {
+		env := o.Env
+		o.Env = func(name string) string {
+			if slices.Contains(names, name) {
+				return ""
+			}
+			return env(name)
+		}
+	}
+}
+
+// A variable that the service runs with goes before its setting, so the value
+// in force is shown, with the variable and the setting it hides.
+func TestSettingsShowVariables(t *testing.T) {
+	var o service.Options
+	s, _ := serve(t, func(p *service.Options) { o = *p })
+	const from = " (from %s in the service's environment; setting: %s)"
+	port := o.Env("PATCC_FIRST_PORT")
+	contains(t, s.ok("settings"),
+		testkit.NoPat+fmt.Sprintf(from, "PATCC_PAT_ADDR", "not set"),
+		s.hamlib.Dir+fmt.Sprintf(from, "PATCC_HAMLIB_DIR", "not set"),
+		port+fmt.Sprintf(from, "PATCC_FIRST_PORT", "not set"),
+		"not set (the pat on the PATH)", // no variable: as before
+	)
+	contains(t, s.ok("settings", "--pat-addr", "localhost:45999", "--first-port", "45950"),
+		testkit.NoPat+fmt.Sprintf(from, "PATCC_PAT_ADDR", "localhost:45999"),
+		port+fmt.Sprintf(from, "PATCC_FIRST_PORT", "45950"),
+	)
+}
+
+// The --with-pat option of "patcc http" goes before the setting and before the
+// variable.
+func TestSettingsShowWithPatOption(t *testing.T) {
+	s, _ := serve(t, func(o *service.Options) {
+		o.WithPat = true
+		env := o.Env
+		o.Env = func(name string) string {
+			if name == "PATCC_WITH_PAT" {
+				return "false"
+			}
+			return env(name)
+		}
+	})
+	contains(t, s.ok("settings"), `yes (from the --with-pat option of "patcc http"; setting: no)`)
+	contains(t, s.ok("settings", "--with-pat"), `yes (from the --with-pat option of "patcc http"; setting: yes)`)
+}
+
+func TestSettingsShowWithPatVariable(t *testing.T) {
+	s, _ := serve(t, func(o *service.Options) {
+		env := o.Env
+		o.Env = func(name string) string {
+			if name == "PATCC_WITH_PAT" {
+				return "false"
+			}
+			return env(name)
+		}
+	})
+	contains(t, s.ok("settings", "--with-pat"), "false (from PATCC_WITH_PAT in the service's environment; setting: yes)")
+}
+
 func TestSettings(t *testing.T) {
-	s, svc := serve(t, nil)
+	s, svc := serve(t, withoutEnv("PATCC_FIRST_PORT"))
 	contains(t, s.ok("settings"), "Pat's address", "Pat program", "Hamlib's folder", "First port", "4532", "Start Pat with patcc", "no")
 	if got := svc.Settings(); got != (store.Settings{}) {
 		t.Errorf("printing them changed them: %+v", got)

@@ -123,20 +123,36 @@ func runVersion(env *Env, args []string) int {
 func runHelp(env *Env, args []string) int {
 	switch len(args) {
 	case 0:
-		fmt.Fprint(env.Stdout, "patcc runs Hamlib's rigctld for Pat. Its service is \"patcc http\".\n\n"+
+		fmt.Fprint(env.Stdout, "patcc (Pat command and control) runs Hamlib's rigctld for Pat. Its service is \"patcc http\".\n\n"+
 			"usage: patcc <command> [arguments]\n\nCommands:\n")
 		for _, name := range slices.Sorted(maps.Keys(commands)) {
 			fmt.Fprintf(env.Stdout, "  %-10s %s\n", name, commands[name].Short)
 		}
-		fmt.Fprint(env.Stdout, "\nCommands that use the service take --addr ADDRESS (or PATCC_ADDR) and --json.\n")
+		fmt.Fprint(env.Stdout, "\n\"patcc help COMMAND\" tells more about a command, and \"patcc COMMAND --help\" lists its options too.\n"+
+			"Commands that use the service take --addr ADDRESS (or PATCC_ADDR) and --json.\n"+
+			"The manual is in the folder man of the project, at github.com/AC8L/patcc: \"man ./man/patcc.1\".\n")
 	case 1:
-		cmd, ok := commands[args[0]]
-		if !ok {
+		if _, ok := commands[args[0]]; !ok {
 			return unknownCommand(env, args[0])
 		}
-		fmt.Fprintf(env.Stdout, "usage: %s\n\n%s.\n", cmd.Usage, cmd.Short)
+		printHelp(env, args[0])
+		if !slices.Contains(withoutOptions, args[0]) {
+			fmt.Fprintf(env.Stdout, "\n\"patcc %s --help\" lists the options.\n", args[0])
+		}
 	default:
 		return wrongUsage(env, "help")
 	}
 	return exitDone
+}
+
+// withoutOptions are the commands that take no option.
+var withoutOptions = []string{"help", "version", "uninstall"}
+
+// printHelp prints how to use a command and what it does.
+func printHelp(env *Env, name string) {
+	cmd := commands[name]
+	fmt.Fprintf(env.Stdout, "usage: %s\n\n%s.\n", cmd.Usage, cmd.Short)
+	if text := more[name]; text != "" {
+		fmt.Fprintf(env.Stdout, "\n%s\n", text)
+	}
 }

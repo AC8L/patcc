@@ -304,17 +304,31 @@ func (s server) rescan(w http.ResponseWriter, _ *http.Request) {
 	answer(w, http.StatusOK, s.hamlib(), err)
 }
 
+// settingsBody is the stored settings, and what goes before them where the
+// service runs: its variables, and the option to start Pat. A request to change
+// the settings may carry those too, so that what was read can be changed and
+// sent back; they are not used.
+type settingsBody struct {
+	store.Settings
+	Env           map[string]string `json:"env"`
+	WithPatOption bool              `json:"with_pat_option"`
+}
+
+func (s server) settingsBody() settingsBody {
+	return settingsBody{Settings: s.svc.Settings(), Env: s.svc.SettingsEnv(), WithPatOption: s.svc.WithPatOption()}
+}
+
 func (s server) settings(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, s.svc.Settings())
+	writeJSON(w, http.StatusOK, s.settingsBody())
 }
 
 func (s server) updateSettings(w http.ResponseWriter, r *http.Request) {
-	var in store.Settings
+	var in settingsBody
 	if !readJSON(w, r, &in) {
 		return
 	}
-	err := s.svc.UpdateSettings(in)
-	answer(w, http.StatusOK, s.svc.Settings(), err)
+	err := s.svc.UpdateSettings(in.Settings)
+	answer(w, http.StatusOK, s.settingsBody(), err)
 }
 
 // confirmed says whether the operator has confirmed the action.

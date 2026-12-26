@@ -1,0 +1,186 @@
+.TH PATCC 1 "2026-12-26" "" "patcc Overview"
+.SH NAME
+patcc \- Pat command and control: sets up and runs Hamlib's rigctld for the
+Winlink client Pat
+.SH SYNOPSIS
+\fBpatcc\fP \fIcommand\fP [arguments]
+.SH DESCRIPTION
+Pat does not know any radio's CAT protocol. To tune or key a radio it asks a
+\fIrigctld\fP, a program of Hamlib that serves one radio. patcc starts one
+rigctld for each radio, keeps it running, and adds it to Pat as a rig. It can
+start Pat too.
+.PP
+The service is \fBpatcc http\fP. It serves a page in the browser, in the look
+of Pat, and every other command talks to it. See \fIpatcc\-http\fP(1) for the
+service and its page.
+.PP
+patcc is an independent project. It is not part of Pat and is not endorsed by
+the Pat project.
+.SS Commands
+.TP
+\fIhttp\fP [\-a ADDRESS] [\-\-with\-pat]
+Run the service: the page and each radio's rigctld. See \fIpatcc\-http\fP(1).
+.TP
+\fIstatus\fP
+Show the radios, Hamlib and Pat.
+.TP
+\fImodels\fP [TEXT]
+List Hamlib's radio models with their numbers, or those whose maker or name
+contains the text. It works without the service too.
+.TP
+\fIports\fP
+List the serial ports. It opens none of them. It works without the service
+too.
+.TP
+\fIadd\fP NAME \-\-port DEVICE \-\-model MODEL [options]
+Set up a radio and start it. When the radio answers, it is added to Pat as a
+rig of that name. The model is Hamlib's number or text from its name. Hamlib's
+Dummy, model 1, needs no port. The options are \fB\-\-speed\fP N for the
+serial speed, \fB\-\-keying\fP cat, rts, dtr or none, \fB\-\-tcp\-port\fP N
+for the port of the radio's rigctld, \fB\-\-leave\-lines\fP to leave RTS and
+DTR as Hamlib sets them, and \fB\-\-extra\fP "ARGS" for more arguments to
+rigctld.
+.TP
+\fIedit\fP NAME [\-\-rename NEW] [options of add] [\-\-yes]
+Change a radio. What is not given stays as it is. It asks first while Pat has
+a Winlink session; \fB\-\-yes\fP answers in advance.
+.TP
+\fIremove\fP NAME [\-\-yes]
+Remove a radio, and its rig in Pat. It always asks first; \fB\-\-yes\fP
+answers in advance.
+.TP
+\fIon\fP NAME
+Switch a radio on.
+.TP
+\fIoff\fP NAME [\-\-yes]
+Switch a radio off. It stays set up, and stays off when patcc starts the next
+time. It asks first while Pat has a Winlink session; \fB\-\-yes\fP answers in
+advance.
+.TP
+\fIrestart\fP NAME [\-\-yes]
+Start a radio's rigctld again. It asks first while Pat has a Winlink session;
+\fB\-\-yes\fP answers in advance.
+.TP
+\fImove\fP NAME [\-\-to PORT] [\-\-yes]
+Move a radio's rigctld to another TCP port, the next free one if none is
+given, and give its rig in Pat the new address. It asks first while Pat has a
+Winlink session; \fB\-\-yes\fP answers in advance.
+.TP
+\fIoutput\fP NAME
+Show what a radio's rigctld printed last.
+.TP
+\fIlog\fP [NAME] [\-n N]
+Show what patcc did, and when, since it started; with a name, for that radio
+only.
+.TP
+\fIpat\fP [start | stop [\-\-yes] | add NAME | apply]
+Show Pat's state. \fBstart\fP starts Pat. \fBstop\fP stops the Pat that patcc
+started. \fBadd\fP gives Pat a radio as a rig. \fBapply\fP has Pat read its
+config again.
+.TP
+\fIsettings\fP [options]
+Show the settings as they are in force, or change those that are given:
+\fB\-\-pat\-addr\fP URL, \fB\-\-pat\-bin\fP PATH, \fB\-\-hamlib\-dir\fP DIR,
+\fB\-\-first\-port\fP N and \fB\-\-with\-pat\fP, or \fB\-\-with\-pat=false\fP.
+Where a variable of the service, or its option \-\-with\-pat, goes before a
+setting, the line says so.
+.TP
+\fIhamlib rescan\fP
+Look for Hamlib again, as after installing it or changing its folder.
+.TP
+\fIinstall\fP [\-\-with\-pat] [\-\-boot] [\-a ADDRESS]
+Start the service at login: with launchd on macOS, with systemd on Linux.
+\fB\-\-boot\fP, on Linux, starts it when the machine starts. On Windows it
+only tells how to do it by hand.
+.TP
+\fIuninstall\fP
+No longer start the service at login.
+.TP
+\fIversion\fP
+Print the version.
+.TP
+\fIhelp\fP [command]
+List the commands, or tell what one does. \fBpatcc\fP \fIcommand\fP
+\fB\-\-help\fP lists its options too.
+.SS Options
+The commands that talk to the service take these.
+.TP
+\-\-addr ADDRESS
+Where the service is, if not at 127.0.0.1:8090.
+.TP
+\-\-json
+Print the service's answer as it is, for scripts.
+.TP
+\-\-yes
+Answer a question in advance. Without a terminal to ask at, and without this
+option, a command that has to ask fails and changes nothing.
+.SH ENVIRONMENT
+A variable that is set where the service runs goes before the setting of the
+same meaning. A service started by \fBpatcc install\fP does not see the
+variables of a terminal.
+.TP
+\fIPATCC_ADDR\fP
+Address of patcc's page, for the service and for the commands that talk to it.
+If not set: 127.0.0.1:8090.
+.TP
+\fIPATCC_PAT_ADDR\fP
+Pat's address. If not set: the setting, else http://localhost:8080.
+.TP
+\fIPATCC_PAT_BIN\fP
+The pat program to start. If not set: the setting, else the pat on the PATH.
+.TP
+\fIPATCC_WITH_PAT\fP
+true starts Pat with patcc, false does not. If not set: the setting.
+.TP
+\fIPATCC_HAMLIB_DIR\fP
+The folder with rigctl and rigctld. If not set: the setting, else wherever
+rigctld is found.
+.TP
+\fIPATCC_FIRST_PORT\fP
+Where the search for a free rigctld port begins. If not set: the setting, else
+4532.
+.TP
+\fIPATCC_CONFIG_DIR\fP
+Folder of the stored radios and settings. If not set: patcc in the system's
+folder for settings.
+.TP
+\fIPATCC_STATE_DIR\fP
+Folder of the log and of the list of running programs. If not set: patcc in
+the system's folder for such files.
+.SH FILES
+.TP
+\fIradios.json\fP
+The radios and the settings, in the config folder.
+.TP
+\fIpatcc.log\fP
+The log of this run and of earlier ones, in the state folder:
+~/Library/Application Support/patcc on macOS, ~/.local/state/patcc on Linux,
+%LocalAppData%\epatcc on Windows.
+.PP
+Only one patcc can run with the same config or state folder. patcc changes
+Pat's config only through Pat's own HTTP API, and only the rigs that it
+created.
+.SH "EXIT STATUS"
+0 for done, 1 for could not, and 2 for a wrong command line.
+.SH EXAMPLES
+A first look without a radio, with the service running in another terminal:
+.PP
+.nf
+.RS
+patcc add Test \-\-model 1
+patcc status
+patcc remove Test
+.RE
+.fi
+.PP
+A radio on a serial port:
+.PP
+.nf
+.RS
+patcc models 7300
+patcc ports
+patcc add IC7300 \-\-model 3073 \-\-port /dev/ttyUSB0
+.RE
+.fi
+.SH "SEE ALSO"
+patcc\-http(1), pat(1), rigctld(1)
