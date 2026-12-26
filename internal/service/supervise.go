@@ -247,7 +247,7 @@ func (v *supervisor) run(ctx context.Context, why string) {
 		}
 		pause := wait.after(began)
 		v.log("%s; starting again in %v", exited, pause)
-		v.publish(stateStopped, exited, 0)
+		v.publish(stateStopped, join(exited, v.hint(child)), 0)
 		why = "it had exited"
 		v.sleepPlugged(ctx, pause)
 	}
@@ -335,7 +335,7 @@ func (v *supervisor) watch(ctx context.Context, child *proc.Proc) ending {
 					v.log("rigctld runs but does not answer: %v", err)
 				}
 				if failed >= maxSilence {
-					v.publish(stateNotAnswering, err.Error(), 0)
+					v.publish(stateNotAnswering, join(err.Error(), v.hint(child)), 0)
 				}
 			} else {
 				if failed >= maxSilence {
@@ -350,12 +350,21 @@ func (v *supervisor) watch(ctx context.Context, child *proc.Proc) ending {
 	}
 }
 
+// hint is what the operator can do about a rigctld that does not work, or "".
+func (v *supervisor) hint(child *proc.Proc) string {
+	if v.radio.LeaveLines || !hamlib.LinesRefused(child.Output()) {
+		return ""
+	}
+	return "Hamlib refused to hold RTS and DTR off for this model; " +
+		`tick "Leave RTS and DTR as Hamlib sets them" for this radio to let it start`
+}
+
 // end stops a rigctld, first ending a transmission.
 func (v *supervisor) end(child *proc.Proc, why string) {
 	select {
 	case <-child.Done(): // whatever answers on the port now is not ours
 	default:
-		v.s.unkey(v.radio.Name, v.radio.TCPPort)
+		v.s.unkey(v.radio.Name, v.radio.TCPPort, v.radio.Keying)
 		child.Stop(v.s.o.Timings.StopGrace)
 	}
 	v.s.recorded(v.s.run.remove(child.PID()))
@@ -369,8 +378,9 @@ func (s *Service) client(tcpPort int) rigctl.Client {
 // unkey makes sure that a radio does not transmit when its rigctld is stopped.
 // Some Hamlib versions cannot say whether a radio transmits although they can
 // key it, so a question that fails is followed by the command too. Failures are
-// logged; the rigctld is stopped in any case.
-func (s *Service) unkey(radio string, tcpPort int) {
+// logged, but not that a radio without keying cannot say whether it transmits.
+// The rigctld is stopped in any case.
+func (s *Service) unkey(radio string, tcpPort int, keying string) {
 	c := s.client(tcpPort)
 	on, askErr := c.PTT()
 	if askErr == nil && !on {
@@ -378,6 +388,7 @@ func (s *Service) unkey(radio string, tcpPort int) {
 	}
 	setErr := c.SetPTT(false)
 	switch {
+	case askErr != nil && keying == "none":
 	case askErr != nil && setErr != nil:
 		s.log.Add(radio, "before the stop: cannot tell whether the radio is keyed (%v), and the command to unkey it failed (%v)", askErr, setErr)
 	case askErr != nil:

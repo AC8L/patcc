@@ -53,6 +53,22 @@ func Args(a RigArgs) []string {
 	return append(args, strings.Fields(a.Extra)...)
 }
 
+// What rigctld prints when a model, or the way it is keyed, needs a line that
+// Args holds off. It then does not open the radio, and goes on running.
+var refusals = []string{
+	"cannot set RTS with hardware handshake",
+	"cannot set RTS with PTT by RTS",
+	"cannot set DTR with PTT by DTR",
+}
+
+// LinesRefused says whether the output of a rigctld tells that Hamlib refused
+// to hold RTS or DTR off. RigArgs.LeaveLines is the way out.
+func LinesRefused(output []string) bool {
+	return slices.ContainsFunc(output, func(line string) bool {
+		return slices.ContainsFunc(refusals, func(refusal string) bool { return strings.Contains(line, refusal) })
+	})
+}
+
 // The options patcc sets itself, which extra arguments may therefore not give.
 // --bind-all is one of them: it has rigctld listen elsewhere.
 const ownShort = "mrsTtPpdDb"

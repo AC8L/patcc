@@ -127,7 +127,8 @@ func (s *Service) stopLeftover(e runEntry) bool {
 		s.log.Add(e.Radio, "the rigctld of an earlier run (process %d) is no longer there; nothing stopped", e.PID)
 		return true
 	}
-	s.unkey(e.Radio, e.TCPPort)
+	r, _ := s.lookup(e.Radio) // no keying is known of a radio that is gone
+	s.unkey(e.Radio, e.TCPPort, r.Keying)
 	if err := stopPID(e.PID, s.o.Timings.StopGrace); err != nil {
 		s.log.Add(e.Radio, "leftover rigctld of an earlier run (process %d) could not be stopped: %v", e.PID, err)
 		return false

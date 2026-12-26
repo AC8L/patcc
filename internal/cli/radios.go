@@ -44,7 +44,7 @@ func (r *radioFlags) register(c *cmdline) {
 	f.IntVar(&r.in.Speed, "speed", 0, "serial speed; 0 is the model's default")
 	f.StringVar(&r.in.Keying, "keying", "cat", "how to key: cat, rts, dtr or none")
 	f.StringVar(&r.in.Extra, "extra", "", "more arguments for rigctld")
-	f.BoolVar(&r.in.LeaveLines, "leave-lines", false, "leave RTS and DTR as Hamlib sets them")
+	f.BoolVar(&r.in.LeaveLines, "leave-lines", false, "leave RTS and DTR as Hamlib sets them; a model with hardware handshake needs this")
 	f.IntVar(&r.in.TCPPort, "tcp-port", 0, "TCP port of rigctld; 0 is chosen by patcc")
 }
 

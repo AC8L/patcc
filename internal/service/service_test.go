@@ -59,6 +59,12 @@ func stubRigctld() {
 		fmt.Println("stub: no radio")
 		os.Exit(3)
 	}
+	if strings.HasPrefix(mode, "refused") {
+		fmt.Println(`rig_open: cannot set RTS with hardware handshake "/dev/x"`)
+	}
+	if mode == "refused, exit" {
+		os.Exit(2)
+	}
 	var port string
 	for i, a := range args[:len(args)-1] {
 		if a == "-t" {
@@ -82,6 +88,8 @@ func stubRigctld() {
 		answers["t"] = "1\n"
 	case "stuck":
 		answers["t"], answers["T 0"] = "1\n", "RPRT -9\n"
+	case "refused": // as rigctld does when it could not open the radio
+		answers = map[string]string{"f": "RPRT -6\n", "t": "RPRT -6\n", "T 0": "RPRT -6\n"}
 	}
 	for {
 		conn, err := l.Accept()
