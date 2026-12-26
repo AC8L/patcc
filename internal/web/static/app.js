@@ -7,6 +7,7 @@
 
 const POLL = 3000; // ms between questions for the state
 const PATIENCE = 10000; // ms to wait for an answer that needs no action
+const ACTION_PATIENCE = 60000; // ms to wait for an action, which can take half a minute
 const LOG_LINES = 50;
 
 const $ = (id) => document.getElementById(id);
@@ -66,8 +67,7 @@ class ApiError extends Error {
 
 const radioPath = (name, action = '') => '/api/radios/' + encodeURIComponent(name) + action;
 
-// request asks the service once. Without a limit in ms it waits as long as it
-// takes: an action can take half a minute.
+// request asks the service once and waits at most limit ms.
 async function request(method, path, body, limit) {
   const options = { method, cache: 'no-store' };
   if (body !== undefined) {
@@ -76,7 +76,7 @@ async function request(method, path, body, limit) {
   }
   const abort = new AbortController();
   options.signal = abort.signal;
-  const timer = limit ? setTimeout(() => abort.abort(), limit) : 0;
+  const timer = setTimeout(() => abort.abort(), limit);
   let response;
   let text;
   try {
@@ -108,11 +108,11 @@ const CANCELLED = Symbol('cancelled');
 // change asks for an action, and for the operator's word if the service wants it.
 async function change(method, path, body) {
   try {
-    return await request(method, path, body);
+    return await request(method, path, body, ACTION_PATIENCE);
   } catch (error) {
     if (error.code !== 'needs_confirm') throw error;
     if (!(await confirmed(error.message))) return CANCELLED;
-    return request(method, path + '?confirm=1', body);
+    return request(method, path + '?confirm=1', body, ACTION_PATIENCE);
   }
 }
 
@@ -143,54 +143,66 @@ const scope = () => ({ busy: '', error: '' });
 const pat = scope();
 const add = scope();
 const settings = Object.assign(scope(), { loaded: false, done: '' });
-const finder = Object.assign(scope(), { filled: false });
+const finder = Object.assign(scope(), { filled: false, edited: false });
 const rows = new Map(); // by the radio's name
 
 const hamlibMissing = () => state === null || state.hamlib.error !== '';
 
 // act does one action of a scope and returns its answer, or null when it failed
-// or was cancelled. While one is under way, another is not begun.
+// or was cancelled. While one is under way, another is not begun. The scope stays
+// busy until the page shows a state from after the action: what the page showed
+// before could offer the same action again.
 async function act(where, doing, action) {
   if (where.busy) return null;
   where.busy = doing;
   where.error = '';
+  note($('page-error'), '');
   render();
   let answer = null;
+  let unknown = false; // whether the action was done
   try {
     const got = await action();
     if (got !== CANCELLED) answer = got === null ? {} : got;
   } catch (error) {
-    let message = error.message;
-    if (error.code === 'no_answer') message += '; the log shows whether this was done';
-    if (where.gone) note($('page-error'), message);
-    else where.error = message;
+    unknown = error.code === 'no_answer';
+    where.error = unknown ? 'The page got no answer; the log shows whether this was done.' : error.message;
+    if (unknown) where.busy = 'Waiting for patcc to answer…';
     if (!(error instanceof ApiError)) console.error(error);
+    render();
   }
+  // A state that cannot be had does not lock the scope for good, unless it alone
+  // can tell what became of the action.
+  while (!(await refresh()) && unknown) await new Promise((resolve) => setTimeout(resolve, POLL));
   where.busy = '';
+  if (where.gone) note($('page-error'), where.error);
   render();
-  refresh();
   return answer;
 }
 
 // ---- Asking for the state ----
 
-let asking = false;
-let askAgain = false;
+let current = null; // the question under way
+let following = null; // the one to come after it
 
-// refresh asks for the state now. An answer that was asked for before the last
-// call of refresh may be older than an action, so it is not shown.
-async function refresh() {
-  askAgain = true;
-  if (asking) return;
-  asking = true;
-  try {
-    while (askAgain) {
-      askAgain = false;
-      await ask();
-    }
-  } finally {
-    asking = false;
-  }
+function question() {
+  current = ask()
+    .catch((error) => {
+      console.error(error);
+      return false;
+    })
+    .finally(() => { current = null; });
+  return current;
+}
+
+// refresh asks for the state after an action and says whether it was drawn. A
+// question already under way may be older than the action, so another follows it.
+function refresh() {
+  if (!current) return question();
+  following ||= current.then(() => {
+    following = null;
+    return current || question();
+  });
+  return following;
 }
 
 async function ask() {
@@ -202,16 +214,25 @@ async function ask() {
     note($('no-answer'), state === null
       ? `${error.message}. Is it running?`
       : `${error.message} since ${noAnswer}. What is shown below is from before that.`);
-    return;
+    return false;
   }
   noAnswer = '';
   note($('no-answer'), '');
-  if (askAgain) return;
   state = answer;
   render();
+  askDetails();
+  return true;
+}
 
+let askingDetails = false;
+
+// askDetails gets the log and what open rows show. The state does not wait for it.
+async function askDetails() {
+  if (askingDetails) return;
+  askingDetails = true;
   const open = [...rows.values()].filter((row) => row.open);
   await Promise.all([askLog(), ...open.map(askRow)]);
+  askingDetails = false;
 }
 
 const logLine = (e) => `${e.time.slice(0, 19).replace('T', ' ')}  ${e.radio.padEnd(8)} ${e.text}`;
@@ -310,11 +331,11 @@ function renderNoHamlib() {
   note($('find-hamlib-busy'), finder.busy);
   // Hamlib still missing is told above already.
   note($('find-hamlib-error'), finder.error === error ? '' : finder.error);
+  if (!error) finder.filled = false; // read it again the next time
   if (error && !finder.filled) {
     finder.filled = true;
     get('/api/settings').then((s) => {
-      const input = $('find-hamlib-dir');
-      if (input.value === '') input.value = s.hamlib_dir;
+      if (!finder.edited) $('find-hamlib-dir').value = s.hamlib_dir;
     }, () => { finder.filled = false; });
   }
 }
@@ -747,6 +768,9 @@ class RadioForm {
       if (input) save(input);
     });
 
+    this.portEdited = false;
+    f.tcp_port.addEventListener('input', () => { this.portEdited = true; });
+    setText(this.is.save, radio ? 'Save' : 'Save and start');
     show(this.is.tcp, radio !== null);
     f.tcp_port.disabled = radio === null;
     if (radio) {
@@ -818,7 +842,9 @@ class RadioForm {
       keying: f.keying.value,
       extra: f.extra.value.trim(),
       leave_lines: f.leave_lines.checked,
-      tcp_port: Number(f.tcp_port.value), // 0 for a new radio: the next free one
+      // 0 is the next free one for a new radio, and no change for another: the
+      // radio may have been moved since the form was opened.
+      tcp_port: this.portEdited ? Number(f.tcp_port.value) : 0,
     };
   }
 
@@ -876,13 +902,16 @@ function fillSettings(s) {
 }
 
 async function loadSettings() {
-  settings.loaded = false;
-  settings.done = '';
-  const answer = await act(settings, 'Reading…', () => get('/api/settings'));
-  if (answer) {
-    fillSettings(answer);
-    render();
+  if (settings.busy) return;
+  Object.assign(settings, { busy: 'Reading…', error: '', done: '', loaded: false });
+  render();
+  try {
+    fillSettings(await get('/api/settings'));
+  } catch (error) {
+    settings.error = error.message;
   }
+  settings.busy = '';
+  render();
 }
 
 async function saveSettings() {
@@ -915,9 +944,11 @@ async function rescan() {
 async function findHamlib() {
   const dir = $('find-hamlib-dir').value.trim();
   await act(finder, 'Looking for Hamlib…', async () => {
-    const stored = await get('/api/settings');
-    if (stored.hamlib_dir !== dir) {
-      await change('PUT', '/api/settings', { ...stored, hamlib_dir: dir });
+    // Only a folder that the operator entered is stored.
+    if (finder.edited) {
+      const stored = await get('/api/settings');
+      if (stored.hamlib_dir !== dir) await change('PUT', '/api/settings', { ...stored, hamlib_dir: dir });
+      finder.edited = false;
     }
     return change('POST', '/api/hamlib/rescan');
   });
@@ -943,6 +974,7 @@ function start() {
     saveSettings();
   });
   $('hamlib-rescan').addEventListener('click', rescan);
+  $('find-hamlib-dir').addEventListener('input', () => { finder.edited = true; });
   $('find-hamlib').addEventListener('submit', (event) => {
     event.preventDefault();
     findHamlib();
@@ -950,7 +982,7 @@ function start() {
 
   const poll = async () => {
     try {
-      await refresh();
+      await (current || question());
     } finally {
       setTimeout(poll, POLL);
     }
