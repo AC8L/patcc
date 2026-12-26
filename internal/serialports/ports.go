@@ -47,10 +47,24 @@ func resolve(path string) string {
 }
 
 // deviceName returns the upper-case form of a Windows device name such as
-// "COM3" or `\\.\COM12`. A path with folders in it is not a device name.
+// "COM3" or `\\.\COM12`, written with either slash. Windows takes a path whose
+// last element is COMn, with or without an extension, to be that port, so such
+// a path gives "COMn". Another path with folders in it is not a device name.
 func deviceName(path string) (string, bool) {
-	name := strings.TrimSuffix(strings.TrimPrefix(path, `\\.\`), ":")
-	if name == "" || strings.ContainsAny(name, `\/`) {
+	name := strings.ReplaceAll(path, "/", `\`)
+	if rest, ok := strings.CutPrefix(name, `\\.\`); ok {
+		name = rest
+	} else {
+		name = strings.TrimPrefix(name, `\\?\`)
+	}
+	name = strings.TrimRight(name, ": .")
+	last := name[strings.LastIndexAny(name, `\:`)+1:]
+	stem, _, _ := strings.Cut(last, ".")
+	stem = strings.ToUpper(strings.TrimRight(stem, " "))
+	if number, ok := strings.CutPrefix(stem, "COM"); ok && number != "" && strings.Trim(number, "0123456789") == "" {
+		return stem, true
+	}
+	if name == "" || strings.Contains(name, `\`) {
 		return "", false
 	}
 	return strings.ToUpper(name), true

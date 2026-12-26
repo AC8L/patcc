@@ -66,6 +66,19 @@ func TestDeviceName(t *testing.T) {
 		"com3":             "COM3",
 		"COM10:":           "COM10",
 		`\\.\COM12`:        "COM12",
+		"//./COM3":         "COM3",
+		`\\?\COM3`:         "COM3",
+		"//?/com3":         "COM3",
+		`C:\x\COM3`:        "COM3",
+		"C:/x/com3":        "COM3",
+		`C:\x\Com3.txt`:    "COM3",
+		`C:\x\COM3 . `:     "COM3",
+		`C:\x\COM3 .log`:   "COM3",
+		"C:COM3":           "COM3",
+		"com3.txt":         "COM3",
+		`C:\x\COM`:         "",
+		`C:\x\COM3a`:       "",
+		`C:\COM3\f`:        "",
 		`C:\temp\f`:        "",
 		"/dev/cu.usbmodem": "",
 		"":                 "",
@@ -74,6 +87,22 @@ func TestDeviceName(t *testing.T) {
 		if got != want || ok != (want != "") {
 			t.Errorf("deviceName(%q) = %q, %v, want %q", in, got, ok, want)
 		}
+	}
+}
+
+// Without the guard for device names, these would reach os.Stat or
+// filepath.EvalSymlinks, which can open a port.
+func TestWindowsDeviceNames(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("device names such as COM3 exist only on Windows")
+	}
+	for _, other := range []string{`\\.\COM3`, "//./COM3", `\\?\COM3`, `C:\x\COM3`} {
+		if !Same("com3", other) {
+			t.Errorf("Same(com3, %q) = false, want true", other)
+		}
+	}
+	if Exists("COM250") {
+		t.Error("Exists(COM250) = true, want false")
 	}
 }
 
