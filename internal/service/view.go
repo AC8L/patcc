@@ -27,11 +27,12 @@ type RadioView struct {
 	Detail    string   `json:"detail"`     // for example "port 4535 is in use"
 	Freq      int64    `json:"freq"`       // Hz; 0 when unknown
 	Command   []string `json:"command"`    // rigctld and its arguments
-	Pat       string   `json:"pat"`
+	Pat       string   `json:"pat"`        // "in_pat", "not_in_pat", "differs", "unknown", "pending"
 }
 
 // Radios returns every radio in the order in which they were added. It reads
-// what the supervisors last published and waits for nothing.
+// what the supervisors and the reader of Pat last published and waits for
+// nothing.
 func (s *Service) Radios() []RadioView {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -60,7 +61,6 @@ func (s *Service) view(r store.Radio) RadioView {
 		ModelName: s.modelName(r.Model),
 		Address:   address(r.TCPPort),
 		Command:   command(s.inst, r),
-		Pat:       "unknown",
 	}
 	sup := s.sups[r.Name]
 	switch {
@@ -78,6 +78,12 @@ func (s *Service) view(r store.Radio) RadioView {
 	default: // between the old rigctld and the new one
 		v.State = stateStarting
 	}
+	var detail string
+	v.Pat, detail = s.inPat(r)
+	if v.Detail != "" && detail != "" {
+		v.Detail += "; "
+	}
+	v.Detail += detail
 	return v
 }
 

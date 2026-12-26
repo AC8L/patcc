@@ -1,0 +1,739 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/AC8L/patcc/internal/fakepat"
+	"github.com/AC8L/patcc/internal/patapi"
+	"github.com/AC8L/patcc/internal/store"
+)
+
+// patConfig has a rig that patcc did not create, and settings it does not know.
+const patConfig = `{"mycall":"N0CALL","secure_login_password":"hunter2","locator":"JO59jw",
+ "gpsd":{"enable_http":true,"addr":"localhost:2947"},"unknown":{"big":12345678901234567890,"list":[1.50,null]},
+ "hamlib_rigs":{"Shack SDR":{"network":"tcp","address":"192.168.1.20:4532","VFO":"","note":"mine"}},
+ "ardop":{"rig":"Shack SDR"},"ax25":{"rig":""},"pactor":{"rig":""},"varafm":{"rig":""},"varahf":{"rig":"","bandwidth":2300}}`
+
+// testPat is a pretend Pat that can also be away or refuse a new config.
+type testPat struct {
+	*fakepat.Server
+	url string
+
+	mu           sync.Mutex
+	down, refuse bool
+	failNext     bool   // the next request gets a 500
+	onPut        func() // called before a new config is taken
+}
+
+func (p *testPat) set(change func(p *testPat)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	change(p)
+}
+
+func newPat(t *testing.T, config string) *testPat {
+	t.Helper()
+	p := &testPat{Server: fakepat.New(config)}
+	handler := p.Handler()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p.mu.Lock()
+		down, refuse, fail, onPut := p.down, p.refuse, p.failNext, p.onPut
+		p.failNext = false
+		p.mu.Unlock()
+		switch put := r.Method == http.MethodPut; {
+		case down:
+			panic(http.ErrAbortHandler) // the connection ends without an answer
+		case fail:
+			http.Error(w, "not now", http.StatusInternalServerError)
+			return
+		case put && refuse:
+			http.Error(w, "not allowed", http.StatusForbidden)
+			return
+		case put && onPut != nil:
+			onPut()
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	p.url = server.URL
+	return p
+}
+
+// options are those of a service that uses the stub Hamlib and this Pat.
+func (p *testPat) options(t *testing.T) Options {
+	t.Helper()
+	dir, _ := stubHamlib(t, "ok")
+	o := testOptions(t, dir)
+	env := o.Env
+	o.Env = func(name string) string {
+		if name == "PATCC_PAT_ADDR" {
+			return p.url
+		}
+		return env(name)
+	}
+	return o
+}
+
+func newSvcWithPat(t *testing.T, config string) (*Service, *testPat) {
+	t.Helper()
+	p := newPat(t, config)
+	s := startSvc(t, p.options(t))
+	eventually(t, 5*time.Second, func() bool { return s.Pat().Reachable })
+	return s, p
+}
+
+// edit changes Pat's config as an operator does in Pat itself.
+func (p *testPat) edit(t *testing.T, change func(patapi.Config)) {
+	t.Helper()
+	c := patapi.Client{Base: p.url}
+	config, err := c.Config(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	change(config)
+	if err := c.PutConfig(context.Background(), config); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (p *testPat) rig(name string) (patapi.Rig, bool) { return patapi.Config(p.Stored()).Rig(name) }
+
+func (p *testPat) transport(name string) any {
+	return p.Stored()[name].(map[string]any)["rig"]
+}
+
+func waitPat(t *testing.T, s *Service, name, want string) RadioView {
+	t.Helper()
+	var last RadioView
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if last = get(t, s, name); last.Pat == want {
+			return last
+		}
+	}
+	for _, e := range s.Log("", 0) {
+		t.Log(e.Radio, e.Text)
+	}
+	t.Fatalf("%s: Pat %q (%s), want %q", name, last.Pat, last.Detail, want)
+	return last
+}
+
+func addInPat(t *testing.T, s *Service, name string) RadioView {
+	t.Helper()
+	add(t, s, dummy(name))
+	return waitPat(t, s, name, "in_pat")
+}
+
+func asJSON(t *testing.T, v any) string {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestPatAddress(t *testing.T) {
+	for _, c := range []struct{ env, setting, want string }{
+		{"", "", defaultPatAddr},
+		{"", "localhost:9", "http://localhost:9"},
+		{":7", "localhost:9", "http://localhost:7"},
+		{"ftp://x", "", "ftp://x"}, // shown as given; every request fails
+	} {
+		if got := patAddr(c.env, c.setting); got != c.want {
+			t.Errorf("patAddr(%q, %q) = %q, want %q", c.env, c.setting, got, c.want)
+		}
+	}
+}
+
+func TestRigAddedAfterReady(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	before := p.Stored()
+	v := addInPat(t, s, "QMX+")
+	after := p.Stored()
+	rigs := after["hamlib_rigs"].(map[string]any)
+	want := map[string]any{"network": "tcp", "address": v.Address, "VFO": ""}
+	if !reflect.DeepEqual(rigs["QMX+"], want) {
+		t.Errorf("rig %v, want %v", rigs["QMX+"], want)
+	}
+	if after["secure_login_password"] != "hunter2" {
+		t.Errorf("password %v", after["secure_login_password"])
+	}
+	// Nothing but that entry is different.
+	delete(rigs, "QMX+")
+	if got, want := asJSON(t, after), asJSON(t, before); got != want {
+		t.Errorf("the config changed from\n%s\nto\n%s", want, got)
+	}
+	eventually(t, 5*time.Second, func() bool { return p.Reloads() == 1 })
+	if f, err := store.Load(s.o.ConfigDir); err != nil || !f.Radios[0].InPat {
+		t.Errorf("stored %+v, %v", f, err)
+	}
+	if p.Puts() != 1 || s.Pat().NeedsApply {
+		t.Errorf("%d puts, %+v", p.Puts(), s.Pat())
+	}
+}
+
+// The rig is added when the radio is ready, not when it is set up.
+func TestRigWaitsForReady(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	in := dummy("QMX+")
+	in.Port = tempDevice(t)
+	unplug(t, in.Port)
+	add(t, s, in)
+	waitState(t, s, "QMX+", stateUnplugged)
+	waitPat(t, s, "QMX+", "not_in_pat")
+
+	// A new name before that is the name the rig gets.
+	in.Name = "QMX"
+	if _, err := s.EditRadio("QMX+", in, false); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, s, "QMX", stateUnplugged)
+	if p.Puts() != 0 {
+		t.Errorf("%d puts before the radio was ready", p.Puts())
+	}
+	plug(t, in.Port)
+	waitPat(t, s, "QMX", "in_pat")
+	if _, have := p.rig("QMX+"); have || p.Puts() != 1 {
+		t.Errorf("%d puts, config %v", p.Puts(), p.Stored())
+	}
+}
+
+func TestNothingWrittenWithoutAnOperatorAction(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	v := addInPat(t, s, "QMX+")
+	eventually(t, 5*time.Second, func() bool { return p.Reloads() == 1 })
+
+	for what, c := range map[string]struct {
+		change func(patapi.Config)
+		want   string
+	}{
+		"rig deleted": {func(c patapi.Config) { c.RemoveRig("QMX+") }, "not_in_pat"},
+		"rig changed": {func(c patapi.Config) { c.SetRig("QMX+", "127.0.0.1:2") }, "differs"},
+	} {
+		p.edit(t, c.change)
+		puts, reloads := p.Puts(), p.Reloads()
+		waitPat(t, s, "QMX+", c.want)
+		pid := pidOf(s, "QMX+")
+		kill(t, pid) // ready once more is not the first time
+		eventually(t, 5*time.Second, func() bool { return pidOf(s, "QMX+") != pid })
+		waitState(t, s, "QMX+", stateReady)
+		time.Sleep(200 * time.Millisecond) // several reads of the config
+		if p.Puts() != puts || p.Reloads() != reloads {
+			t.Errorf("%s: patcc wrote to Pat by itself", what)
+		}
+		if err := s.PatAddRig("QMX+"); err != nil {
+			t.Fatal(err)
+		}
+		if got := get(t, s, "QMX+").Pat; got != "in_pat" {
+			t.Errorf("%s: Pat %q after the repair", what, got)
+		}
+		if rig, _ := p.rig("QMX+"); rig != (patapi.Rig{Name: "QMX+", Network: "tcp", Address: v.Address}) {
+			t.Errorf("%s: rig %v after the repair", what, rig)
+		}
+	}
+	// With nothing to repair nothing is written.
+	puts := p.Puts()
+	if err := s.PatAddRig("QMX+"); err != nil || p.Puts() != puts {
+		t.Errorf("%v, %d puts more", err, p.Puts()-puts)
+	}
+	wantCode(t, s.PatAddRig("no such"), "not_found")
+}
+
+func TestNameTakenInPat(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	for _, name := range []string{"Shack SDR", "shack sdr"} {
+		_, err := s.AddRadio(dummy(name))
+		wantCode(t, err, "name_taken")
+	}
+	addInPat(t, s, "QMX+")
+	_, err := s.EditRadio("QMX+", dummy("Shack SDR"), true)
+	wantCode(t, err, "name_taken")
+	// The name of its own rig is not taken for the radio itself.
+	if _, err := s.EditRadio("QMX+", dummy("qmx+"), true); err != nil {
+		t.Error(err)
+	}
+	if _, have := p.rig("qmx+"); !have {
+		t.Errorf("config %v", p.Stored())
+	}
+}
+
+// The name was free when the radio was set up, and is not when it is ready.
+func TestNameTakenAtFirstAdd(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	in := dummy("QMX+")
+	in.Port = tempDevice(t)
+	unplug(t, in.Port)
+	add(t, s, in)
+	p.edit(t, func(c patapi.Config) { c.SetRig("QMX+", "192.168.1.21:4532") })
+	puts := p.Puts()
+	plug(t, in.Port)
+	waitState(t, s, "QMX+", stateReady)
+	eventually(t, 5*time.Second, func() bool { return logged(s, "QMX+", "not added to Pat") == 1 })
+	v := waitPat(t, s, "QMX+", "not_in_pat")
+	if !strings.Contains(v.Detail, "taken in Pat") || v.InPat {
+		t.Errorf("view %+v", v)
+	}
+	wantCode(t, s.PatAddRig("QMX+"), "name_taken")
+
+	// That rig is not patcc's: nothing done to the radio touches it.
+	if _, err := s.Move("QMX+", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemoveRadio("QMX+", true); err != nil {
+		t.Fatal(err)
+	}
+	if rig, _ := p.rig("QMX+"); rig.Address != "192.168.1.21:4532" || p.Puts() != puts {
+		t.Errorf("rig %v, %d puts more", rig, p.Puts()-puts)
+	}
+}
+
+func TestOtherRigsListedAndUntouched(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	want := []patapi.Rig{{Name: "Shack SDR", Network: "tcp", Address: "192.168.1.20:4532"}}
+	before := p.Stored()
+	check := func(what string) {
+		t.Helper()
+		eventually(t, 5*time.Second, func() bool { return reflect.DeepEqual(s.Pat().OtherRigs, want) })
+		got := p.Stored()["hamlib_rigs"].(map[string]any)["Shack SDR"]
+		if asJSON(t, got) != asJSON(t, before["hamlib_rigs"].(map[string]any)["Shack SDR"]) {
+			t.Errorf("after %s: %v", what, got)
+		}
+	}
+	check("nothing")
+	addInPat(t, s, "QMX+")
+	check("add")
+	if _, err := s.EditRadio("QMX+", dummy("QMX"), true); err != nil {
+		t.Fatal(err)
+	}
+	check("rename")
+	if _, err := s.Move("QMX", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	check("move")
+	if err := s.RemoveRadio("QMX", true); err != nil {
+		t.Fatal(err)
+	}
+	check("remove")
+	if got, want := asJSON(t, p.Stored()), asJSON(t, before); got != want {
+		t.Errorf("the config is\n%s\nnot as at first\n%s", got, want)
+	}
+	if p.Puts() != 4 || p.Reloads() != 4 {
+		t.Errorf("%d puts, %d reloads", p.Puts(), p.Reloads())
+	}
+}
+
+func TestSessionDefersReload(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	addInPat(t, s, "first")
+	eventually(t, 5*time.Second, func() bool { return p.Reloads() == 1 })
+	p.SetSession(false, true)
+	add(t, s, dummy("QMX+"))
+	waitPat(t, s, "QMX+", "pending")
+	if v := s.Pat(); p.Puts() != 2 || p.Reloads() != 1 || !v.NeedsApply {
+		t.Errorf("%d puts, %d reloads, %+v", p.Puts(), p.Reloads(), v)
+	}
+	if v := get(t, s, "first"); v.Pat != "in_pat" {
+		t.Errorf("the other radio: Pat %q", v.Pat)
+	}
+	eventually(t, 5*time.Second, func() bool { return logged(s, "QMX+", "not reloaded yet") == 1 })
+	wantCode(t, s.PatApply(), "pat_session")
+	p.SetSession(true, false)
+	wantCode(t, s.PatApply(), "pat_session")
+
+	p.SetSession(false, false)
+	time.Sleep(200 * time.Millisecond) // several reads of the status
+	if p.Reloads() != 1 || !s.Pat().NeedsApply {
+		t.Error("Pat was reloaded without the operator")
+	}
+	if err := s.PatApply(); err != nil {
+		t.Fatal(err)
+	}
+	if v := get(t, s, "QMX+"); p.Reloads() != 2 || s.Pat().NeedsApply || v.Pat != "in_pat" {
+		t.Errorf("%d reloads, %+v, radio %q", p.Reloads(), s.Pat(), v.Pat)
+	}
+}
+
+// A session that began after the last look at Pat, even during the write
+// itself, is noticed.
+func TestSessionIsAskedForAtTheTime(t *testing.T) {
+	p := newPat(t, patConfig)
+	o := p.options(t)
+	o.Timings.PatPoll = time.Hour
+	s := startSvc(t, o)
+	eventually(t, 5*time.Second, func() bool { return s.Pat().Reachable })
+	p.set(func(p *testPat) { p.onPut = func() { p.SetSession(true, false) } })
+	add(t, s, dummy("QMX+"))
+	waitPat(t, s, "QMX+", "pending")
+	if p.Reloads() != 0 {
+		t.Error("Pat was reloaded in a session")
+	}
+	p.set(func(p *testPat) { p.onPut = nil })
+	p.SetSession(false, false)
+	if err := s.PatApply(); err != nil {
+		t.Fatal(err)
+	}
+	p.SetSession(false, true)
+	wantCode(t, s.Restart("QMX+", false), "needs_confirm")
+}
+
+func TestRenameUpdatesPat(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	addInPat(t, s, "QMX+")
+	p.edit(t, func(c patapi.Config) { c["varahf"].(map[string]any)["rig"] = "QMX+" })
+	v, err := s.EditRadio("QMX+", dummy("QMX"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Pat != "in_pat" || !v.InPat {
+		t.Errorf("view %+v", v)
+	}
+	if _, have := p.rig("QMX+"); have {
+		t.Error("the old rig is still there")
+	}
+	if rig, _ := p.rig("QMX"); rig.Address != v.Address || p.transport("varahf") != "QMX" || p.transport("ardop") != "Shack SDR" {
+		t.Errorf("config %v", p.Stored())
+	}
+
+	// A new name and a new port at once are one write.
+	puts := p.Puts()
+	in := dummy("QMX+")
+	in.TCPPort = testPort(t)
+	if v, err = s.EditRadio("QMX", in, false); err != nil {
+		t.Fatal(err)
+	}
+	if rig, _ := p.rig("QMX+"); rig.Address != address(in.TCPPort) || p.Puts() != puts+1 || v.Pat != "in_pat" {
+		t.Errorf("rig %v, %d puts more, view %+v", rig, p.Puts()-puts, v)
+	}
+
+	// Other settings are no matter for Pat.
+	in.Speed = 9600
+	if _, err = s.EditRadio("QMX+", in, false); err != nil || p.Puts() != puts+1 {
+		t.Errorf("%v, %d puts more", err, p.Puts()-puts)
+	}
+}
+
+// Pat could not give its config when the new name was looked at, and at the write it turns
+// out that another rig has it.
+func TestRenameOntoAnotherRig(t *testing.T) {
+	p := newPat(t, patConfig)
+	o := p.options(t)
+	o.Timings.PatPoll = time.Hour
+	s := startSvc(t, o)
+	eventually(t, 5*time.Second, func() bool { return s.Pat().Reachable })
+	addInPat(t, s, "QMX+")
+	before := asJSON(t, p.Stored())
+	p.set(func(p *testPat) { p.failNext = true })
+	v, err := s.EditRadio("QMX+", dummy("Shack SDR"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.InPat || v.Pat != "not_in_pat" || !strings.Contains(v.Detail, "taken in Pat") {
+		t.Errorf("view %+v", v)
+	}
+	if after := asJSON(t, p.Stored()); after != before || p.Puts() != 1 {
+		t.Errorf("%d puts, config %s", p.Puts(), after)
+	}
+	if logged(s, "Shack SDR", `rig "QMX+" stays in Pat`) != 1 {
+		t.Errorf("log: %v", s.Log("Shack SDR", 0))
+	}
+}
+
+// A rig that was deleted in Pat is not brought back by a rename, but the
+// transports that still name it follow.
+func TestRenameOfMissingRig(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	addInPat(t, s, "QMX+")
+	p.edit(t, func(c patapi.Config) {
+		c.RemoveRig("QMX+")
+		c["varahf"].(map[string]any)["rig"] = "QMX+"
+	})
+	v, err := s.EditRadio("QMX+", dummy("QMX"), false)
+	if err != nil || v.Pat != "not_in_pat" {
+		t.Errorf("Pat %q, %v", v.Pat, err)
+	}
+	if _, have := p.rig("QMX"); have || p.transport("varahf") != "QMX" {
+		t.Errorf("config %v", p.Stored())
+	}
+	if err := s.PatAddRig("QMX"); err != nil || get(t, s, "QMX").Pat != "in_pat" {
+		t.Errorf("%v, view %+v", err, get(t, s, "QMX"))
+	}
+}
+
+func TestRemoveNeedsConfirmAndListsTransports(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	addInPat(t, s, "QMX+")
+	p.edit(t, func(c patapi.Config) { c["varahf"].(map[string]any)["rig"] = "QMX+" })
+	puts := p.Puts()
+	err := s.RemoveRadio("QMX+", false)
+	wantCode(t, err, "needs_confirm")
+	if err == nil || !strings.Contains(err.Error(), "varahf") || strings.Contains(err.Error(), "ardop") {
+		t.Errorf("message %v", err)
+	}
+	if p.Puts() != puts || len(s.Radios()) != 1 {
+		t.Error("the refusal had an effect")
+	}
+	if err := s.RemoveRadio("QMX+", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, have := p.rig("QMX+"); have || p.transport("varahf") != "" || p.transport("ardop") != "Shack SDR" {
+		t.Errorf("config %v", p.Stored())
+	}
+}
+
+func TestMoveUpdatesPat(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	old := addInPat(t, s, "QMX+")
+	v, err := s.Move("QMX+", 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rig, _ := p.rig("QMX+"); v.Address == old.Address || rig.Address != v.Address || v.Pat != "in_pat" {
+		t.Errorf("rig %v, view %+v", rig, v)
+	}
+}
+
+// Without Hamlib the moved rigctld could not be started again.
+func TestMoveNeedsHamlib(t *testing.T) {
+	dir, _ := stubHamlib(t, "ok")
+	o := testOptions(t, dir)
+	env, gone := o.Env, false
+	o.Env = func(name string) string {
+		if name == "PATCC_HAMLIB_DIR" && gone {
+			return t.TempDir()
+		}
+		return env(name)
+	}
+	s := startSvc(t, o)
+	port := add(t, s, dummy("QMX+")).TCPPort
+	waitState(t, s, "QMX+", stateReady)
+	pid := pidOf(s, "QMX+")
+	gone = true
+	wantCode(t, s.RescanHamlib(), "no_hamlib")
+	_, err := s.Move("QMX+", 0, true)
+	wantCode(t, err, "no_hamlib")
+	if v := get(t, s, "QMX+"); v.State != stateReady || v.TCPPort != port || pidOf(s, "QMX+") != pid {
+		t.Errorf("view %+v", v)
+	}
+}
+
+func TestConfirmDuringSession(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	addInPat(t, s, "QMX+")
+	eventually(t, 5*time.Second, func() bool { return p.Reloads() == 1 })
+	in := dummy("QMX+")
+	in.Speed = 9600
+	actions := []struct {
+		what string
+		do   func(confirm bool) error
+	}{
+		{"restart", func(c bool) error { return s.Restart("QMX+", c) }},
+		{"edit", func(c bool) error { _, err := s.EditRadio("QMX+", in, c); return err }},
+		{"move", func(c bool) error { _, err := s.Move("QMX+", 0, c); return err }},
+		{"off", func(c bool) error { return s.SetOn("QMX+", false, c) }},
+		{"remove", func(c bool) error { return s.RemoveRadio("QMX+", c) }},
+	}
+	before, pid := get(t, s, "QMX+").Radio, pidOf(s, "QMX+")
+	for _, session := range [][2]bool{{true, false}, {false, true}} {
+		p.SetSession(session[0], session[1])
+		for _, a := range actions {
+			err := a.do(false)
+			wantCode(t, err, "needs_confirm")
+			if err == nil || !strings.Contains(err.Error(), "session") {
+				t.Errorf("%s: message %v", a.what, err)
+			}
+		}
+	}
+	if v := get(t, s, "QMX+"); v.Radio != before || pidOf(s, "QMX+") != pid || p.Puts() != 1 {
+		t.Errorf("a refusal had an effect: %+v", v)
+	}
+	for _, a := range actions {
+		if err := a.do(true); err != nil {
+			t.Errorf("%s: %v", a.what, err)
+		}
+	}
+	if p.Reloads() != 1 {
+		t.Error("Pat was reloaded in a session")
+	}
+}
+
+func TestPatUnreachable(t *testing.T) {
+	dir, _ := stubHamlib(t, "ok")
+	s := newSvc(t, dir)
+	add(t, s, dummy("QMX+"))
+	waitState(t, s, "QMX+", stateReady)
+	eventually(t, 5*time.Second, func() bool { return logged(s, "QMX+", "not added to Pat") == 1 })
+	if v := get(t, s, "QMX+"); v.Pat != "unknown" || v.InPat {
+		t.Errorf("view %+v", v)
+	}
+	if v := s.Pat(); v.Reachable || v.Addr != "http://127.0.0.1:1" || v.OtherRigs == nil || v.Output == nil {
+		t.Errorf("%+v", v)
+	}
+	wantCode(t, s.PatAddRig("QMX+"), "pat_unreachable")
+	wantCode(t, s.PatApply(), "pat_unreachable")
+	if n := logged(s, "", "cannot be reached"); n != 2 { // the reader's line and the radio's
+		t.Errorf("%d lines: %v", n, s.Log("", 0))
+	}
+}
+
+// What was missed while Pat was away is not made up for by itself.
+func TestNothingIsQueuedForPat(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	down := func(is bool) {
+		t.Helper()
+		p.set(func(p *testPat) { p.down = is })
+		eventually(t, 5*time.Second, func() bool { return s.Pat().Reachable != is })
+	}
+	for _, name := range []string{"moved", "renamed", "removed"} {
+		addInPat(t, s, name)
+	}
+	eventually(t, 5*time.Second, func() bool { return p.Reloads() == 3 })
+	before := asJSON(t, p.Stored())
+
+	down(true)
+	add(t, s, dummy("new"))
+	eventually(t, 5*time.Second, func() bool { return logged(s, "new", "not added to Pat") == 1 })
+	if v, err := s.Move("moved", 0, false); err != nil || v.Pat != "unknown" {
+		t.Errorf("Pat %q, %v", v.Pat, err)
+	}
+	if _, err := s.EditRadio("renamed", dummy("Shack SDR"), false); err != nil {
+		t.Error(err)
+	}
+	if err := s.RemoveRadio("removed", true); err != nil {
+		t.Error(err)
+	}
+	for _, c := range [][2]string{
+		{"moved", "in Pat not changed"}, {"Shack SDR", `rig "renamed" stays in Pat`}, {"removed", "stays in Pat"},
+	} {
+		if logged(s, c[0], c[1]) != 1 {
+			t.Errorf("no line %q for %s: %v", c[1], c[0], s.Log(c[0], 0))
+		}
+	}
+
+	down(false)
+	waitPat(t, s, "new", "not_in_pat")
+	waitPat(t, s, "moved", "differs")
+	// The rig that has the new name is the operator's own.
+	if v := waitPat(t, s, "Shack SDR", "not_in_pat"); !strings.Contains(v.Detail, "taken in Pat") {
+		t.Errorf("detail %q", v.Detail)
+	}
+	wantCode(t, s.PatAddRig("Shack SDR"), "name_taken")
+	var others []string
+	for _, rig := range s.Pat().OtherRigs {
+		others = append(others, rig.Name)
+	}
+	if want := []string{"Shack SDR", "removed", "renamed"}; !slices.Equal(others, want) {
+		t.Errorf("other rigs %q, want %q", others, want)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if after := asJSON(t, p.Stored()); after != before || p.Puts() != 3 || p.Reloads() != 3 {
+		t.Errorf("%d puts, %d reloads, config\n%s\nbefore\n%s", p.Puts(), p.Reloads(), after, before)
+	}
+	for _, name := range []string{"new", "moved"} {
+		if err := s.PatAddRig(name); err != nil || get(t, s, name).Pat != "in_pat" {
+			t.Errorf("%s: %v, %+v", name, err, get(t, s, name))
+		}
+	}
+}
+
+func TestPutRefusedIsReported(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	p.set(func(p *testPat) { p.refuse = true })
+	add(t, s, dummy("QMX+"))
+	eventually(t, 5*time.Second, func() bool { return strings.Contains(get(t, s, "QMX+").Detail, "refused") })
+	if v := get(t, s, "QMX+"); v.Pat != "not_in_pat" || v.InPat || v.State != stateReady {
+		t.Errorf("view %+v", v)
+	}
+	wantCode(t, s.PatAddRig("QMX+"), "pat_refused")
+	if p.Reloads() != 0 || s.Pat().NeedsApply {
+		t.Error("a reload although nothing was written")
+	}
+	p.set(func(p *testPat) { p.refuse = false })
+	if err := s.PatAddRig("QMX+"); err != nil {
+		t.Fatal(err)
+	}
+	if v := get(t, s, "QMX+"); v.Pat != "in_pat" || v.Detail != "" {
+		t.Errorf("view %+v", v)
+	}
+}
+
+func TestEveryPatWriteIsLogged(t *testing.T) {
+	s, p := newSvcWithPat(t, patConfig)
+	check := func(radio, write string, n int) {
+		t.Helper()
+		eventually(t, 5*time.Second, func() bool { return p.Reloads() == n && logged(s, "", "Pat reloaded") == n })
+		if logged(s, radio, write) != 1 || logged(s, radio, `Pat reloaded for rig "`+radio+`"`) == 0 || p.Puts() != n {
+			t.Errorf("%d puts, log of %s: %v", p.Puts(), radio, s.Log(radio, 0))
+		}
+	}
+	v := addInPat(t, s, "QMX+")
+	check("QMX+", `rig "QMX+" in Pat set to `+v.Address, 1)
+	v, err := s.Move("QMX+", 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("QMX+", `rig "QMX+" in Pat set to `+v.Address, 2)
+	if _, err := s.EditRadio("QMX+", dummy("QMX"), false); err != nil {
+		t.Fatal(err)
+	}
+	check("QMX", `rig "QMX+" in Pat renamed to "QMX"`, 3)
+	if err := s.RemoveRadio("QMX", true); err != nil {
+		t.Fatal(err)
+	}
+	check("QMX", `rig "QMX" removed from Pat`, 4)
+}
+
+// A radio stored by an earlier run is not added to Pat by a start of patcc.
+func TestStartWritesNothing(t *testing.T) {
+	p := newPat(t, patConfig)
+	o := p.options(t)
+	err := store.Save(o.ConfigDir, store.File{Radios: []store.Radio{
+		{Name: "QMX+", Kind: "serial", Model: 1, Keying: "cat", On: true, TCPPort: testPort(t)},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := startSvc(t, o)
+	waitState(t, s, "QMX+", stateReady)
+	waitPat(t, s, "QMX+", "not_in_pat")
+	time.Sleep(200 * time.Millisecond)
+	if p.Puts() != 0 || p.Reloads() != 0 {
+		t.Errorf("%d puts, %d reloads", p.Puts(), p.Reloads())
+	}
+}
+
+// Close comes while the reader and a radio's first add wait for a Pat that does
+// not answer.
+func TestCloseDuringPatRequest(t *testing.T) {
+	asked := make(chan struct{}, 100)
+	silent := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-r.Context().Done()
+	}))
+	t.Cleanup(silent.Close)
+	p := &testPat{url: silent.URL}
+	o := p.options(t)
+	s := startSvc(t, o)
+	<-asked // the reader
+	s.mu.Lock()
+	s.file.Radios = []store.Radio{{Name: "QMX+", Kind: "serial", Model: 1, Keying: "cat", On: true, TCPPort: testPort(t)}}
+	s.pat.first["QMX+"] = true
+	s.mu.Unlock()
+	s.start("QMX+", "test")
+	waitState(t, s, "QMX+", stateReady) // Radios answers although Pat does not
+	<-asked                             // the first add
+	began := time.Now()
+	s.Close()
+	s.Close()
+	if took := time.Since(began); took > 3*time.Second {
+		t.Errorf("Close took %v", took)
+	}
+}

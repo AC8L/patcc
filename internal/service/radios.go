@@ -33,7 +33,8 @@ type RadioInput struct {
 	TCPPort    int    `json:"tcp_port"` // 0 = next free (add) or unchanged (edit)
 }
 
-// AddRadio sets up a radio, switched on, and starts its rigctld.
+// AddRadio sets up a radio, switched on, and starts its rigctld. When that is
+// ready for the first time, the radio is added to Pat as a rig.
 func (s *Service) AddRadio(in RadioInput) (RadioView, error) {
 	end, err := s.begin()
 	if err != nil {
@@ -43,6 +44,9 @@ func (s *Service) AddRadio(in RadioInput) (RadioView, error) {
 
 	in, err = s.check(in, "")
 	if err != nil {
+		return RadioView{}, err
+	}
+	if err := s.checkPatName(in.Name); err != nil {
 		return RadioView{}, err
 	}
 	if in.TCPPort == 0 {
@@ -60,6 +64,9 @@ func (s *Service) AddRadio(in RadioInput) (RadioView, error) {
 	}
 	s.log.Add(r.Name, "radio added by the operator: model %d, serial port %s, address %s",
 		r.Model, cmp.Or(r.Port, "none"), address(r.TCPPort))
+	s.mu.Lock()
+	s.pat.first[r.Name] = true
+	s.mu.Unlock()
 	s.start(r.Name, "radio added")
 	return s.viewOf(r.Name)
 }
@@ -81,6 +88,11 @@ func (s *Service) EditRadio(name string, in RadioInput, confirm bool) (RadioView
 	if err != nil {
 		return RadioView{}, err
 	}
+	if in.Name != old.Name {
+		if err := s.checkPatName(in.Name); err != nil {
+			return RadioView{}, err
+		}
+	}
 	if in.TCPPort == 0 {
 		in.TCPPort = old.TCPPort
 	}
@@ -88,6 +100,9 @@ func (s *Service) EditRadio(name string, in RadioInput, confirm bool) (RadioView
 		if err := s.checkPort(in.TCPPort, name); err != nil {
 			return RadioView{}, err
 		}
+	}
+	if err := s.askFirst(confirm, "change "+name); err != nil {
+		return RadioView{}, err
 	}
 	return s.change(old, in.apply(old))
 }
@@ -105,6 +120,9 @@ func (s *Service) Move(name string, port int, confirm bool) (RadioView, error) {
 	if err != nil {
 		return RadioView{}, err
 	}
+	if _, err := s.Hamlib(); err != nil {
+		return RadioView{}, err
+	}
 	switch port {
 	case 0:
 		port, err = s.nextPort()
@@ -116,13 +134,16 @@ func (s *Service) Move(name string, port int, confirm bool) (RadioView, error) {
 	if err != nil {
 		return RadioView{}, err
 	}
+	if err := s.askFirst(confirm, "move "+name); err != nil {
+		return RadioView{}, err
+	}
 	r := old
 	r.TCPPort = port
 	return s.change(old, r)
 }
 
-// change replaces a radio's settings and logs what is new. Without a
-// difference it does nothing. The caller holds op.
+// change replaces a radio's settings, logs what is new and has Pat follow a new
+// name or port. Without a difference it does nothing. The caller holds op.
 func (s *Service) change(old, r store.Radio) (RadioView, error) {
 	var fields []string
 	for _, f := range []struct {
@@ -146,8 +167,20 @@ func (s *Service) change(old, r store.Radio) (RadioView, error) {
 		return s.viewOf(old.Name)
 	}
 
+	renamed := r.Name != old.Name
+	if renamed {
+		r.InPat = false // until Pat has a rig of that name from patcc
+	}
 	if err := s.replace(old.Name, func(stored *store.Radio) { *stored = r }); err != nil {
 		return RadioView{}, err
+	}
+	if renamed {
+		s.mu.Lock()
+		if _, have := s.pat.first[old.Name]; have {
+			s.pat.first[r.Name] = true // when it is ready under its new name
+		}
+		s.forgetPat(old.Name)
+		s.mu.Unlock()
 	}
 	if len(fields) > 0 {
 		s.log.Add(r.Name, "radio edited by the operator: %s", strings.Join(fields, ", "))
@@ -157,10 +190,14 @@ func (s *Service) change(old, r store.Radio) (RadioView, error) {
 	}
 	s.stopRadio(old.Name, "settings changed")
 	s.start(r.Name, "settings changed")
+	if old.InPat && (renamed || moved) {
+		s.changeRig(old, r)
+	}
 	return s.viewOf(r.Name)
 }
 
-// RemoveRadio stops a radio's rigctld and forgets the radio.
+// RemoveRadio stops a radio's rigctld, forgets the radio and removes its rig
+// from Pat. It always needs confirm.
 func (s *Service) RemoveRadio(name string, confirm bool) error {
 	end, err := s.begin()
 	if err != nil {
@@ -168,8 +205,12 @@ func (s *Service) RemoveRadio(name string, confirm bool) error {
 	}
 	defer end()
 
-	if _, err := s.lookup(name); err != nil {
+	r, err := s.lookup(name)
+	if err != nil {
 		return err
+	}
+	if !confirm {
+		return s.askBeforeRemoval(r)
 	}
 	err = s.update(func(f *store.File) {
 		f.Radios = slices.DeleteFunc(f.Radios, func(r store.Radio) bool { return r.Name == name })
@@ -177,8 +218,14 @@ func (s *Service) RemoveRadio(name string, confirm bool) error {
 	if err != nil {
 		return err
 	}
+	s.mu.Lock()
+	s.forgetPat(name)
+	s.mu.Unlock()
 	s.log.Add(name, "radio removed by the operator")
 	s.stopRadio(name, "radio removed")
+	if r.InPat {
+		s.removeRig(name)
+	}
 	return nil
 }
 
@@ -197,6 +244,11 @@ func (s *Service) SetOn(name string, on, confirm bool) error {
 	}
 	if r.On == on {
 		return nil
+	}
+	if !on {
+		if err := s.askFirst(confirm, "switch off "+name); err != nil {
+			return err
+		}
 	}
 	if err := s.replace(name, func(r *store.Radio) { r.On = on }); err != nil {
 		return err
@@ -227,6 +279,9 @@ func (s *Service) Restart(name string, confirm bool) error {
 		return refuse("invalid", "%s is switched off", name)
 	}
 	if _, err := s.Hamlib(); err != nil {
+		return err
+	}
+	if err := s.askFirst(confirm, "restart "+name); err != nil {
 		return err
 	}
 	s.stopRadio(name, "restart by the operator")

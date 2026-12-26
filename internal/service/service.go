@@ -72,6 +72,12 @@ type Service struct {
 	models    []hamlib.Model
 	hamlibErr error // nil when Hamlib is usable
 	portsErr  string
+	pat       patState
+
+	// What the service does with Pat in the background ends with bg.
+	bg     context.Context
+	stopBg context.CancelFunc
+	wg     sync.WaitGroup // Add only while holding mu and not closed
 }
 
 var errClosed = errors.New("patcc is stopping")
@@ -102,7 +108,11 @@ func New(o Options) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	bg, stopBg := context.WithCancel(context.Background())
 	return &Service{
+		bg:        bg,
+		stopBg:    stopBg,
+		pat:       patState{owed: map[string]bool{}, notes: map[string]string{}, first: map[string]bool{}},
 		o:         o,
 		log:       log,
 		run:       runFile{path: filepath.Join(o.StateDir, runFileName)},
@@ -112,9 +122,9 @@ func New(o Options) (*Service, error) {
 	}, nil
 }
 
-// Start stops what an earlier run left behind, finds Hamlib and starts the
-// radios that are switched on. When ctx ends, every rigctld is stopped as by
-// Close. A second call does nothing.
+// Start stops what an earlier run left behind, finds Hamlib, starts the radios
+// that are switched on and begins to follow Pat. When ctx ends, every rigctld is
+// stopped as by Close. A second call does nothing.
 func (s *Service) Start(ctx context.Context) {
 	s.op.Lock()
 	defer s.op.Unlock()
@@ -125,6 +135,9 @@ func (s *Service) Start(ctx context.Context) {
 		return
 	}
 	s.ctx = ctx
+	context.AfterFunc(ctx, s.stopBg)
+	s.wg.Add(1)
+	go s.readPat()
 	s.mu.Unlock()
 
 	s.stopLeftovers()
@@ -136,19 +149,21 @@ func (s *Service) Start(ctx context.Context) {
 // transmits to stop, and returns when they are gone. It may be called again.
 func (s *Service) Close() {
 	s.mu.Lock()
-	s.closed = true // from here on startRadio starts nothing
+	s.closed = true // from here on startRadio and ready start nothing
 	var sups []*supervisor
 	for _, v := range s.sups {
 		sups = append(sups, v)
 	}
 	s.mu.Unlock()
 
+	s.stopBg()
 	for _, v := range sups {
 		v.cancel(errClosed)
 	}
 	for _, v := range sups {
 		<-v.done
 	}
+	s.wg.Wait()
 	s.log.Close()
 }
 
