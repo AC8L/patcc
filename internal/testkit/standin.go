@@ -30,6 +30,7 @@ const (
 	envMode     = "PATCC_TESTKIT_MODE"
 	envCommands = "PATCC_TESTKIT_COMMANDS" // file to which rigctld adds each command it gets
 	envRuns     = "PATCC_TESTKIT_RUNS"     // file to which rigctld adds its arguments when run
+	envModels   = "PATCC_TESTKIT_MODELS"   // lines that rigctl lists as well
 )
 
 // Main is the whole of a TestMain: under the names of Hamlib's programs the
@@ -40,6 +41,9 @@ func Main(m *testing.M) {
 		fmt.Println(" Rig #  Mfg                    Model                   Version         Status      Macro")
 		fmt.Println("     1  Hamlib                 Dummy                   20240709.0      Stable      RIG_MODEL_DUMMY")
 		fmt.Println("  2057  QRPLabs                QMX                     20240101.0      Stable      RIG_MODEL_QRPLABS_QMX")
+		if more := os.Getenv(envModels); more != "" {
+			fmt.Println(more)
+		}
 		os.Exit(0)
 	case "rigctld":
 		rigctld()
@@ -107,6 +111,13 @@ func readLines(t testing.TB, path string) []string {
 		return nil
 	}
 	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+}
+
+// MoreModels has the stand-in for rigctl list these lines of "rigctl -l" too,
+// until the test ends.
+func MoreModels(t testing.TB, lines ...string) {
+	t.Helper()
+	t.Setenv(envModels, strings.Join(lines, "\n"))
 }
 
 // Hamlib is a folder of stand-ins for Hamlib's programs.

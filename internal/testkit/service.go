@@ -76,10 +76,26 @@ func Options(t testing.TB, hamlibDir, patAddr string) service.Options {
 	}
 }
 
+// unsafeOptions says why a Service with these options could reach a program or
+// a Pat of the machine the test runs on, or "".
+func unsafeOptions(o service.Options) string {
+	switch {
+	case o.LookPath == nil:
+		return "no LookPath: the Service would run the programs on the PATH"
+	case o.Env == nil || o.Env("PATCC_PAT_ADDR") == "":
+		return "no PATCC_PAT_ADDR in Env: the Service would talk to the Pat at the default address"
+	}
+	return ""
+}
+
 // Start makes a Service, starts it and closes it when the test ends, after
-// which no child of it may be recorded as running.
+// which no child of it may be recorded as running. Options that could reach a
+// real program or Pat fail the test.
 func Start(t testing.TB, o service.Options) *service.Service {
 	t.Helper()
+	if why := unsafeOptions(o); why != "" {
+		t.Fatal(why)
+	}
 	s, err := service.New(o)
 	if err != nil {
 		t.Fatal(err)

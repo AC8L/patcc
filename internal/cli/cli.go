@@ -14,8 +14,9 @@ var Version = "0.1.0-dev"
 
 // Exit statuses.
 const (
-	exitDone  = 0
-	exitUsage = 2 // wrong command line
+	exitDone   = 0
+	exitFailed = 1 // could not
+	exitUsage  = 2 // wrong command line
 )
 
 // Env is what a command may read and write.
@@ -44,6 +45,38 @@ func init() {
 		Usage: "patcc version",
 		Short: "Print the version",
 		Run:   runVersion,
+	}
+	for name, cmd := range map[string]command{
+		"http": {"patcc http [-a ADDRESS] [--with-pat]",
+			"Run the service: the web page and each radio's rigctld", runHTTP},
+		"status": {"patcc status",
+			"Show the radios, Hamlib and Pat", runStatus},
+		"models": {"patcc models [TEXT]",
+			"List Hamlib's radio models, or those matching the text", runModels},
+		"ports": {"patcc ports",
+			"List the serial ports", runPorts},
+		"add": {"patcc add NAME --port DEVICE --model MODEL [--speed N] [--keying cat|rts|dtr|none] [--extra \"ARGS\"] [--leave-lines] [--tcp-port N]",
+			"Set up a radio and start it", runAdd},
+		"edit": {"patcc edit NAME [--rename NEW] [--port DEVICE] [--model MODEL] [--speed N] [--keying cat|rts|dtr|none] [--extra \"ARGS\"] [--leave-lines] [--tcp-port N] [--yes]",
+			"Change a radio", runEdit},
+		"remove": {"patcc remove NAME [--yes]",
+			"Remove a radio", runRemove},
+		"on": {"patcc on NAME",
+			"Switch a radio on", runOn},
+		"off": {"patcc off NAME [--yes]",
+			"Switch a radio off", runOff},
+		"restart": {"patcc restart NAME [--yes]",
+			"Start a radio's rigctld again", runRestart},
+		"move": {"patcc move NAME [--to PORT] [--yes]",
+			"Move a radio to another TCP port", runMove},
+		"output": {"patcc output NAME",
+			"Show what a radio's rigctld printed last", runOutput},
+		"log": {"patcc log [NAME] [-n N]",
+			"Show what patcc did, and when", runLog},
+		"pat": {"patcc pat [start | stop [--yes] | add NAME | apply]",
+			"Show Pat's state, start or stop Pat, or give it a radio", runPat},
+	} {
+		commands[name] = cmd
 	}
 }
 
@@ -87,6 +120,7 @@ func runHelp(env *Env, args []string) int {
 		for _, name := range slices.Sorted(maps.Keys(commands)) {
 			fmt.Fprintf(env.Stdout, "  %-10s %s\n", name, commands[name].Short)
 		}
+		fmt.Fprint(env.Stdout, "\nCommands that use the service take --addr ADDRESS (or PATCC_ADDR) and --json.\n")
 	case 1:
 		cmd, ok := commands[args[0]]
 		if !ok {
