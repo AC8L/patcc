@@ -227,3 +227,33 @@ func TestCheckExtraHandshake(t *testing.T) {
 		t.Errorf("CheckExtra(%q, true) = %v, want nil", extra, err)
 	}
 }
+
+// rigctld is to listen where patcc says and nowhere else.
+func TestCheckExtraBindAll(t *testing.T) {
+	for _, c := range []struct{ extra, word string }{
+		{"-b", "-b"},
+		{"-vb", "-vb"},
+		{"-bv", "-bv"},
+		{"--vfo -b", "-b"},
+		{"--bind-all", "--bind-all"},
+		{"--bind", "--bind"},
+	} {
+		for _, leaveLines := range []bool{false, true} {
+			wantRejected(t, c.extra, leaveLines, c.word)
+		}
+	}
+}
+
+func TestCheckExtraMulticastAndTuner(t *testing.T) {
+	for _, setting := range []string{
+		"multicast_data_addr=224.0.0.1", "multicast_data_port=4532",
+		"multicast_cmd_addr=224.0.0.1", "multicast_cmd_port=4532",
+		"tuner_control_pathname=/tmp/x",
+	} {
+		for _, extra := range []string{"--set-conf=" + setting, "-C " + setting, "--set-conf=timeout=500," + setting} {
+			for _, leaveLines := range []bool{false, true} {
+				wantRejected(t, extra, leaveLines, setting, "the network")
+			}
+		}
+	}
+}

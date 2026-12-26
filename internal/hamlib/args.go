@@ -54,11 +54,12 @@ func Args(a RigArgs) []string {
 }
 
 // The options patcc sets itself, which extra arguments may therefore not give.
-const ownShort = "mrsTtPpdD"
+// --bind-all is one of them: it has rigctld listen elsewhere.
+const ownShort = "mrsTtPpdDb"
 
 var ownLong = []string{
 	"--model", "--rig-file", "--serial-speed", "--listen-addr", "--port",
-	"--ptt-type", "--ptt-file", "--dcd-type", "--dcd-file",
+	"--ptt-type", "--ptt-file", "--dcd-type", "--dcd-file", "--bind-all",
 }
 
 // The same settings, and the rest of the keying and carrier detect ones, under
@@ -66,6 +67,12 @@ var ownLong = []string{
 var ownConf = []string{
 	"rig_pathname", "ptt_pathname", "dcd_pathname", "ptt_type", "dcd_type",
 	"ptt_bitnum", "ptt_share", "serial_speed",
+}
+
+// What opens rigctld to the network, or names a program for it to start.
+var openConf = []string{
+	"multicast_data_addr", "multicast_data_port", "multicast_cmd_addr", "multicast_cmd_port",
+	"tuner_control_pathname",
 }
 
 // What moves RTS or DTR, which extra arguments may set only if LeaveLines is
@@ -86,6 +93,8 @@ func confRefusal(conf string, leaveLines bool) string {
 			return "each setting must be name=value, with conf names written as names, not numbers"
 		case slices.Contains(ownConf, name):
 			return "patcc sets the device, the speed and the keying and carrier detect lines itself"
+		case slices.Contains(openConf, name):
+			return "rigctld is not to use the network beyond its own port, or to start a program"
 		case !leaveLines && slices.Contains(lineConf, name):
 			return "patcc keeps RTS and DTR off unless the radio is set to leave the lines alone"
 		}
@@ -96,7 +105,8 @@ func confRefusal(conf string, leaveLines bool) string {
 // CheckExtra reports the first word of extra arguments that would set what
 // patcc sets itself: the radio, its device and speed, the keying and carrier
 // detect lines, where rigctld listens and, unless leaveLines is set, the state
-// of RTS and DTR.
+// of RTS and DTR. It also reports what would open rigctld to the network or have
+// it start a program.
 // Args does not call it; check when a radio is saved.
 func CheckExtra(extra string, leaveLines bool) error {
 	words := strings.Fields(extra)
@@ -124,7 +134,7 @@ func CheckExtra(extra string, leaveLines bool) error {
 		case strings.HasPrefix(word, "-"):
 			// Several options may share one word, so every letter counts.
 			if strings.ContainsAny(word[1:], ownShort) {
-				return fmt.Errorf("extra argument %q is not allowed: patcc sets -m, -r, -s, -T, -t, -P, -p, -d and -D itself "+
+				return fmt.Errorf("extra argument %q is not allowed: patcc sets -m, -r, -s, -T, -t, -P, -p, -d and -D itself, and -b is not for use "+
 					"(write an option and its value as separate words)", word)
 			}
 			if _, value, found := strings.Cut(word[1:], "C"); found {
