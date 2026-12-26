@@ -61,11 +61,16 @@ var ownLong = []string{
 	"--ptt-type", "--ptt-file", "--dcd-type", "--dcd-file",
 }
 
-// The same settings under the names --set-conf takes.
-var ownConf = []string{"ptt_type", "ptt_pathname", "rig_pathname", "serial_speed"}
+// The same settings, and the rest of the keying and carrier detect ones, under
+// the names --set-conf takes.
+var ownConf = []string{
+	"rig_pathname", "ptt_pathname", "dcd_pathname", "ptt_type", "dcd_type",
+	"ptt_bitnum", "ptt_share", "serial_speed",
+}
 
-// The line states, which extra arguments may set only if LeaveLines is set.
-var lineConf = []string{"rts_state", "dtr_state"}
+// What moves RTS or DTR, which extra arguments may set only if LeaveLines is
+// set. Hardware handshake drives the RTS line.
+var lineConf = []string{"rts_state", "dtr_state", "serial_handshake"}
 
 // Hamlib also takes a setting's number, in any base, where it takes its name.
 var confName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -80,9 +85,9 @@ func confRefusal(conf string, leaveLines bool) string {
 		case !found || !confName.MatchString(name):
 			return "each setting must be name=value, with conf names written as names, not numbers"
 		case slices.Contains(ownConf, name):
-			return "patcc sets the keying line, the device and the speed itself"
+			return "patcc sets the device, the speed and the keying and carrier detect lines itself"
 		case !leaveLines && slices.Contains(lineConf, name):
-			return "patcc holds RTS and DTR off unless the radio is set to leave the lines alone"
+			return "patcc keeps RTS and DTR off unless the radio is set to leave the lines alone"
 		}
 	}
 	return ""

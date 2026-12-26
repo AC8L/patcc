@@ -56,6 +56,7 @@ func TestCheckExtraAllowed(t *testing.T) {
 		"", "--vfo", "-v -v", "-vvv", "--set-conf=timeout=500", "-C timeout=500",
 		"--civaddr=0x94", "-c 0x94", "--set-conf=timeout=500,retry=2",
 		"--set-conf=post_write_delay=5", "--set-conf=xrts_state=ON",
+		"--set-conf=stop_bits=2", "--set-conf=serial_parity=None",
 	} {
 		for _, leaveLines := range []bool{false, true} {
 			if err := CheckExtra(extra, leaveLines); err != nil {
@@ -202,5 +203,27 @@ func TestCheckExtraLineNamesAreExact(t *testing.T) {
 	wantRejected(t, both, false, both)
 	if err := CheckExtra(both, true); err != nil {
 		t.Errorf("CheckExtra(%q, true) = %v, want nil", both, err)
+	}
+}
+
+func TestCheckExtraOtherLines(t *testing.T) {
+	for _, c := range []struct{ extra, word string }{
+		{"--set-conf=dcd_pathname=/dev/x", "dcd_pathname=/dev/x"},
+		{"-C dcd_type=RTS", "dcd_type=RTS"},
+		{"--set-conf=ptt_bitnum=2", "ptt_bitnum=2"},
+		{"--set-conf=timeout=500,ptt_share=1", "ptt_share=1"},
+	} {
+		for _, leaveLines := range []bool{false, true} {
+			wantRejected(t, c.extra, leaveLines, c.word)
+		}
+	}
+}
+
+// Hardware handshake drives the RTS line.
+func TestCheckExtraHandshake(t *testing.T) {
+	const extra = "--set-conf=serial_handshake=Hardware"
+	wantRejected(t, extra, false, extra)
+	if err := CheckExtra(extra, true); err != nil {
+		t.Errorf("CheckExtra(%q, true) = %v, want nil", extra, err)
 	}
 }
