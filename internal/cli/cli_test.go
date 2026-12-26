@@ -26,7 +26,7 @@ func TestHelpListsCommands(t *testing.T) {
 		t.Errorf("help: code %d", c)
 	}
 	for _, want := range []string{"http", "status", "models", "ports", "add", "edit", "remove",
-		"on", "off", "restart", "move", "output", "log", "pat", "version", "help"} {
+		"on", "off", "restart", "move", "output", "log", "pat", "version", "help", "install", "uninstall"} {
 		if !strings.Contains(out, "\n  "+want+" ") {
 			t.Errorf("help: %q has no line for %q", out, want)
 		}

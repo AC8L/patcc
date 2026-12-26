@@ -49,6 +49,10 @@ func init() {
 	for name, cmd := range map[string]command{
 		"http": {"patcc http [-a ADDRESS] [--with-pat]",
 			"Run the service: the web page and each radio's rigctld", runHTTP},
+		"install": {"patcc install [--with-pat] [--boot] [-a ADDRESS]",
+			"Start the service at login", runInstall},
+		"uninstall": {"patcc uninstall",
+			"No longer start the service at login", runUninstall},
 		"status": {"patcc status",
 			"Show the radios, Hamlib and Pat", runStatus},
 		"models": {"patcc models [TEXT]",
