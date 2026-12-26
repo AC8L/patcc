@@ -21,15 +21,16 @@ import (
 
 const runFileName = "run.json"
 
-// runEntry is one rigctld that patcc started and has not stopped.
+// runEntry is one program that patcc started and has not stopped: the rigctld
+// of a radio, or Pat.
 type runEntry struct {
-	Radio   string `json:"radio"`
+	Radio   string `json:"radio"` // "" for Pat, as in the log
 	PID     int    `json:"pid"`
-	TCPPort int    `json:"tcp_port"`
+	TCPPort int    `json:"tcp_port"` // 0 for Pat
 }
 
-// runFile records the running rigctld, so that the next patcc can stop them if
-// this one ends without doing so.
+// runFile records the running programs, so that the next patcc knows of them if
+// this one ends without stopping them.
 type runFile struct {
 	path string
 
@@ -90,15 +91,16 @@ func (r *runFile) save() error {
 	return os.Rename(tmp, r.path)
 }
 
-// recorded logs a failure to write the run file. rigctld runs all the same.
+// recorded logs a failure to write the run file. The program runs all the same.
 func (s *Service) recorded(err error) {
 	if err != nil {
-		s.log.Add("", "the list of running rigctld cannot be written: %v", err)
+		s.log.Add("", "the list of running programs cannot be written: %v", err)
 	}
 }
 
 // stopLeftovers stops each rigctld that an earlier run started and did not
-// stop. They are dealt with side by side, as a silent one takes seconds.
+// stop. A Pat of that run is left alone. They are dealt with side by side, as a
+// silent rigctld takes seconds.
 func (s *Service) stopLeftovers() {
 	entries, err := s.run.load()
 	if err != nil {
@@ -117,6 +119,10 @@ func (s *Service) stopLeftovers() {
 
 // stopLeftover reports whether the entry is dealt with.
 func (s *Service) stopLeftover(e runEntry) bool {
+	if e.Radio == "" {
+		s.leavePat(e.PID)
+		return true
+	}
 	if !isOurRigctld(proc.CommandLine(e.PID), e.TCPPort) {
 		s.log.Add(e.Radio, "the rigctld of an earlier run (process %d) is no longer there; nothing stopped", e.PID)
 		return true
@@ -128,6 +134,34 @@ func (s *Service) stopLeftover(e runEntry) bool {
 	}
 	s.log.Add(e.Radio, "leftover rigctld of an earlier run (process %d, port %d) stopped", e.PID, e.TCPPort)
 	return true
+}
+
+// leavePat logs what became of the Pat of an earlier run. It is not stopped, as
+// it may be in a Winlink session, and from now on it is like any other Pat.
+func (s *Service) leavePat(pid int) {
+	if isPat(proc.CommandLine(pid)) {
+		s.log.Add("", "the Pat of an earlier run (process %d) is still running; patcc will not stop it", pid)
+	} else {
+		s.log.Add("", "the Pat of an earlier run (process %d) is no longer there; nothing stopped", pid)
+	}
+}
+
+// isPat reports whether a process with this command line is "pat http".
+func isPat(commandLine string) bool {
+	named := func(word string) bool {
+		name := strings.ToLower(filepath.Base(word))
+		return strings.HasPrefix(name, "pat") && !strings.HasPrefix(name, "patcc")
+	}
+	if runtime.GOOS == "windows" {
+		return named(commandLine) // only the program's name; see proc.CommandLine
+	}
+	words := strings.Fields(commandLine)
+	for i, word := range words {
+		if i > 0 && word == "http" && named(words[i-1]) {
+			return true
+		}
+	}
+	return false
 }
 
 // isOurRigctld reports whether a process with this command line is the rigctld

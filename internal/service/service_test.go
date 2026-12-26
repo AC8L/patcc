@@ -40,6 +40,9 @@ func TestMain(m *testing.M) {
 	case "rigctld":
 		stubRigctld()
 		os.Exit(0)
+	case "pat":
+		stubPat()
+		os.Exit(0)
 	}
 	os.Exit(m.Run())
 }
@@ -101,29 +104,38 @@ func stubRigctld() {
 	}
 }
 
-// stubHamlib makes a Hamlib folder of stand-ins whose rigctld behaves as mode
-// says, and returns it with the file in which the commands are noted.
-func stubHamlib(t *testing.T, mode string) (dir, commands string) {
+// standIn puts the test binary into dir under the name of the program that it
+// stands in for, and returns its path.
+func standIn(t *testing.T, dir, name string) string {
 	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	path := filepath.Join(dir, name)
+	if os.Symlink(self, path) == nil {
+		return path
+	}
+	data, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// stubHamlib makes a Hamlib folder of stand-ins whose rigctld behaves as mode
+// says, and returns it with the file in which the commands are noted.
+func stubHamlib(t *testing.T, mode string) (dir, commands string) {
+	t.Helper()
 	dir = t.TempDir()
 	for _, name := range []string{"rigctl", "rigctld"} {
-		if runtime.GOOS == "windows" {
-			name += ".exe"
-		}
-		if os.Symlink(self, filepath.Join(dir, name)) == nil {
-			continue
-		}
-		data, err := os.ReadFile(self)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, name), data, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		standIn(t, dir, name)
 	}
 	commands = filepath.Join(t.TempDir(), "commands")
 	t.Setenv(stubMode, mode)

@@ -23,6 +23,28 @@ const (
 	maxSilence = 3           // failed frequency questions in a row that make "not answering"
 )
 
+// backoff is the pause before the next start of a program that has exited or
+// could not be started. It doubles each time, up to a limit.
+type backoff struct{ first, most, pause time.Duration }
+
+func (t Timings) backoff() backoff { return backoff{t.BackoffMin, t.BackoffMax, t.BackoffMin} }
+
+func (b *backoff) reset() { b.pause = b.first }
+
+func (b *backoff) next() time.Duration {
+	pause := b.pause
+	b.pause = min(2*pause, b.most)
+	return pause
+}
+
+// after is next for a program that ran since began: a long run resets the pause.
+func (b *backoff) after(began time.Time) time.Duration {
+	if time.Since(began) >= steadyRun {
+		b.reset()
+	}
+	return b.next()
+}
+
 // supervisor keeps the rigctld of one radio running. Only its own goroutine
 // starts and stops that rigctld.
 type supervisor struct {
@@ -31,6 +53,9 @@ type supervisor struct {
 	command []string
 	cancel  context.CancelCauseFunc // the cause is the reason given in the log
 	done    chan struct{}           // closed when the rigctld is gone
+
+	tried     chan struct{} // closed once the first try to start has its line in the log
+	triedOnce sync.Once
 
 	mu     sync.Mutex // held only to read or write what follows
 	state  string
@@ -84,6 +109,7 @@ func (s *Service) startRadio(r store.Radio, why string) {
 		command: command(s.inst, r),
 		cancel:  cancel,
 		done:    make(chan struct{}),
+		tried:   make(chan struct{}),
 		state:   stateStarting,
 	}
 	s.sups[r.Name] = v
@@ -125,6 +151,9 @@ func (v *supervisor) output() []string {
 
 func (v *supervisor) log(format string, args ...any) {
 	v.s.log.Add(v.radio.Name, format, args...)
+	// Every outcome of the first try is logged: started, unplugged, a port
+	// conflict or a failure.
+	v.triedOnce.Do(func() { close(v.tried) })
 }
 
 // unplugged reports whether the radio's serial port is missing.
@@ -139,7 +168,7 @@ func (v *supervisor) run(ctx context.Context, why string) {
 	defer v.publish(stateStopped, "", 0)
 
 	t := v.s.o.Timings
-	pause := t.BackoffMin
+	wait := t.backoff()
 	var missing, conflict bool // what the log said last
 	var failure string
 
@@ -156,7 +185,8 @@ func (v *supervisor) run(ctx context.Context, why string) {
 		if missing {
 			missing = false
 			v.log("radio plugged in again: serial port %s is back", v.radio.Port)
-			why, pause = "radio plugged in", t.BackoffMin
+			why = "radio plugged in"
+			wait.reset()
 		}
 
 		// rigctld itself may not complain about a port that is in use.
@@ -181,6 +211,7 @@ func (v *supervisor) run(ctx context.Context, why string) {
 		v.publish(stateStarting, "", 0)
 		child, err := proc.Start(proc.Spec{Path: v.command[0], Args: v.command[1:]}, keepLines)
 		if err != nil {
+			pause := wait.next()
 			detail := fmt.Sprintf("rigctld could not be started: %v", err)
 			if detail != failure {
 				failure = detail
@@ -188,7 +219,6 @@ func (v *supervisor) run(ctx context.Context, why string) {
 			}
 			v.publish(stateStopped, detail, 0)
 			v.sleepPlugged(ctx, pause)
-			pause = min(2*pause, t.BackoffMax)
 			continue
 		}
 		failure = ""
@@ -215,15 +245,21 @@ func (v *supervisor) run(ctx context.Context, why string) {
 			v.log("%s", exited)
 			continue
 		}
-		if time.Since(began) >= steadyRun {
-			pause = t.BackoffMin
-		}
+		pause := wait.after(began)
 		v.log("%s; starting again in %v", exited, pause)
 		v.publish(stateStopped, exited, 0)
 		why = "it had exited"
 		v.sleepPlugged(ctx, pause)
-		pause = min(2*pause, t.BackoffMax)
 	}
+}
+
+// stopReason says why a supervisor's context has ended.
+func stopReason(ctx context.Context) error {
+	why := context.Cause(ctx)
+	if errors.Is(why, context.Canceled) { // the context given to Start, or Close
+		return errClosed
+	}
+	return why
 }
 
 func exitText(code int) string {
@@ -279,11 +315,7 @@ func (v *supervisor) watch(ctx context.Context, child *proc.Proc) ending {
 	for {
 		select {
 		case <-ctx.Done():
-			why := context.Cause(ctx)
-			if errors.Is(why, context.Canceled) { // the context given to Start
-				why = errClosed
-			}
-			v.end(child, why.Error())
+			v.end(child, stopReason(ctx).Error())
 			return stoppedByPatcc
 
 		case <-child.Done():

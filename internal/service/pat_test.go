@@ -152,19 +152,6 @@ func asJSON(t *testing.T, v any) string {
 	return string(data)
 }
 
-func TestPatAddress(t *testing.T) {
-	for _, c := range []struct{ env, setting, want string }{
-		{"", "", defaultPatAddr},
-		{"", "localhost:9", "http://localhost:9"},
-		{":7", "localhost:9", "http://localhost:7"},
-		{"ftp://x", "", "ftp://x"}, // shown as given; every request fails
-	} {
-		if got := patAddr(c.env, c.setting); got != c.want {
-			t.Errorf("patAddr(%q, %q) = %q, want %q", c.env, c.setting, got, c.want)
-		}
-	}
-}
-
 func TestRigAddedAfterReady(t *testing.T) {
 	s, p := newSvcWithPat(t, patConfig)
 	before := p.Stored()

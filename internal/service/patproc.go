@@ -1,0 +1,310 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/AC8L/patcc/internal/patapi"
+	"github.com/AC8L/patcc/internal/proc"
+)
+
+// secondInterrupt is when a Pat that is still there is interrupted again: the
+// first interrupt only ends its session if it has one.
+const secondInterrupt = 3 * time.Second
+
+// patRun keeps the Pat that patcc started running. Only its own goroutine
+// starts and stops that Pat.
+type patRun struct {
+	s       *Service
+	cancel  context.CancelCauseFunc // the cause is the reason given in the log
+	done    chan struct{}           // closed when Pat is gone and is not started again
+	stopped bool                    // because its context ended; read it after done
+
+	base string // where Pat was started, "" before that; guarded by Service.mu
+}
+
+// errPatRuns means that a Pat answers which this patRun did not start.
+var errPatRuns = errors.New("Pat is already running")
+
+// PatStart starts Pat, unless one answers at Pat's address already.
+func (s *Service) PatStart() error {
+	end, err := s.begin()
+	if err != nil {
+		return err
+	}
+	defer end()
+	return s.startPat("started by the operator")
+}
+
+// startPat starts Pat and returns once that is done or has failed. The caller
+// holds op.
+func (s *Service) startPat(why string) error {
+	s.mu.Lock()
+	switch {
+	case s.closed:
+		s.mu.Unlock()
+		return errClosed
+	case s.ctx == nil:
+		s.mu.Unlock()
+		return errors.New("patcc has not started yet")
+	case s.patRun != nil:
+		s.mu.Unlock()
+		s.log.Add("", "Pat was started by patcc before; nothing to start")
+		return nil
+	}
+	ctx, cancel := context.WithCancelCause(s.bg)
+	r := &patRun{s: s, cancel: cancel, done: make(chan struct{})}
+	s.patRun = r
+	s.mu.Unlock()
+
+	first := make(chan error, 1)
+	go r.run(ctx, why, first)
+	err := <-first
+	if err != nil {
+		<-r.done
+	}
+	if errors.Is(err, errPatRuns) {
+		return nil
+	}
+	return err
+}
+
+// PatStop stops the Pat that patcc started, and no other. While Pat reports a
+// session it needs confirm.
+func (s *Service) PatStop(confirm bool) error {
+	end, err := s.begin()
+	if err != nil {
+		return err
+	}
+	defer end()
+
+	notOurs := refuse("invalid", "patcc did not start Pat, so it does not stop it")
+	s.mu.Lock()
+	r := s.patRun
+	var c patapi.Client // where that Pat is, which the settings may no longer say
+	if r != nil {
+		c.Base = r.base
+	}
+	s.mu.Unlock()
+	if r == nil {
+		return notOurs
+	}
+	if err := s.askFirstAt(c, confirm, "stop Pat"); err != nil {
+		return err
+	}
+	r.cancel(errors.New("stopped by the operator"))
+	<-r.done
+	if !r.stopped { // it had exited, and another Pat has taken its place
+		return notOurs
+	}
+	s.mu.Lock()
+	s.pat.forget()
+	s.mu.Unlock()
+	return nil
+}
+
+// run starts Pat, and starts it again whenever it exits by itself, until ctx
+// ends or another Pat answers. The outcome of the first start goes to first; if
+// that is an error, run ends.
+func (r *patRun) run(ctx context.Context, why string, first chan<- error) {
+	s := r.s
+	defer close(r.done)
+	defer func() {
+		r.cancel(nil)
+		s.mu.Lock()
+		s.patRun = nil
+		s.mu.Unlock()
+	}()
+
+	child, err := r.launch(ctx, why)
+	first <- err
+	wait := s.o.Timings.backoff()
+	for child != nil {
+		began := time.Now()
+		select {
+		case <-ctx.Done():
+			if s.bg.Err() != nil { // patcc ends: the radios come first
+				s.radiosGone()
+			}
+			s.endPat(child, stopReason(ctx).Error())
+			r.stopped = true
+			return
+		case <-child.Done():
+		}
+		s.recorded(s.run.remove(child.PID()))
+		pause := wait.after(began)
+		s.log.Add("", "Pat exited, %s; starting again in %v", exitText(child.ExitCode()), pause)
+		child = r.again(ctx, pause, &wait)
+	}
+}
+
+// again starts Pat after a pause, and tries until that works. It returns nil
+// when Pat is not to be started any more.
+func (r *patRun) again(ctx context.Context, pause time.Duration, wait *backoff) *proc.Proc {
+	for failure := ""; ; pause = wait.next() {
+		sleep(ctx, pause)
+		var child *proc.Proc
+		var err error
+		if ctx.Err() == nil {
+			child, err = r.launch(ctx, "it had exited")
+		}
+		switch {
+		case child != nil:
+			return child
+		case ctx.Err() != nil:
+			r.stopped = true
+			r.s.log.Add("", "Pat is not started again (%v)", stopReason(ctx))
+			return nil
+		case errors.Is(err, errPatRuns):
+			return nil
+		case err.Error() != failure:
+			failure = err.Error()
+			r.s.log.Add("", "Pat not started again: %v; trying again in %v or later", err, wait.pause)
+		}
+	}
+}
+
+// launch starts Pat as the settings say now, unless a Pat answers there. That
+// one may be in use, so it is errPatRuns and logged.
+func (r *patRun) launch(ctx context.Context, why string) (*proc.Proc, error) {
+	s := r.s
+	c := s.patClient()
+	_, err := c.Status(ctx)
+	switch {
+	case ctx.Err() != nil:
+		return nil, stopReason(ctx)
+	case err == nil || isAnswer(err):
+		s.log.Add("", "Pat is already running at %s, not started by patcc; nothing started", c.Base)
+		return nil, errPatRuns
+	}
+	listen, err := patListen(c.Base)
+	if err != nil {
+		return nil, err
+	}
+	bin, err := patBin(s.o.Env("PATCC_PAT_BIN"), s.Settings().PatBin, s.o.LookPath)
+	if err != nil {
+		return nil, err
+	}
+	args := []string{"http", "-a", listen}
+	child, err := proc.Start(proc.Spec{Path: bin, Args: args}, keepLines)
+	if err != nil {
+		return nil, refuse("invalid", "the program pat could not be started: %v", err)
+	}
+	s.mu.Lock()
+	r.base, s.patChild = c.Base, child
+	s.mu.Unlock()
+	s.recorded(s.run.add(runEntry{PID: child.PID()}))
+	s.log.Add("", "Pat started: %s %s (%s)", bin, strings.Join(args, " "), why)
+	return child, nil
+}
+
+// patListen is the address for "pat http -a" that makes Pat answer at base.
+func patListen(base string) (string, error) {
+	base, err := patapi.Normalize(base)
+	if err != nil {
+		return "", refuse("invalid", "%v", err)
+	}
+	u, err := url.Parse(base)
+	if err != nil {
+		return "", refuse("invalid", "%v", err)
+	}
+	if u.Scheme != "http" {
+		return "", refuse("invalid", "patcc cannot start Pat at %s: Pat itself serves only http", base)
+	}
+	if u.Port() == "" {
+		return net.JoinHostPort(u.Hostname(), "80"), nil
+	}
+	return u.Host, nil
+}
+
+// patBin is the program for Pat: the first of env and setting that is given, or
+// the pat that lookPath finds.
+func patBin(env, setting string, lookPath func(string) (string, error)) (string, error) {
+	if env != "" {
+		return env, nil
+	}
+	if setting != "" {
+		return setting, nil
+	}
+	path, err := lookPath("pat")
+	if err != nil {
+		return "", refuse("invalid", "the program pat was not found: %v", err)
+	}
+	return path, nil
+}
+
+// endPat stops a Pat that patcc started: an interrupt, another one if it is
+// still there, and a kill only when PatStopGrace is over.
+func (s *Service) endPat(child *proc.Proc, why string) {
+	grace := s.o.Timings.PatStopGrace
+	again := min(secondInterrupt, grace)
+	// An interrupt that fails has the same remedy as one that does not help.
+	child.Interrupt()
+	if !exited(child, again) {
+		child.Interrupt()
+		if !exited(child, grace-again) {
+			child.Stop(0)
+			s.log.Add("", "Pat did not end within %v of being interrupted and was killed", grace)
+		}
+	}
+	s.recorded(s.run.remove(child.PID()))
+	s.log.Add("", "Pat stopped (%s)", why)
+}
+
+// exited waits up to limit for a child to exit.
+func exited(child *proc.Proc, limit time.Duration) bool {
+	select {
+	case <-child.Done():
+		return true
+	case <-time.After(limit):
+		return false
+	}
+}
+
+// withPat says whether Pat is to be started together with patcc.
+func (s *Service) withPat() bool {
+	if s.o.WithPat {
+		return true
+	}
+	env := s.o.Env("PATCC_WITH_PAT")
+	if env == "" {
+		return s.Settings().WithPat
+	}
+	on, err := strconv.ParseBool(env)
+	if err != nil {
+		s.log.Add("", "Pat not started: PATCC_WITH_PAT must be true or false, not %q", env)
+	}
+	return on
+}
+
+func (s *Service) supervisors() []*supervisor {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var all []*supervisor
+	for _, v := range s.sups {
+		all = append(all, v)
+	}
+	return all
+}
+
+// radiosTried waits until each radio's rigctld was started, or could not be.
+func (s *Service) radiosTried() {
+	for _, v := range s.supervisors() {
+		select {
+		case <-v.tried:
+		case <-v.done:
+		}
+	}
+}
+
+// radiosGone waits until every rigctld is stopped.
+func (s *Service) radiosGone() {
+	for _, v := range s.supervisors() {
+		<-v.done
+	}
+}

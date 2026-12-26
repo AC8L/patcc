@@ -1,5 +1,5 @@
-// Package service holds patcc's rules. It owns the stored file, the log and one
-// supervised rigctld per radio that is switched on.
+// Package service holds patcc's rules. It owns the stored file, the log, one
+// supervised rigctld per radio that is switched on and, if wanted, Pat.
 package service
 
 import (
@@ -10,12 +10,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/AC8L/patcc/internal/eventlog"
 	"github.com/AC8L/patcc/internal/hamlib"
 	"github.com/AC8L/patcc/internal/patapi"
+	"github.com/AC8L/patcc/internal/proc"
 	"github.com/AC8L/patcc/internal/serialports"
 	"github.com/AC8L/patcc/internal/store"
 )
@@ -50,6 +52,7 @@ type Options struct {
 	LookPath            func(string) (string, error) // nil means exec.LookPath
 	LogOut              io.Writer                    // second destination of the log; may be nil
 	Timings             Timings                      // the zero value means DefaultTimings
+	WithPat             bool                         // start Pat too, whatever the environment and the setting say
 }
 
 // Service is safe for use by several goroutines.
@@ -74,6 +77,8 @@ type Service struct {
 	hamlibErr error // nil when Hamlib is usable
 	portsErr  string
 	pat       patState
+	patRun    *patRun    // nil unless patcc runs Pat
+	patChild  *proc.Proc // the newest Pat that patcc started; kept for its output
 
 	// What the service does with Pat in the background ends with bg.
 	bg     context.Context
@@ -130,8 +135,9 @@ func New(o Options) (*Service, error) {
 }
 
 // Start stops what an earlier run left behind, finds Hamlib, starts the radios
-// that are switched on and begins to follow Pat. When ctx ends, every rigctld is
-// stopped as by Close. A second call does nothing.
+// that are switched on, begins to follow Pat and, if that is wanted, starts Pat.
+// When ctx ends, every rigctld and that Pat are stopped as by Close. A second
+// call does nothing.
 func (s *Service) Start(ctx context.Context) {
 	s.op.Lock()
 	defer s.op.Unlock()
@@ -150,14 +156,21 @@ func (s *Service) Start(ctx context.Context) {
 	s.stopLeftovers()
 	s.findHamlib(s.bg) // ends with ctx, and with Close
 	s.startIdle("patcc started")
+	if s.withPat() {
+		s.radiosTried()
+		if err := s.startPat("patcc started"); err != nil {
+			s.log.Add("", "Pat not started: %v", err)
+		}
+	}
 }
 
 // Close stops every rigctld the service started, after telling a radio that
-// transmits to stop, and returns when they are gone and an operator action under
-// way is over. It may be called again.
+// transmits to stop, and then the Pat it started. It returns when they are gone
+// and an operator action under way is over. It may be called again.
 func (s *Service) Close() {
 	s.mu.Lock()
-	s.closed = true // from here on startRadio and ready start nothing
+	s.closed = true // from here on startRadio, startPat and ready start nothing
+	pat := s.patRun
 	var sups []*supervisor
 	for _, v := range s.sups {
 		sups = append(sups, v)
@@ -170,6 +183,9 @@ func (s *Service) Close() {
 	}
 	for _, v := range sups {
 		<-v.done
+	}
+	if pat != nil {
+		<-pat.done // it ends with bg, after the radios
 	}
 	s.wg.Wait()
 	// An action under way ends before the log does; a later one is refused.
@@ -202,6 +218,75 @@ func (s *Service) update(change func(*store.File)) error {
 		return err
 	}
 	s.file = f
+	return nil
+}
+
+// Settings are the stored settings, whatever the environment says.
+func (s *Service) Settings() store.Settings {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.file.Settings
+}
+
+// UpdateSettings replaces the stored settings. A blank value means the default.
+// It starts and stops nothing.
+func (s *Service) UpdateSettings(in store.Settings) error {
+	end, err := s.begin()
+	if err != nil {
+		return err
+	}
+	defer end()
+
+	in.PatAddr = strings.TrimSpace(in.PatAddr)
+	in.PatBin = strings.TrimSpace(in.PatBin)
+	in.HamlibDir = strings.TrimSpace(in.HamlibDir)
+	if in.PatAddr != "" {
+		if _, err := patapi.Normalize(in.PatAddr); err != nil {
+			return refuse("invalid", "%v", err)
+		}
+	}
+	if in.FirstPort != 0 && (in.FirstPort < minPort || in.FirstPort > maxPort) {
+		return refuse("invalid", "the first port must be a number from %d to %d", minPort, maxPort)
+	}
+
+	old, base := s.Settings(), s.patClient().Base
+	s.mu.Lock()
+	patRuns := s.patRun != nil
+	s.mu.Unlock()
+	var fields []string
+	for _, f := range []struct {
+		what, env string
+		changed   bool
+		ofPat     bool // what a running Pat was started with
+	}{
+		{"Pat's address", "PATCC_PAT_ADDR", in.PatAddr != old.PatAddr, true},
+		{"the program for Pat", "PATCC_PAT_BIN", in.PatBin != old.PatBin, true},
+		{"Hamlib's folder", "PATCC_HAMLIB_DIR", in.HamlibDir != old.HamlibDir, false},
+		{"start Pat with patcc", "PATCC_WITH_PAT", in.WithPat != old.WithPat, false},
+		{"the first port", "PATCC_FIRST_PORT", in.FirstPort != old.FirstPort, false},
+	} {
+		switch {
+		case !f.changed:
+			continue
+		case s.o.Env(f.env) != "":
+			f.what += " (without effect while " + f.env + " is set)"
+		case f.ofPat && patRuns:
+			f.what += " (used at the next start of Pat, which keeps running as it is)"
+		}
+		fields = append(fields, f.what)
+	}
+	if len(fields) == 0 {
+		return nil
+	}
+	if err := s.update(func(f *store.File) { f.Settings = in }); err != nil {
+		return err
+	}
+	if s.patClient().Base != base {
+		s.mu.Lock()
+		s.pat.forget()
+		s.mu.Unlock()
+	}
+	s.log.Add("", "settings changed by the operator: %s", strings.Join(fields, ", "))
 	return nil
 }
 

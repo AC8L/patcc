@@ -33,8 +33,8 @@ type PatView struct {
 	Session    bool         `json:"session"`
 	NeedsApply bool         `json:"needs_apply"` // config written, reload still owed
 	OtherRigs  []patapi.Rig `json:"other_rigs"`  // rigs patcc did not create
-	Started    bool         `json:"started"`     // by patcc
-	Output     []string     `json:"output"`
+	Started    bool         `json:"started"`     // by patcc, which starts it again if it exits
+	Output     []string     `json:"output"`      // of the newest Pat that patcc started
 }
 
 // patState is what patcc knows of Pat. Service.mu guards it.
@@ -74,6 +74,14 @@ func (p *patState) reached(ok bool, answer string) (news bool) {
 	return news
 }
 
+// forget drops what was read of Pat, a read under way included, because Pat is
+// gone or is now looked for elsewhere. The caller holds mu.
+func (p *patState) forget() {
+	p.writes++
+	p.asked, p.reachable, p.answer = false, false, ""
+	p.session, p.known, p.rigs = false, false, nil
+}
+
 // reloadOwed says whether Pat is still to be reloaded. The caller holds mu.
 func (p *patState) reloadOwed() bool { return p.owedAll || len(p.owed) > 0 }
 
@@ -105,13 +113,18 @@ func (s *Service) Pat() PatView {
 	addr := s.patClient().Base
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	output := []string{}
+	if s.patChild != nil {
+		output = append(output, s.patChild.Output()...)
+	}
 	return PatView{
 		Addr:       addr,
 		Reachable:  s.pat.reachable,
 		Session:    s.pat.session,
 		NeedsApply: s.pat.reloadOwed(),
 		OtherRigs:  s.otherRigs(s.pat.rigs),
-		Output:     []string{},
+		Started:    s.patRun != nil,
+		Output:     output,
 	}
 }
 
@@ -233,15 +246,19 @@ func patError(c patapi.Client, err error) error {
 // askFirst refuses an action without confirm while Pat reports a session. Pat
 // is asked now: what was read last may be older than the session.
 func (s *Service) askFirst(confirm bool, action string) error {
-	if confirm || !s.inSession() {
+	return s.askFirstAt(s.patClient(), confirm, action)
+}
+
+func (s *Service) askFirstAt(c patapi.Client, confirm bool, action string) error {
+	if confirm || !s.inSession(c) {
 		return nil
 	}
 	return refuse("needs_confirm", "Pat is in a Winlink session; confirm to %s", action)
 }
 
-// inSession asks Pat whether it has a session. A Pat that cannot tell has none.
-func (s *Service) inSession() bool {
-	status, err := s.patClient().Status(s.bg)
+// inSession asks the Pat at c whether it has a session. A Pat that cannot tell has none.
+func (s *Service) inSession(c patapi.Client) bool {
+	status, err := c.Status(s.bg)
 	return err == nil && status.Session()
 }
 
@@ -249,7 +266,7 @@ func (s *Service) inSession() bool {
 // the transports in Pat that would be left without a rig.
 func (s *Service) askBeforeRemoval(r store.Radio) error {
 	msg := fmt.Sprintf("confirm to remove %s", r.Name)
-	if s.inSession() {
+	if s.inSession(s.patClient()) {
 		msg = "Pat is in a Winlink session; " + msg
 	}
 	if r.InPat {
