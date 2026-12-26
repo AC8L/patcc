@@ -4,8 +4,47 @@ patcc ("Pat command and control") is a companion for [Pat](https://github.com/la
 client. It sets up and runs Hamlib's `rigctld` for each radio and adds it to Pat as a rig. Start with
 `README.md`.
 
-**Status (2026-12-25): design stage, no code.** Do not start building before the owner has approved the
-design. Commit and push only when the owner asks.
+**Status (2026-12-26): first version; not yet tried with a real radio.** `docs/checklist.md` is the list of
+checks to do by hand. Commit and push only when the owner asks.
+
+## Commands
+
+```
+gofmt -l .            # must print nothing
+go vet ./...
+go test ./...
+scripts/dev-run.sh    # a trial run with a pretend Pat, its own folders and its own ports; Ctrl-C ends it
+```
+
+Run the first three before every commit. The tests use the installed Hamlib if there is one.
+
+`TestRealPat` in `internal/service` runs only if `PATCC_TEST_PAT_BIN` names a `pat` program. Build that one
+from Pat's source for the test. It gets its own config, folders, log and port.
+
+## Layout
+
+`main.go` only calls `internal/cli`. `patcc http` runs the service; the commands that work with radios and Pat
+are HTTP clients of it. Under `internal/`:
+
+- `cli`: the commands and their options; the client of the service
+- `service`: the rules: radios, port conflicts, rigs in Pat, starting and stopping Pat
+- `httpapi`: the JSON API over the service, and which host names it answers to
+- `web`: the page, embedded in the program: plain HTML and JavaScript, and a copy of Pat's stylesheet
+- `store`: `radios.json`, the stored radios and settings
+- `dirs`: where the config and state folders are
+- `lockfile`: keeps a second patcc off the same folders
+- `eventlog`: the log of what patcc did
+- `hamlib`: finds Hamlib, reads its model list, builds the arguments of `rigctld`
+- `rigctl`: asks a running `rigctld` for frequency and transmit state
+- `serialports`: lists and compares names of serial ports; opens none
+- `netport`: finds free TCP ports
+- `proc`: runs, interrupts and stops one child process
+- `patapi`: the client of Pat's HTTP API, and changes to Pat's config
+- `install`: starting at login, with launchd or systemd
+- `fakepat`: a pretend Pat for tests and trial runs
+- `testkit`: stand-ins shared by the tests of several packages
+
+`scripts/refresh-pat-css.sh` copies Pat's stylesheet and fonts from a build of Pat. Do not edit the copies.
 
 ## Safety when building and testing
 
@@ -36,4 +75,5 @@ screenshot in each, and fix any differences in layout, fonts, or spacing before 
 
 - The service starts with `patcc http`, as Pat starts with `pat http`; `--with-pat` also starts Pat.
 - Settings from the environment use the prefix `PATCC_`.
-- Platforms: macOS, and Linux including Raspberry Pi OS down to the Pi Zero 2 W. Windows is untested.
+- Platforms: macOS, and Linux including Raspberry Pi OS down to the Pi Zero 2 W. Windows builds, and the
+  automated tests are set up to run there, but it has not been tried by hand.
