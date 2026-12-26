@@ -1,0 +1,256 @@
+.TH PATCC 1 "2026-12-26" "" "patcc http"
+.SH NAME
+patcc http \- runs the patcc service and serves its page
+.SH SYNOPSIS
+\fBpatcc http\fP [\-a ADDRESS] [\-\-with\-pat]
+.SH DESCRIPTION
+Runs the service until it is stopped, with Ctrl\-C in its terminal. The page
+and every other command only talk to this one. When it stops, it stops every
+rigctld that it started, and the Pat that it started. A Pat that you started
+yourself goes on running.
+.PP
+Open the page at http://127.0.0.1:8090/ in a browser.
+.TP
+\-a ADDRESS
+Where the page is served, 127.0.0.1:8090 if not given. On 127.0.0.1 only this
+machine can open the page.
+.TP
+\-\-with\-pat
+Start Pat too, for this run.
+.SS What decides whether Pat is started
+The first of these that is given counts: the option \fB\-\-with\-pat\fP; the
+variable PATCC_WITH_PAT, set to true or false where patcc runs; the setting
+\fIStart Pat with patcc\fP. So the box of the setting can be empty while Pat
+was started all the same. The page and \fBpatcc settings\fP then say which is
+in force.
+.PP
+patcc starts Pat only when no Pat answers at Pat's address. It never starts a
+second one, and it never stops a Pat that it did not start.
+.SH "THE PAGE"
+.SS The bar at the top
+.TP
+The light next to the name
+Green: patcc, Hamlib and Pat are running. Yellow: Pat is not reachable, or
+changes are waiting for Pat. Red: Hamlib is not found, or patcc does not
+answer.
+.TP
+\fIOpen Pat\fP
+Opens Pat's page. It is there while Pat answers.
+.TP
+\fIAction\fP
+The menu. \fIAdd a radio\fP opens the form for a new radio. \fIStart Pat\fP
+starts Pat when none answers. \fIStop Pat\fP stops the Pat that patcc started.
+\fIApply to Pat\fP has Pat read its config again. \fIPatcc Settings\fP opens
+the settings of patcc. \fIAbout patcc\fP shows the version and the logo. An
+entry in grey cannot be chosen now.
+.SS The box under the bar
+It names the Hamlib in use and its folder, and Pat's address with one of
+these.
+.TP
+running, started by patcc
+patcc started this Pat and stops it when patcc stops.
+.TP
+running (not started by patcc)
+You started this Pat. patcc uses it and leaves it running.
+.TP
+not reachable
+No Pat answers at that address.
+.TP
+started by patcc, not reachable
+patcc started Pat and it does not answer yet, or no longer.
+.SS Adding a radio
+.TP
+\fIName\fP
+The name Pat will show for the rig.
+.TP
+\fIPort\fP
+The serial port of the radio. Choose from the list, or type one.
+.TP
+\fIRadio\fP
+The model. Type a few letters to search Hamlib's list. \fIShow test models\fP
+adds Hamlib's Dummy, which needs no radio.
+.TP
+\fISpeed\fP
+The serial speed. Leave it blank for the model's own.
+.TP
+\fIKeying\fP
+How the radio is keyed: by CAT command, by the RTS or the DTR line, or not at
+all.
+.TP
+\fIExtra arguments\fP
+More arguments for rigctld. Those that would change what patcc itself sets are
+refused.
+.TP
+\fILeave RTS and DTR as Hamlib sets them\fP
+For an interface that takes its power from these lines, and for models with
+hardware handshake. Otherwise patcc holds both lines off, except one chosen
+for keying, so that starting rigctld does not key the radio.
+.PP
+\fISave and start\fP starts the radio's rigctld. When the radio answers, its
+frequency appears and patcc adds the rig to Pat. Then choose the rig for a
+transport, such as VARA HF, on Pat's Configure page; the radio's row has a
+link to it. To let the modem key the radio, give the modem the address in the
+row. Or tick \fIPTT control\fP for the transport in Pat, and Pat keys through
+the rig.
+.SS The state of a radio
+.TP
+a frequency, or ready
+The radio answers.
+.TP
+starting
+rigctld was started and the radio has not answered yet. Wait a few seconds.
+.TP
+off
+You switched the radio off. Use the switch to turn it on.
+.TP
+radio unplugged
+The serial port is gone, and rigctld is stopped. Plug the radio in, and patcc
+starts it again.
+.TP
+port conflict
+Another program listens on the radio's TCP port. See PORT NUMBERS.
+.TP
+rigctld stopped
+rigctld ended. patcc starts it again after a pause. Open the row and read what
+rigctld printed.
+.TP
+not answering
+rigctld runs and the radio does not answer. Check the cable, the port, the
+model and the speed, and open the row to read what rigctld printed.
+.SS The radio in Pat
+.TP
+in Pat
+Pat has the rig, at this address.
+.TP
+in Pat, not applied yet
+The rig is written to Pat's config, and Pat has not read it yet. Press
+\fIApply to Pat\fP.
+.TP
+not in Pat
+Pat has no such rig. Press \fIAdd to Pat\fP in the row.
+.TP
+other address in Pat
+Pat has a rig of this name at another address. Press \fIAdd to Pat again\fP to
+give it this one.
+.TP
+Pat not reachable
+Pat does not answer. Start Pat.
+.PP
+The switch in a row turns the radio off and on. The arrow opens the row: there
+are \fIEdit\fP, \fIRestart\fP and \fIRemove\fP, the command that patcc runs,
+what rigctld printed last, and the log of this radio.
+.SS Other rigs in Pat
+Rigs that you added in Pat itself, such as a radio reached over the network.
+patcc lists them and never changes them.
+.SS Modem to Radio Bindings
+Under construction. The settings of the modems, and which radio each modem
+uses, will be here. Nothing can be set yet.
+.SS Patcc Settings
+The settings of patcc itself. Pat's own settings are on the Configure page of
+Pat.
+.TP
+\fIPat's address\fP
+Where patcc finds Pat, and where a Pat that patcc starts listens. Blank:
+http://localhost:8080.
+.TP
+\fIThe pat program\fP
+The program that patcc starts as Pat. Blank: the pat on the PATH.
+.TP
+\fIHamlib's folder\fP
+The folder with rigctl and rigctld. Press \fILook for Hamlib again\fP after
+changing it. Blank: wherever rigctld is found.
+.TP
+\fIFirst port number for rigctld\fP
+A new radio gets the first free TCP port from here upward. Blank: 4532.
+.TP
+\fIStart Pat with patcc\fP
+Starts Pat when patcc starts. Used the next time patcc starts.
+.PP
+A note under a field tells when a variable, or the option \-\-with\-pat, goes
+before that setting. The setting is still stored, and counts again when the
+variable or the option is gone.
+.SS Pat's output and Patcc Log
+\fIPat's output\fP is what the Pat that patcc started printed last. \fIPatcc
+Log\fP is what patcc did, and when, since it started. patcc changes no setting
+by itself, and everything it does by itself, such as starting a rigctld again,
+is written there.
+.SS The page as an app
+A browser can keep the page as an app of its own: \fIAdd to Dock\fP in Safari
+on a Mac, \fIAdd to Home Screen\fP on a phone, \fIInstall\fP or \fICreate
+shortcut\fP in Chrome. The app gets the logo of patcc. It is only a window on
+the page: the service must still be running.
+.SH "PORT NUMBERS"
+Each radio's rigctld listens on a TCP port of its own on this machine. The
+port is chosen when the radio is set up and then stays the same, because Pat
+and the modem are given that address.
+.PP
+If another program takes the port, the row says \fIport conflict\fP, in red.
+patcc does not choose another port by itself. Free the port, and patcc starts
+rigctld as soon as it is free; or press \fIChange port\fP and enter a number;
+or press \fIUse the next free port\fP. After a change, give the new address to
+a modem that keys through the old one. The rig in Pat is updated by patcc.
+.SH "PAT SESSIONS"
+Pat has to read its config again after a rig is added, changed or removed, and
+it cannot do that in the middle of a Winlink session. While Pat has a session,
+patcc writes the change to Pat's config and waits. The box under the bar then
+says that changes are waiting for Pat, with the button \fIApply to Pat\fP.
+Press it when the session is over.
+.PP
+Before anything that would disturb a session, such as stopping a radio or Pat,
+patcc asks first.
+.SH "A SECOND COPY FOR TRYING THINGS OUT"
+To try patcc without touching a Pat that you use, give patcc folders of its
+own and a Pat of its own. Set PATCC_CONFIG_DIR and PATCC_STATE_DIR to new,
+empty folders. Set PATCC_PAT_ADDR to an address where your own Pat does not
+listen, such as http://127.0.0.1:8085. Set PATCC_PAT_BIN to a small script
+that starts pat with folders of its own, by setting XDG_CONFIG_HOME,
+XDG_DATA_HOME and XDG_STATE_HOME: a pat that is started without them uses your
+real config, and empties your real log. Set the first port away from the ports
+of other radio programs, with \fBpatcc settings \-\-first\-port\fP. Then run
+\fBpatcc http \-\-with\-pat\fP.
+.PP
+Do not run \fBpatcc install\fP from such a copy: the service would not see the
+variables.
+.SH DIAGNOSTICS
+.TP
+The page says that patcc does not answer
+\fBpatcc http\fP is not running, or it runs at another address.
+.TP
+Hamlib not found
+Install Hamlib, or enter its folder in the red box and press \fILook for
+Hamlib again\fP.
+.TP
+A radio says not answering
+Open its row and read what rigctld printed. Check the cable, the serial port,
+the model and the speed.
+.TP
+The row says that Hamlib refused to hold RTS and DTR off
+The model uses hardware handshake. Tick \fILeave RTS and DTR as Hamlib sets
+them\fP with \fIEdit\fP.
+.TP
+rigctld says that the speed is not supported
+Enter a speed instead of the model's own.
+.TP
+The radio keys when rigctld starts
+Switch it off first. Then check the keying, and whether \fILeave RTS and DTR
+as Hamlib sets them\fP is ticked.
+.TP
+On Linux, the serial port cannot be opened
+Add your user to the group dialout, and log in again.
+.TP
+The page is refused by name
+Open it by IP address, as localhost, or by the machine's own name.
+.PP
+\fBpatcc log\fP, and \fBpatcc output\fP \fINAME\fP for one radio, show the
+same as the page.
+.SH SECURITY
+The page has no password. At 127.0.0.1 every user and program of the same
+machine can use it, and with it start programs and key radios. With \fBpatcc
+http \-a 0.0.0.0:8090\fP everyone who can reach the machine can do that: do it
+only on a network that you trust. Pat's address 0.0.0.0 makes a Pat that patcc
+starts answer the whole network, also without a password.
+.PP
+You are responsible for what your station transmits. Keep the radio on a dummy
+load until the keying works as you expect.
+.SH "SEE ALSO"
+patcc(1), pat(1), rigctld(1)

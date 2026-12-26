@@ -4,8 +4,24 @@ patcc ("Pat command and control") is a companion for [Pat](https://github.com/la
 client. It sets up and runs Hamlib's `rigctld` for each radio and adds it to Pat as a rig. Start with
 `README.md`.
 
-**Status (2026-12-26): first version; not yet tried with a real radio.** `docs/checklist.md` is the list of
+**Status (2026-12-26): first version; not yet tried with a real radio.** `CHECKLIST.md` is the list of
 checks to do by hand. Commit and push only when the owner asks.
+
+The manual for operators is the two pages in `man/`, `patcc.1` and `patcc-http.1`. When the page, a command or a
+setting changes, change them, the README and the texts of `patcc help` (`internal/cli/helptext.go`) with it.
+`mandoc -T lint man/*.1` must print nothing.
+
+Documents are placed as in Pat's repo: manual pages in `man/`, the other documents at the top, and no `docs`
+folder.
+
+The page follows Pat's own pages: Pat's menu bar with the status light and the Action menu, Pat's stylesheet for
+colours and fonts, and notes under fields as on Pat's Configure page. Look at Pat's `web/src` before adding to it.
+
+The logo is the drawing `internal/web/static/patcc_logo.svg`. The PNG files beside it are made from it and must
+be made again when it changes: `rsvg-convert -w 512 -h 512` gives `patcc_logo.png`, the same with 192 gives
+`patcc_logo_192.png`, and the drawing without its `clip-path` attribute gives `patcc_icon.png` at 512, the
+square one for systems that cut an app's icon themselves. `manifest.json` names them for a browser that keeps
+the page as an app.
 
 ## Commands
 

@@ -5,9 +5,13 @@
 > **Status: first version; not yet tried with a real radio.** The automated tests run it against Hamlib's
 > Dummy radio, and the part that talks to Pat also against Pat's own program on macOS. Not tried so far: a
 > real radio, Windows and Linux by hand, and starting at login on a real machine. Make the first tries with a
-> dummy load; the [checklist](docs/checklist.md) goes through them step by step.
+> dummy load; the [checklist](CHECKLIST.md) goes through them step by step.
 
 patcc is an independent project. It is not part of Pat and is not endorsed by the Pat project.
+
+The manual is two pages in [`man/`](man), as in Pat's own repo: `man ./man/patcc.1` shows the commands, the
+variables and the files, and `man ./man/patcc-http.1` the service and its page, and what to do when something is
+wrong.
 
 ## Why
 
@@ -64,7 +68,8 @@ On Windows the program is `patcc.exe`. In the commands below, `patcc` stands for
 Leave `patcc http` running and open <http://127.0.0.1:8090/>. Press **Add a radio**, choose the serial port
 and the model, and press **Save and start**. When the radio answers, its frequency appears and the rig is
 added to Pat. Then choose the rig for VARA HF, or for another transport, on Pat's Configure page. Ctrl-C stops
-patcc and every `rigctld` it started.
+patcc and every `rigctld` it started. Starting and stopping Pat, and **About**, are in the **Action** menu at the
+top of the page.
 
 To look around without a radio, tick **Show test models** in the form and choose Hamlib's Dummy, or run
 `patcc add Test --model 1`. This also adds a rig named Test to Pat; removing the radio takes it out again.
@@ -95,7 +100,7 @@ where nobody logs in, use `patcc install --boot`.
 | `patcc uninstall` | No longer start the service at login |
 | `patcc version` | Print the version |
 
-`patcc help COMMAND` shows how to use a command, and `patcc COMMAND --help` its options too. All but `http`,
+`patcc help COMMAND` tells what a command does, and `patcc COMMAND --help` lists its options too. All but `http`,
 `install`, `uninstall`, `version` and `help` talk to the running service, but `models` and `ports` work
 without it too. They take `--addr ADDRESS` if the service is not at the usual address, and `--json`. The exit
 status is 0 for done, 1 for could not, and 2 for a wrong command line.
@@ -107,8 +112,9 @@ or does not say whether it has one. `--yes` answers yes in advance. Without a te
 ## Environment variables
 
 For Pat's address and program, Hamlib's folder, the first port and starting Pat, the page and `patcc settings`
-have settings too. A variable goes before the setting. A service started by `patcc install` does not see the
-variables of your terminal.
+have settings too. A variable goes before the setting; `patcc settings` then shows the variable's value and
+names the variable. The variables that count are those of the running service: one started by `patcc install`
+does not see the variables of your terminal.
 
 | Variable | Meaning | If not set |
 | --- | --- | --- |

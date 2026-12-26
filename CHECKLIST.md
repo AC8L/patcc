@@ -13,7 +13,7 @@ the Hamlib version and the radio, and everything that differs.
   the reason afterwards.
 - Make a copy of Pat's `config.json`.
 - If other programs on the machine already use TCP ports near 4532, set another **First port number** under
-  **Settings** on the page before you add a radio.
+  **Patcc Settings** on the page before you add a radio.
 
 `patcc` below stands for the program you built. NAME is the name you give the radio.
 
@@ -96,8 +96,8 @@ Leave the radio with the settings that you use, and with the box not ticked unle
    **See:** one line for each thing done so far, with the time: starts, stops, the conflict, the changes in Pat.
 3. Run `patcc settings`, then `patcc settings --first-port 4600`, and `patcc settings --first-port 0` to go back
    to the usual number. If you had set another first port, give that one instead of 0.
-   **See:** each prints the settings, and only the first port changes. The page shows the same under **Settings**
-   when you open them again.
+   **See:** each prints the settings, and only the first port changes. The page shows the same under
+   **Patcc Settings** when you open them again.
 4. Run `patcc hamlib rescan`.
    **See:** it prints Hamlib's version and folder, as at the top of the page. The radio goes on running.
 
@@ -107,7 +107,7 @@ Leave the radio with the settings that you use, and with the box not ticked unle
    something with **Edit**, use the switch, and run `patcc move NAME`. Answer No each time.
    **See:** each asks first and says that Pat is in a Winlink session. After No nothing has changed, and the
    session goes on.
-2. If patcc started Pat (step 8.2), press **Stop Pat** during a session and answer No.
+2. If patcc started Pat (step 8.2), choose **Stop Pat** in the **Action** menu during a session and answer No.
    **See:** it asks first, and Pat goes on.
 3. During a session, add a Dummy radio (`patcc add Test --model 1`).
    **See:** the rig is written to Pat, but Pat is not reloaded. After the session, press **Apply to Pat**: the

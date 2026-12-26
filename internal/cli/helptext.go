@@ -1,0 +1,148 @@
+package cli
+
+// more is what "patcc help COMMAND" tells of a command after its one line.
+// Its lines fit a terminal of 80 columns.
+var more = map[string]string{
+	"help": `Without a command it lists the commands. With one, it tells what that
+command does.`,
+
+	"version": `Prints the version of this patcc program. It does not ask the service.`,
+
+	"http": `Runs the service until it is stopped, with Ctrl-C in its terminal. The page
+and every other command only talk to this one. When it stops, it stops every
+rigctld that it started, and the Pat that it started.
+
+-a ADDRESS, or the variable PATCC_ADDR, is where the page is served:
+127.0.0.1:8090 if neither is given. On 127.0.0.1 only this machine can open
+the page. The page has no password, so give another address only on a network
+that you trust.
+
+--with-pat starts Pat too, for this run. Without it PATCC_WITH_PAT counts if
+it is set, to true or false, and after that the setting "Start Pat with
+patcc". A Pat that already answers is left as it is, and no second one is
+started.
+
+Only one patcc can run with the same config or state folder.`,
+
+	"install": `Makes "patcc http" start by itself when you log in: with launchd on macOS and
+with systemd on Linux. On Linux, --boot starts it when the machine starts,
+before anyone logs in, as on a Raspberry Pi with no screen. On Windows nothing
+is installed, and the command tells how to set it up by hand.
+
+--with-pat and -a ADDRESS are for the service, as with "patcc http". The
+service does not see the PATCC_ variables of this terminal: use the settings
+instead.
+
+Run it from where the program is to stay; a program in a temporary folder is
+refused. "patcc uninstall" undoes it.`,
+
+	"uninstall": `Undoes "patcc install": the service no longer starts by itself. The radios
+and the settings stay.`,
+
+	"status": `Shows which Hamlib is in use, where Pat is and whether it answers, and a line
+for each radio: its model, its serial port, the address of its rigctld,
+whether it is ready, whether it is a rig in Pat, and its frequency.`,
+
+	"models": `Lists the radio models of the installed Hamlib with their numbers; with TEXT,
+those whose maker or name contains it. "patcc add --model" takes the number,
+or text from the name. It works without the service too.`,
+
+	"ports": `Lists the serial ports of this machine by name. It opens none of them. It
+works without the service too.`,
+
+	"add": `Sets up a radio under NAME and starts a rigctld for it. When the radio
+answers, patcc adds it to Pat as a rig of that name.
+
+--model is Hamlib's number of the radio, or text from its name; "patcc
+models" lists them. --port is the serial port; "patcc ports" lists them.
+Hamlib's Dummy, model 1, needs no port and is good for a first look.
+
+--speed is the serial speed; 0, the usual, is the model's own. --keying says
+how the radio is keyed: by CAT command (cat), by the RTS or the DTR line, or
+not at all (none). --tcp-port is the port of the radio's rigctld; without it
+patcc takes the first free one from the first port upward. The radio then
+keeps its port.
+
+RTS and DTR are held off when rigctld starts, except a line chosen for
+keying. --leave-lines leaves them as Hamlib sets them; a model with hardware
+handshake needs this. --extra gives more arguments to rigctld; those that
+would change what patcc itself sets are refused.
+
+Example: patcc add IC7300 --model 3073 --port /dev/ttyUSB0`,
+
+	"edit": `Changes what is given and leaves the rest as it is, with the options of
+"patcc add". --rename gives the radio a new name, in Pat too. The radio's
+rigctld is then started again.
+
+It asks first while Pat has a Winlink session, or does not say whether it has
+one; --yes answers in advance.`,
+
+	"remove": `Stops the radio's rigctld, forgets the radio and takes its rig out of Pat.
+It always asks first; --yes answers in advance.`,
+
+	"on": `Starts the radio's rigctld again after "patcc off", and keeps it running.`,
+
+	"off": `Stops the radio's rigctld and leaves it stopped, also when patcc starts the
+next time. The radio stays set up, and its rig stays in Pat. "patcc on"
+starts it again.
+
+It asks first while Pat has a Winlink session, or does not say whether it has
+one; --yes answers in advance.`,
+
+	"restart": `Stops the radio's rigctld and starts it again with the same values, as after
+a change at the radio itself.
+
+It asks first while Pat has a Winlink session, or does not say whether it has
+one; --yes answers in advance.`,
+
+	"move": `Gives the radio's rigctld another TCP port, and its rig in Pat the new
+address. --to PORT names the port; without it patcc takes the next free one.
+
+patcc never moves a radio by itself. This is the way out when another program
+has taken the radio's port and cannot give it up. A modem that keys through
+the old address has to be given the new one too.
+
+It asks first while Pat has a Winlink session, or does not say whether it has
+one; --yes answers in advance.`,
+
+	"output": `Shows the last lines that the radio's rigctld printed. Look here first when a
+radio does not start or does not answer.`,
+
+	"log": `Shows what patcc did since it started, the oldest line first; with NAME, only
+what concerns that radio. -n N shows the newest N lines only.
+
+Earlier runs are in the file patcc.log in patcc's state folder.`,
+
+	"pat": `Without a word after it, it shows where Pat is, whether it answers, whether
+patcc started it, and whether it has a Winlink session.
+
+  start     starts Pat, if none answers at Pat's address
+  stop      stops the Pat that patcc started; patcc stops no other Pat. It
+            asks first while Pat has a Winlink session; --yes answers
+  add NAME  gives Pat the radio NAME as a rig, as when Pat was not running
+            when the radio first answered
+  apply     has Pat read its config again, for changes that waited for the
+            end of a session`,
+
+	"settings": `Without options it shows the settings as they are in force. A variable of
+the running service, or its option --with-pat, goes before a setting: the
+line then shows that value, says where it comes from, and gives the stored
+setting after it.
+
+With options it changes those settings and leaves the others. A blank value,
+as in --pat-bin "", and --first-port 0 go back to the usual, and
+--with-pat=false no longer starts Pat.
+
+While a Pat that patcc started is running, a new address or program for Pat
+is used only when Pat is started the next time. A new folder for Hamlib is
+used after "patcc hamlib rescan", and a new first port for the next radio
+that is added.`,
+
+	"hamlib": `"patcc hamlib rescan" looks for Hamlib's rigctl and rigctld again and reads
+the list of radio models: in the folder of the setting, or of
+PATCC_HAMLIB_DIR, and else wherever rigctld is found. Use it after installing
+Hamlib or changing its folder.
+
+A rigctld that runs goes on running. Radios that waited for Hamlib are
+started.`,
+}

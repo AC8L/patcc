@@ -86,7 +86,7 @@ func (c *cmdline) parse(args []string, least, most int) (rest []string, code int
 	err := c.flags.Parse(args)
 	switch {
 	case errors.Is(err, pflag.ErrHelp):
-		runHelp(c.env, []string{c.name})
+		printHelp(c.env, c.name)
 		if flags := c.flags.FlagUsages(); flags != "" {
 			fmt.Fprintf(c.env.Stdout, "\n%s", flags)
 		}

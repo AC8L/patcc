@@ -65,3 +65,44 @@ func TestExtraArguments(t *testing.T) {
 		}
 	}
 }
+
+// "patcc help COMMAND" says more than the one line of the list, in lines that
+// fit a terminal, and where the options are.
+func TestHelpTellsMore(t *testing.T) {
+	for name := range commands {
+		c, out, _ := run("help", name)
+		if c != 0 || more[name] == "" || !strings.Contains(out, more[name]) {
+			t.Errorf("help %s: code %d, out %q, wants the text of more[%q]", name, c, out, name)
+		}
+		for _, line := range strings.Split(more[name], "\n") {
+			if len(line) > 80 {
+				t.Errorf("help %s: a line of %d characters: %q", name, len(line), line)
+			}
+		}
+		if hasOptions := name != "help" && name != "version" && name != "uninstall"; hasOptions != strings.Contains(out, `"patcc `+name+` --help" lists the options.`) {
+			t.Errorf("help %s: %q names the options: want %v", name, out, hasOptions)
+		}
+	}
+	for name := range more {
+		if _, ok := commands[name]; !ok {
+			t.Errorf("more[%q] is for no command", name)
+		}
+	}
+	_, out, _ := run("help", "http")
+	for _, want := range []string{"--with-pat", "PATCC_WITH_PAT", "Ctrl-C", "127.0.0.1:8090"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("help http: %q lacks %q", out, want)
+		}
+	}
+	_, out, _ = run("help")
+	for _, want := range []string{"patcc help COMMAND", "man ./man/patcc.1", "github.com/AC8L/patcc"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("help: %q lacks %q", out, want)
+		}
+	}
+	// With --help the options follow, so they are not pointed to.
+	_, out, _ = run("status", "--help")
+	if !strings.Contains(out, more["status"]) || strings.Contains(out, "lists the options") || !strings.Contains(out, "--json") {
+		t.Errorf("status --help: %q", out)
+	}
+}
