@@ -10,6 +10,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -58,6 +60,12 @@ type model struct {
 // An action may take half a minute, so a server using this handler must not set
 // a WriteTimeout shorter than that.
 func New(svc *service.Service, version string) http.Handler {
+	hostname, _ := os.Hostname() // without it, an address or localhost still does
+	return newHandler(svc, version, hostname)
+}
+
+// newHandler is New on a machine called hostname.
+func newHandler(svc *service.Service, version, hostname string) http.Handler {
 	s := server{svc: svc, version: version}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/state", s.state)
@@ -93,7 +101,34 @@ func New(svc *service.Service, version string) http.Handler {
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		mux.ServeHTTP(w, r)
 	})
-	return protection.Handler(limited)
+	return checkHost(hostname, protection.Handler(limited))
+}
+
+// checkHost passes on only requests whose Host names this machine in a way that
+// no other site can: by an address, as localhost or by hostname. A page of
+// another site whose name has been pointed at this machine (DNS rebinding)
+// passes the cross-origin protection, but still sends its own name.
+func checkHost(hostname string, next http.Handler) http.Handler {
+	names := []string{"localhost"}
+	if hostname != "" {
+		short := strings.TrimSuffix(strings.ToLower(hostname), ".local")
+		first, _, _ := strings.Cut(hostname, ".")
+		names = append(names, short, short+".local", first)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, err := net.SplitHostPort(r.Host)
+		if err != nil { // no port
+			host = strings.TrimSuffix(strings.TrimPrefix(r.Host, "["), "]")
+		}
+		_, err = netip.ParseAddr(host)
+		ours := func(name string) bool { return strings.EqualFold(host, name) }
+		if host == "" || err != nil && !slices.ContainsFunc(names, ours) {
+			writeError(w, http.StatusForbidden, "forbidden",
+				"patcc does not answer to this name; open the page by IP address, by localhost or by this machine's name")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // page serves the embedded files.
