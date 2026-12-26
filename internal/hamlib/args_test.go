@@ -55,6 +55,7 @@ func TestCheckExtraAllowed(t *testing.T) {
 	for _, extra := range []string{
 		"", "--vfo", "-v -v", "-vvv", "--set-conf=timeout=500", "-C timeout=500",
 		"--civaddr=0x94", "-c 0x94", "--set-conf=timeout=500,retry=2",
+		"--set-conf=post_write_delay=5", "--set-conf=xrts_state=ON",
 	} {
 		for _, leaveLines := range []bool{false, true} {
 			if err := CheckExtra(extra, leaveLines); err != nil {
@@ -138,5 +139,68 @@ func TestCheckExtraOwnConfNames(t *testing.T) {
 				t.Errorf("CheckExtra(%q, %v) = %v, want an error naming %q", c.extra, leaveLines, err, c.word)
 			}
 		}
+	}
+}
+
+func wantRejected(t *testing.T, extra string, leaveLines bool, parts ...string) {
+	t.Helper()
+	err := CheckExtra(extra, leaveLines)
+	if err == nil {
+		t.Errorf("CheckExtra(%q, %v) = nil, want an error", extra, leaveLines)
+		return
+	}
+	for _, part := range parts {
+		if !strings.Contains(err.Error(), part) {
+			t.Errorf("CheckExtra(%q, %v) = %v, want it to contain %q", extra, leaveLines, err, part)
+		}
+	}
+}
+
+// Hamlib also takes a setting's number for its name, so only names pass.
+func TestCheckExtraConfNamesAreNames(t *testing.T) {
+	const advice = "not numbers"
+	for _, c := range []struct{ extra, word, why string }{
+		{"--set-conf=1073741854=RTS", "1073741854=RTS", advice},
+		{"-C 0x4000001f=/dev/x", "0x4000001f=/dev/x", advice},
+		{"-C0x4000001e=RTS", "-C0x4000001e=RTS", ""},
+		{"-C0x4000001f=/dev/x", "-C0x4000001f=/dev/x", ""},
+		{"--set-conf=1073741844=9600", "1073741844=9600", advice},
+		{"--set-conf=1073741849=ON", "1073741849=ON", advice},
+		{"--set-conf=timeout=500,1073741850=ON", "1073741850=ON", advice},
+		{"--set-conf==ON", "--set-conf==ON", advice},
+		{"--set-conf=timeout", "--set-conf=timeout", advice},
+		{"--set-conf=timeout=500,", "--set-conf=timeout=500,", advice},
+		{"--set-conf", "--set-conf", advice},
+		{"-C -5=1", "-5=1", advice},
+		{"--set-conf=010=1", "010=1", advice},
+		{"--set-conf=+5=1", "+5=1", advice},
+		{"--set-conf=Timeout=500", "Timeout=500", advice},
+	} {
+		for _, leaveLines := range []bool{false, true} {
+			wantRejected(t, c.extra, leaveLines, c.word, c.why)
+		}
+	}
+}
+
+func TestCheckExtraCarrierDetect(t *testing.T) {
+	for _, c := range []struct{ extra, word string }{
+		{"-d /dev/x", "-d"},
+		{"--dcd-file=/dev/x", "--dcd-file=/dev/x"},
+		{"-D RTS", "-D"},
+		{"--dcd-type=RTS", "--dcd-type=RTS"},
+		{"-vD", "-vD"},
+		{"--dcd-f=/dev/x", "--dcd-f=/dev/x"},
+	} {
+		for _, leaveLines := range []bool{false, true} {
+			wantRejected(t, c.extra, leaveLines, c.word)
+		}
+	}
+}
+
+func TestCheckExtraLineNamesAreExact(t *testing.T) {
+	const both = "--set-conf=rts_state=ON,dtr_state=OFF"
+	wantRejected(t, both, false, both)
+	if err := CheckExtra(both, true); err != nil {
+		t.Errorf("CheckExtra(%q, true) = %v, want nil", both, err)
 	}
 }

@@ -2,6 +2,7 @@ package hamlib
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -53,36 +54,50 @@ func Args(a RigArgs) []string {
 }
 
 // The options patcc sets itself, which extra arguments may therefore not give.
-const ownShort = "mrsTtPp"
+const ownShort = "mrsTtPpdD"
 
 var ownLong = []string{
 	"--model", "--rig-file", "--serial-speed", "--listen-addr", "--port",
-	"--ptt-type", "--ptt-file",
+	"--ptt-type", "--ptt-file", "--dcd-type", "--dcd-file",
 }
 
 // The same settings under the names --set-conf takes.
 var ownConf = []string{"ptt_type", "ptt_pathname", "rig_pathname", "serial_speed"}
 
-// namesOwnConf reports whether a --set-conf value, a comma-separated list of
-// name=value, sets one of ownConf.
-func namesOwnConf(conf string) bool {
+// The line states, which extra arguments may set only if LeaveLines is set.
+var lineConf = []string{"rts_state", "dtr_state"}
+
+// Hamlib also takes a setting's number, in any base, where it takes its name.
+var confName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// confRefusal says why a --set-conf value, a comma-separated list of
+// name=value, is not allowed. It returns "" if it is.
+func confRefusal(conf string, leaveLines bool) string {
 	for setting := range strings.SplitSeq(conf, ",") {
-		name, _, _ := strings.Cut(setting, "=")
-		if slices.Contains(ownConf, strings.TrimSpace(name)) {
-			return true
+		name, _, found := strings.Cut(setting, "=")
+		name = strings.TrimSpace(name)
+		switch {
+		case !found || !confName.MatchString(name):
+			return "each setting must be name=value, with conf names written as names, not numbers"
+		case slices.Contains(ownConf, name):
+			return "patcc sets the keying line, the device and the speed itself"
+		case !leaveLines && slices.Contains(lineConf, name):
+			return "patcc holds RTS and DTR off unless the radio is set to leave the lines alone"
 		}
 	}
-	return false
+	return ""
 }
 
 // CheckExtra reports the first word of extra arguments that would set what
-// patcc sets itself: the radio, its device and speed, the keying line, where
-// rigctld listens and, unless leaveLines is set, the state of RTS and DTR.
+// patcc sets itself: the radio, its device and speed, the keying and carrier
+// detect lines, where rigctld listens and, unless leaveLines is set, the state
+// of RTS and DTR.
 // Args does not call it; check when a radio is saved.
 func CheckExtra(extra string, leaveLines bool) error {
 	words := strings.Fields(extra)
 	for i, word := range words {
 		var conf string // what the word hands to --set-conf
+		var setsConf bool
 		switch {
 		case word == "--":
 			return fmt.Errorf("extra argument %q is not allowed: it ends the options", word)
@@ -95,7 +110,7 @@ func CheckExtra(extra string, leaveLines bool) error {
 				return fmt.Errorf("extra argument %q is not allowed: patcc sets that option itself", word)
 			}
 			if short("--set-conf") {
-				conf = value
+				setsConf, conf = true, value
 				if !attached && i+1 < len(words) {
 					conf = words[i+1]
 				}
@@ -104,24 +119,22 @@ func CheckExtra(extra string, leaveLines bool) error {
 		case strings.HasPrefix(word, "-"):
 			// Several options may share one word, so every letter counts.
 			if strings.ContainsAny(word[1:], ownShort) {
-				return fmt.Errorf("extra argument %q is not allowed: patcc sets -m, -r, -s, -T, -t, -P and -p itself "+
+				return fmt.Errorf("extra argument %q is not allowed: patcc sets -m, -r, -s, -T, -t, -P, -p, -d and -D itself "+
 					"(write an option and its value as separate words)", word)
 			}
 			if _, value, found := strings.Cut(word[1:], "C"); found {
-				conf = value
+				setsConf, conf = true, value
 				if conf == "" && i+1 < len(words) {
 					conf = words[i+1]
 				}
 			}
 		}
 
-		var why string
-		switch {
-		case namesOwnConf(conf):
-			why = "patcc sets the keying line, the device and the speed itself"
-		case !leaveLines && (strings.Contains(conf, "rts_state") || strings.Contains(conf, "dtr_state")):
-			why = "patcc holds RTS and DTR off unless the radio is set to leave the lines alone"
-		default:
+		if !setsConf {
+			continue
+		}
+		why := confRefusal(conf, leaveLines)
+		if why == "" {
 			continue
 		}
 		given := word
