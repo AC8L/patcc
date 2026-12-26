@@ -45,8 +45,10 @@ func Unit(p Params) string {
 	if p.Path != "" {
 		environment = "Environment=" + quote("PATH="+p.Path) + "\n"
 	}
-	// KillMode=mixed: only patcc is signalled, so that it can unkey each radio
-	// before it stops that radio's rigctld.
+	// KillMode=process: at a stop only patcc is signalled, and it unkeys each radio
+	// before it stops that radio's rigctld. When patcc has died unexpectedly, its
+	// programs stay; at its next start it unkeys and stops each rigctld that was
+	// left, and leaves Pat running.
 	return fmt.Sprintf(`[Unit]
 Description=patcc, which runs rigctld for Pat
 
@@ -54,7 +56,7 @@ Description=patcc, which runs rigctld for Pat
 ExecStart=%s
 Restart=on-failure
 RestartSec=5
-KillMode=mixed
+KillMode=process
 TimeoutStopSec=%d
 %s
 [Install]

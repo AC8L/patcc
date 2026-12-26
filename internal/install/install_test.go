@@ -138,7 +138,7 @@ func TestUnit(t *testing.T) {
 	s := Unit(Params{Exe: "/opt/patcc", Path: "/usr/local/bin:/usr/bin"})
 	hasLines(t, s,
 		"[Service]", `ExecStart="/opt/patcc" http`, "Restart=on-failure", "RestartSec=5",
-		"KillMode=mixed", "TimeoutStopSec=45", `Environment="PATH=/usr/local/bin:/usr/bin"`,
+		"KillMode=process", "TimeoutStopSec=45", `Environment="PATH=/usr/local/bin:/usr/bin"`,
 		"[Install]", "WantedBy=default.target")
 }
 
