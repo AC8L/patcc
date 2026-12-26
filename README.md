@@ -25,11 +25,13 @@ service.
 - A web page in Pat's look, and a command line that can do everything the page can.
 - Choose a radio model from the list of the installed Hamlib, a serial port, the speed and how the radio
   is keyed.
-- Start one `rigctld` per radio on its own local port, taking the next free port when one is busy, restart
-  it if it stops, and stop it when the radio is unplugged or patcc exits.
+- Start one `rigctld` per radio on its own local port, restart it if it stops, and stop it when the radio
+  is unplugged or patcc exits. The port is the next free one when the radio is set up and then stays the
+  same. If something else takes it, the page shows the conflict and lets you choose another port.
 - Add each radio to Pat as a rig through Pat's own HTTP API, without touching anything else in Pat's
   config.
 - Run by itself next to a Pat that is already running, or start Pat together with itself.
+- Keep a log of everything it does. patcc changes no setting by itself.
 - Stay small enough for a Raspberry Pi Zero 2 W: one program with nothing else to install but Hamlib.
 
 Planned commands include `patcc http` (run the service, as `pat http` runs Pat), `patcc status`,
@@ -37,11 +39,26 @@ Planned commands include `patcc http` (run the service, as `pat http` runs Pat),
 
 ## Not in the first version
 
-- Modems (VARA, XARA, ARDOP) and their sound cards.
-- Radios behind a TCI server.
+- Modems (VARA, XARA, ARDOP) and their sound cards, and radios behind a TCI server. Both are planned; see
+  below.
+- Setting up radios reached over the network. Add such a radio in Pat itself; patcc lists it and leaves it
+  as it is.
 - A menu entry inside Pat, which would need a change in Pat.
 - Passwords or encryption. patcc and every `rigctld` it starts listen on this machine only by default. On a
   Raspberry Pi with no screen the page can be opened to the local network, as Pat's can, on a network you trust.
+
+## After the first version
+
+Planned, in this order:
+
+1. **Radios behind a TCI server.** patcc runs [tciadapter](https://github.com/ftl/tciadapter) for such a
+   radio, as it runs `rigctld` for a serial one, so that Pat can tune it.
+2. **Audio for TCI radios.** Moving a TCI radio's receive and transmit audio to and from local sound
+   devices, on macOS, Windows and Linux, so that a modem can use that radio.
+3. **Modems.** Setting up VARA, ARDOP and other modems, and starting them when a connection needs them.
+
+From the modem step on, every radio, local or remote, is to be added in patcc, because patcc will then set
+up the modems as well as Pat.
 
 ## Requirements (planned)
 
