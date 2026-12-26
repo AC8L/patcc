@@ -9,42 +9,69 @@ body {
   margin-bottom: 30px;
 }
 
-/* Pat's own pages make room for a fixed bar. This one scrolls with the page,
-   as it can be several lines high on a phone. */
-body > .container {
-  padding-top: 0;
-}
-
 /* On this page red means trouble, so names of programs are not red.
    (:root, as Pat's dark theme has it.) */
 :root code {
   color: inherit;
 }
 
-/* The top */
-#top > .container {
+/* The top: Pat's bar. The name is the page's heading and looks as Pat's call
+   sign does. What the name stands for is under it, in small letters, so that
+   it is not taken for an entry of the menu. */
+.navbar-brand {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  justify-content: center;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+#top-name {
+  display: flex;
   align-items: center;
-  gap: 6px 20px;
-  margin-bottom: 0;
-  padding-top: 10px;
-  padding-bottom: 10px;
-}
-
-#top > .container::before,
-#top > .container::after {
-  content: none;
-}
-
-.top-name {
+  gap: 5px;
   margin: 0;
   font-size: 18px;
+  font-weight: normal;
+  line-height: 20px;
 }
 
-.top-state {
-  flex: 1 1 260px;
-  min-width: 0;
+#top-about {
+  margin: 0 0 0 15px; /* under the name, past the light */
+  font-size: 12px;
+  line-height: 14px;
+}
+
+/* Shows a state and takes no click. In the middle of the name's line by the
+   rule above, so that it is at the same place in every browser. */
+#status-light {
+  margin: 0;
+  cursor: default;
+  pointer-events: none;
+}
+
+.dropdown-menu > .disabled > a {
+  pointer-events: none;
+}
+
+/* What Hamlib and Pat are doing */
+#status {
+  overflow-wrap: anywhere;
+}
+
+#status > div + div {
+  margin-top: 4px;
+}
+
+/* The bar stays at the top, so what the menu leads to stops below it. */
+#add,
+#settings {
+  scroll-margin-top: 65px;
+}
+
+/* A note under a field, as on Pat's Configure page. */
+.form-text {
+  display: block;
   overflow-wrap: anywhere;
 }
 
@@ -56,6 +83,12 @@ summary {
 
 summary::-webkit-details-marker {
   display: none;
+}
+
+/* On the baseline the arrow makes its line a pixel taller in Safari than in
+   Chrome. At the top of the line it is at the same place in both. */
+summary .glyphicon-chevron-right {
+  vertical-align: top;
 }
 
 details[open] > summary .glyphicon-chevron-right,
@@ -289,6 +322,12 @@ dialog p {
 }
 
 @media (prefers-color-scheme: dark) {
+  /* Pat's dark theme has no entry of a menu that cannot be chosen. */
+  :root .navbar-default .navbar-nav .open .dropdown-menu > .disabled > a,
+  :root .dropdown-menu > .disabled > a {
+    color: #7d8087;
+  }
+
   .switch {
     background-color: #6b6e75;
   }
@@ -311,4 +350,9 @@ dialog p {
   dialog.modal-content::backdrop {
     background-color: rgba(0, 0, 0, 0.65);
   }
+}
+
+/* The picture in the About box, as wide as Pat's is in its own. */
+#logo {
+  margin-bottom: 15px;
 }

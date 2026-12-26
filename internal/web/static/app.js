@@ -228,6 +228,7 @@ async function ask() {
     note($('no-answer'), state === null
       ? `${error.message}. Is it running?`
       : `${error.message} since ${noAnswer}. What is shown below is from before that.`);
+    renderLight();
     return false;
   }
   noAnswer = '';
@@ -325,16 +326,40 @@ function patText(p) {
     (p.session ? ', in a Winlink session' : '');
 }
 
+// setItem makes an entry of the Action menu one that can be chosen, or not.
+function setItem(id, enabled) {
+  $(id).parentElement.classList.toggle('disabled', !enabled);
+  setAttr($(id), 'aria-disabled', String(!enabled));
+}
+
+// renderLight colours the light next to the name, as Pat's page does: red when
+// patcc cannot work, yellow when Pat needs a look, and green otherwise.
+function renderLight() {
+  let [colour, text] = ['success', 'patcc, Hamlib and Pat are running'];
+  if (state === null || noAnswer) [colour, text] = ['danger', 'patcc does not answer'];
+  else if (state.hamlib.error) [colour, text] = ['danger', 'Hamlib not found'];
+  else if (!state.pat.reachable) [colour, text] = ['warning', 'Pat is not reachable'];
+  else if (state.pat.needs_apply) [colour, text] = ['warning', 'Changes are waiting for Pat'];
+  const light = $('status-light');
+  setClass(light, `btn status-light btn-${colour}`);
+  setAttr(light, 'aria-label', text);
+  setAttr(light, 'title', text);
+}
+
 function renderTop() {
   const { hamlib, pat: p } = state;
+  renderLight();
   setText($('hamlib-state'), hamlib.error ? 'Hamlib not found' : `Hamlib ${hamlib.version} in ${hamlib.dir}`);
   setClass($('hamlib-state'), hamlib.error ? 'text-danger' : '');
   setText($('pat-state'), `Pat at ${p.addr.replace(/^\w+:\/\//, '')}: ${patText(p)}`);
   setLink($('pat-link'), '/');
-  show($('pat-start'), !p.reachable && !p.started);
-  show($('pat-stop'), p.started);
-  show($('pat-apply'), p.needs_apply);
-  for (const id of ['pat-start', 'pat-stop', 'pat-apply']) $(id).disabled = pat.busy !== '';
+  const free = pat.busy === '';
+  setItem('menu-add', !hamlibMissing());
+  setItem('pat-start', free && !p.reachable && !p.started);
+  setItem('pat-stop', free && p.started);
+  setItem('pat-apply', free && p.needs_apply);
+  show($('pat-waits'), p.needs_apply);
+  $('pat-apply-now').disabled = !free;
   note($('pat-busy'), pat.busy);
   note($('pat-error'), pat.error);
   show($('pat-output'), p.output.length > 0);
@@ -918,6 +943,16 @@ function fillSettings(s) {
   f.hamlib_dir.value = s.hamlib_dir;
   f.first_port.value = s.first_port || '';
   f.with_pat.checked = s.with_pat;
+  // What goes before a setting where patcc runs is told under its field.
+  for (const el of $('settings-form').querySelectorAll('[data-over]')) {
+    const name = el.dataset.over;
+    const value = s.env[name];
+    let text = value ? `${name} is set where patcc runs and goes before this setting: ${value}` : '';
+    if (name === 'PATCC_WITH_PAT' && s.with_pat_option) {
+      text = 'patcc was started with --with-pat, which goes before this setting: Pat is started with patcc.';
+    }
+    note(el, text);
+  }
   settings.loaded = true;
 }
 
@@ -975,6 +1010,83 @@ async function findHamlib() {
   if ($('settings').open) loadSettings();
 }
 
+// ---- The menu ----
+
+function setMenuOpen(open) {
+  $('action').classList.toggle('open', open);
+  setAttr($('action-toggle'), 'aria-expanded', String(open));
+}
+
+// setBarOpen opens and closes the bar's entries on a narrow screen, where the
+// button with the three lines stands for them.
+function setBarOpen(open) {
+  $('menu').classList.toggle('in', open);
+  $('menu-toggle').classList.toggle('collapsed', !open);
+  setAttr($('menu-toggle'), 'aria-expanded', String(open));
+}
+
+const menuItems = () => [...$('action-menu').querySelectorAll('li:not(.disabled) > a')];
+
+// menuKey moves through the open menu with the arrow keys and closes it with
+// Escape.
+function menuKey(event) {
+  const open = $('action').classList.contains('open');
+  if (event.key === 'Escape' && open) {
+    setMenuOpen(false);
+    $('action-toggle').focus();
+    return;
+  }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  event.preventDefault();
+  if (!open) setMenuOpen(true);
+  const items = menuItems();
+  if (items.length === 0) return;
+  const step = event.key === 'ArrowDown' ? 1 : -1;
+  const at = items.indexOf(document.activeElement);
+  items[at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length].focus();
+}
+
+// onItem gives an entry of the Action menu what to do when it is chosen.
+function onItem(id, action) {
+  $(id).addEventListener('click', (event) => {
+    event.preventDefault();
+    if ($(id).parentElement.classList.contains('disabled')) return;
+    setMenuOpen(false);
+    setBarOpen(false);
+    action();
+  });
+}
+
+function startMenu() {
+  $('action-toggle').addEventListener('click', (event) => {
+    event.preventDefault();
+    setMenuOpen(!$('action').classList.contains('open'));
+  });
+  $('action').addEventListener('keydown', menuKey);
+  document.addEventListener('click', (event) => {
+    if (!$('action').contains(event.target)) setMenuOpen(false);
+  });
+  $('menu-toggle').addEventListener('click', () => setBarOpen(!$('menu').classList.contains('in')));
+  $('pat-link').addEventListener('click', () => setBarOpen(false));
+
+  const patAction = (doing, path) => () => act(pat, doing, () => change('POST', path));
+  const apply = patAction('Applying…', '/api/pat/apply');
+  onItem('pat-start', patAction('Starting Pat…', '/api/pat/start'));
+  onItem('pat-stop', patAction('Stopping Pat…', '/api/pat/stop'));
+  onItem('pat-apply', apply);
+  $('pat-apply-now').addEventListener('click', apply);
+  onItem('menu-add', () => {
+    openAdd();
+    $('add').scrollIntoView({ block: 'nearest' });
+  });
+  onItem('menu-settings', () => {
+    $('settings').open = true;
+    $('settings').scrollIntoView();
+  });
+  onItem('menu-about', () => $('about').showModal());
+  for (const id of ['about-ok', 'about-x']) $(id).addEventListener('click', () => $('about').close());
+}
+
 // ---- Start ----
 
 function start() {
@@ -982,11 +1094,7 @@ function start() {
   $('confirm-yes').addEventListener('click', (event) => answerQuestion(event, 'yes'));
   $('confirm-no').addEventListener('click', (event) => answerQuestion(event, 'no'));
 
-  const patAction = (doing, path) => () => act(pat, doing, () => change('POST', path));
-  $('pat-start').addEventListener('click', patAction('Starting Pat…', '/api/pat/start'));
-  $('pat-stop').addEventListener('click', patAction('Stopping Pat…', '/api/pat/stop'));
-  $('pat-apply').addEventListener('click', patAction('Applying…', '/api/pat/apply'));
-
+  startMenu();
   $('add-open').addEventListener('click', openAdd);
   $('settings').addEventListener('toggle', () => { if ($('settings').open) loadSettings(); });
   $('settings-form').addEventListener('submit', (event) => {

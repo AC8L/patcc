@@ -4,28 +4,49 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>patcc</title>
+  <link rel="icon" type="image/svg+xml" href="patcc_logo.svg">
+  <link rel="icon" type="image/png" href="patcc_logo.png">
+  <link rel="apple-touch-icon" href="patcc_icon.png">
+  <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="patcc.css">
   <script src="app.js" defer></script>
 </head>
 <body>
-  <header id="top" class="navbar navbar-default navbar-static-top">
+  <header id="top" class="navbar navbar-default navbar-fixed-top">
     <div class="container">
-      <h1 class="top-name">patcc</h1>
-      <div class="top-state">
-        <div id="hamlib-state"></div>
-        <div>
-          <span id="pat-state"></span>
-          <a id="pat-link" target="_blank" rel="noopener" hidden>Open Pat</a>
+      <div class="navbar-header">
+        <button id="menu-toggle" type="button" class="navbar-toggle collapsed" aria-expanded="false" aria-controls="menu">
+          <span class="sr-only">Menu</span>
+          <span class="icon-bar"></span>
+          <span class="icon-bar"></span>
+          <span class="icon-bar"></span>
+        </button>
+        <div class="navbar-brand">
+          <h1 id="top-name"><span id="status-light" class="btn status-light btn-danger" role="img" aria-label="patcc does not answer"></span> patcc</h1>
+          <p id="top-about">Pat command &amp; control</p>
         </div>
-        <div id="pat-busy" class="text-muted" role="status" hidden></div>
-        <div id="pat-error" class="text-danger" role="alert" hidden></div>
       </div>
-      <div class="top-buttons">
-        <button id="pat-apply" type="button" class="btn btn-primary btn-sm" hidden>Apply to Pat</button>
-        <button id="pat-start" type="button" class="btn btn-default btn-sm" hidden>Start Pat</button>
-        <button id="pat-stop" type="button" class="btn btn-default btn-sm" hidden>Stop Pat</button>
-      </div>
+      <nav id="menu" class="collapse navbar-collapse">
+        <ul class="nav navbar-nav">
+          <li><a id="pat-link" target="_blank" rel="noopener" hidden><span class="glyphicon glyphicon-new-window" aria-hidden="true"></span> Open Pat</a></li>
+          <li id="action" class="dropdown">
+            <a id="action-toggle" href="#" class="dropdown-toggle" role="button" aria-haspopup="true" aria-expanded="false">Action <span class="caret"></span></a>
+            <ul id="action-menu" class="dropdown-menu" aria-labelledby="action-toggle">
+              <li><a id="menu-add" href="#"><span class="glyphicon glyphicon-plus" aria-hidden="true"></span> Add a radio…</a></li>
+              <li class="divider" role="separator"></li>
+              <li class="dropdown-header">Pat</li>
+              <li><a id="pat-start" href="#"><span class="glyphicon glyphicon-play" aria-hidden="true"></span> Start Pat</a></li>
+              <li><a id="pat-stop" href="#"><span class="glyphicon glyphicon-stop" aria-hidden="true"></span> Stop Pat</a></li>
+              <li><a id="pat-apply" href="#"><span class="glyphicon glyphicon-refresh" aria-hidden="true"></span> Apply to Pat</a></li>
+              <li class="divider" role="separator"></li>
+              <li class="dropdown-header">Other stuff</li>
+              <li><a id="menu-settings" href="#">Patcc Settings</a></li>
+              <li><a id="menu-about" href="#">About patcc</a></li>
+            </ul>
+          </li>
+        </ul>
+      </nav>
     </div>
   </header>
 
@@ -35,6 +56,17 @@
     <div id="page-error" class="alert alert-danger" role="alert" hidden></div>
 
     <main id="main" hidden>
+      <div id="status" class="well well-sm">
+        <div id="hamlib-state"></div>
+        <div id="pat-state"></div>
+        <div id="pat-waits" hidden>
+          Changes are waiting for Pat.
+          <button id="pat-apply-now" type="button" class="btn btn-primary btn-xs">Apply to Pat</button>
+        </div>
+        <div id="pat-busy" class="text-muted" role="status" hidden></div>
+        <div id="pat-error" class="text-danger" role="alert" hidden></div>
+      </div>
+
       <div id="net-warning" class="alert alert-warning" hidden>
         <strong>This page is open to the network and has no password.</strong>
         Anyone who can reach it can start programs and key radios.
@@ -89,35 +121,45 @@
         <div id="other-rigs-none" class="panel-body text-muted"></div>
       </section>
 
+      <section id="bindings" class="panel panel-default">
+        <div class="panel-heading"><h2 class="panel-title">Modem to Radio Bindings</h2></div>
+        <div class="panel-body text-muted">Under construction.</div>
+      </section>
+
       <details id="settings" class="panel panel-default">
         <summary class="panel-heading">
-          <h2 class="panel-title"><span class="glyphicon glyphicon-chevron-right" aria-hidden="true"></span> Settings</h2>
+          <h2 class="panel-title"><span class="glyphicon glyphicon-chevron-right" aria-hidden="true"></span> Patcc Settings</h2>
         </summary>
         <form id="settings-form" class="panel-body">
           <fieldset>
             <div class="form-group">
               <label for="set-pat-addr">Pat's address</label>
               <input id="set-pat-addr" name="pat_addr" class="form-control" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Blank: Pat's usual address on this machine">
-              <span class="help-block">In use now: <span id="pat-addr-now"></span></span>
+              <small class="form-text text-warning" data-over="PATCC_PAT_ADDR" hidden></small>
+              <small class="form-text text-muted">In use now: <span id="pat-addr-now"></span></small>
             </div>
             <div class="form-group">
               <label for="set-pat-bin">The <code>pat</code> program</label>
               <input id="set-pat-bin" name="pat_bin" class="form-control" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Blank: the pat on the PATH">
+              <small class="form-text text-warning" data-over="PATCC_PAT_BIN" hidden></small>
             </div>
             <div class="form-group">
               <label for="set-hamlib-dir">Hamlib's folder</label>
               <input id="set-hamlib-dir" name="hamlib_dir" class="form-control" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Blank: wherever rigctld is found">
-              <span class="help-block">A new folder is used after Save settings and Look for Hamlib again.</span>
+              <small class="form-text text-warning" data-over="PATCC_HAMLIB_DIR" hidden></small>
+              <small class="form-text text-muted">A new folder is used after Save settings and Look for Hamlib again.</small>
               <button id="hamlib-rescan" type="button" class="btn btn-default btn-sm">Look for Hamlib again</button>
             </div>
             <div class="form-group">
               <label for="set-first-port">First port number for <code>rigctld</code></label>
               <input id="set-first-port" name="first_port" type="number" min="1024" max="65535" class="form-control short" placeholder="4532">
-              <span class="help-block">A new radio gets the first free number from here upward.</span>
+              <small class="form-text text-warning" data-over="PATCC_FIRST_PORT" hidden></small>
+              <small class="form-text text-muted">A new radio gets the first free number from here upward.</small>
             </div>
             <div class="checkbox">
               <label><input name="with_pat" type="checkbox"> Start Pat with patcc</label>
-              <span class="help-block">Used the next time patcc starts.</span>
+              <small class="form-text text-warning" data-over="PATCC_WITH_PAT" hidden></small>
+              <small class="form-text text-muted">Used the next time patcc starts.</small>
             </div>
             <button type="submit" class="btn btn-primary">Save settings</button>
           </fieldset>
@@ -133,15 +175,16 @@
         <div class="panel-body"><pre id="pat-output-lines" class="lines" tabindex="0"></pre></div>
       </details>
 
-      <section id="log" class="panel panel-default">
-        <div class="panel-heading"><h2 class="panel-title">Log</h2></div>
+      <details id="log" class="panel panel-default" open>
+        <summary class="panel-heading">
+          <h2 class="panel-title"><span class="glyphicon glyphicon-chevron-right" aria-hidden="true"></span> Patcc Log</h2>
+        </summary>
         <div class="panel-body">
           <p id="log-error" class="text-danger" role="alert" hidden></p>
           <pre id="log-lines" class="lines" tabindex="0"></pre>
         </div>
-      </section>
+      </details>
 
-      <p id="version" class="text-muted"></p>
     </main>
   </div>
 
@@ -150,6 +193,23 @@
     <div class="modal-footer">
       <button id="confirm-no" type="button" class="btn btn-default" autofocus>No</button>
       <button id="confirm-yes" type="button" class="btn btn-danger">Yes</button>
+    </div>
+  </dialog>
+
+  <dialog id="about" class="modal-content" aria-labelledby="about-title">
+    <div class="modal-header">
+      <button id="about-x" type="button" class="close" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+      <h4 class="modal-title" id="about-title">About</h4>
+    </div>
+    <div class="modal-body">
+      <p id="version"></p>
+      <img id="logo" src="patcc_logo.svg" width="35%" class="center-block" alt="">
+      <p><strong>Pat command &amp; control.</strong> patcc sets up and runs Hamlib's <code>rigctld</code> for your radios, and adds each of them to Pat as a rig.</p>
+      <p>patcc is an independent project. It is not part of Pat and is not endorsed by the Pat project.</p>
+      <p>The manual is in the folder <code>man</code> of the project, at <code>github.com/AC8L/patcc</code>. In a terminal, <code>patcc help</code> lists the commands.</p>
+    </div>
+    <div class="modal-footer">
+      <button id="about-ok" type="button" class="btn btn-default" autofocus>Ok</button>
     </div>
   </dialog>
 
@@ -225,7 +285,7 @@
         <div class="form-group">
           <label>Name</label>
           <input name="name" required class="form-control" autocomplete="off" autocapitalize="off" spellcheck="false">
-          <span class="help-block">The name Pat will show.</span>
+          <small class="form-text text-muted">The name Pat will show.</small>
         </div>
         <div class="form-group">
           <label>Port</label>
@@ -256,16 +316,16 @@
         <div class="form-group">
           <label>Extra arguments</label>
           <input name="extra" class="form-control" autocomplete="off" autocapitalize="off" spellcheck="false">
-          <span class="help-block">Passed to <code>rigctld</code> as they are.</span>
+          <small class="form-text text-muted">Passed to <code>rigctld</code> as they are.</small>
         </div>
         <div class="checkbox">
           <label><input name="leave_lines" type="checkbox"> Leave RTS and DTR as Hamlib sets them</label>
-          <span class="help-block">For an interface that takes its power from these lines. Otherwise patcc holds them off, except a keying line.</span>
+          <small class="form-text text-muted">For an interface that takes its power from these lines. Otherwise patcc holds them off, except a keying line.</small>
         </div>
         <div class="form-group" data-is="tcp">
           <label>Port number of <code>rigctld</code></label>
           <input name="tcp_port" type="number" min="1024" max="65535" required class="form-control short">
-          <span class="help-block">A modem that keys through the address has to be given a new number too.</span>
+          <small class="form-text text-muted">A modem that keys through the address has to be given a new number too.</small>
         </div>
         <button data-is="save" type="submit" class="btn btn-primary">Save and start</button>
         <button data-is="cancel" type="button" class="btn btn-default">Cancel</button>

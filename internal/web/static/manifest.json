@@ -1,0 +1,12 @@
+{
+  "name": "patcc",
+  "short_name": "patcc",
+  "description": "Pat command & control",
+  "start_url": ".",
+  "display": "standalone",
+  "icons": [
+    { "src": "patcc_logo_192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "patcc_logo.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "patcc_icon.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

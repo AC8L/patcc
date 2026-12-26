@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="patcc">
+  <!-- patcc's own picture: a band of spectrum with two signals, one of them
+       in the passband of a radio under a dial's scale, and the name below.
+       The letters are drawn, so that no font is needed. patcc_logo.png and
+       patcc_logo_192.png are this file as it is; patcc_icon.png is the same
+       without the clip-path, for systems that cut an app's icon themselves. -->
+  <defs>
+    <clipPath id="shape"><rect width="512" height="512" rx="112"/></clipPath>
+    <linearGradient id="signal" gradientUnits="userSpaceOnUse" x1="0" y1="104" x2="0" y2="280">
+      <stop offset="0" stop-color="#c2c1bf"/>
+      <stop offset="1" stop-color="#565652"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#shape)">
+    <rect width="512" height="512" fill="#4f4e4b"/>
+    <rect y="280" width="512" height="232" fill="#565652"/>
+    <path d="M0 250 L60 244 L104 250 L150 238 L196 110 L236 232 L290 244 L330 236 L372 172 L408 238 L460 246 L512 240 V280 H0 Z" fill="url(#signal)"/>
+    <rect x="170" y="72" width="52" height="208" fill="#fff" fill-opacity=".1"/>
+    <path d="M170 72 V280 M222 72 V280" stroke="#fff" stroke-opacity=".3" stroke-width="1.5"/>
+    <path d="M0 250 L60 244 L104 250 L150 238 L196 110 L236 232 L290 244 L330 236 L372 172 L408 238 L460 246 L512 240" fill="none" stroke="#1b1a17" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M64 44 V60 M96 50 V60 M128 50 V60 M160 50 V60 M192 44 V60 M224 50 V60 M256 50 V60 M288 50 V60 M320 44 V60 M352 50 V60 M384 50 V60 M416 50 V60 M448 44 V60" stroke="#fff" stroke-opacity=".4" stroke-width="2.5" stroke-linecap="round"/>
+    <g fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M112 338 V414"/><circle cx="134" cy="360" r="22"/>
+      <circle cx="202" cy="360" r="22"/><path d="M224 338 V382"/>
+      <path d="M261 312 V368 A14 14 0 0 0 275 382 M248 338 H276"/>
+      <path d="M337.6 344.4 A22 22 0 1 0 337.6 375.6"/>
+      <path d="M399.6 344.4 A22 22 0 1 0 399.6 375.6"/>
+    </g>
+    <path d="M112 440 H400" stroke="#2f2e2b" stroke-width="2"/>
+  </g>
+</svg>
