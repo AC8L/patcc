@@ -124,17 +124,17 @@ func (r *ring) Write(b []byte) (int, error) {
 	defer r.mu.Unlock()
 	n := len(b)
 	for len(b) > 0 {
-		chunk := b[:min(len(b), maxLine-len(r.partial))]
-		if i := bytes.IndexByte(chunk, '\n'); i >= 0 {
-			r.partial = append(r.partial, chunk[:i]...)
+		room := maxLine - len(r.partial)
+		// Look one byte past room, where the end of a full line would be.
+		if i := bytes.IndexByte(b[:min(len(b), room+1)], '\n'); i >= 0 {
+			r.partial = append(r.partial, b[:i]...)
 			b = b[i+1:]
+		} else if len(b) > room { // too long: split it
+			r.partial = append(r.partial, b[:room]...)
+			b = b[room:]
 		} else {
-			r.partial = append(r.partial, chunk...)
-			b = b[len(chunk):]
-			// A full line is split, unless its end is what comes next.
-			if len(r.partial) < maxLine || (len(b) > 0 && b[0] == '\n') {
-				continue
-			}
+			r.partial = append(r.partial, b...)
+			break
 		}
 		r.kept = append(r.kept, string(bytes.TrimSuffix(r.partial, []byte("\r"))))
 		r.partial = r.partial[:0]

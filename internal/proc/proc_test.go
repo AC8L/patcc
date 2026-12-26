@@ -269,3 +269,21 @@ func TestStartError(t *testing.T) {
 		t.Fatalf("Start of a missing program: no error, pid %d", p.PID())
 	}
 }
+
+// A line of exactly maxLine is one line, however the writes cut it.
+func TestRingFullLine(t *testing.T) {
+	full := strings.Repeat("a", maxLine)
+	for name, writes := range map[string][]string{
+		"one write":     {full + "\nb\n"},
+		"newline later": {full, "\nb\n"},
+		"two halves":    {full[:100], full[100:] + "\n", "b\n"},
+	} {
+		r := ring{keep: 10}
+		for _, w := range writes {
+			r.Write([]byte(w))
+		}
+		if got := r.lines(); !slices.Equal(got, []string{full, "b"}) {
+			t.Errorf("%s: %d lines, want the full one and b", name, len(got))
+		}
+	}
+}
