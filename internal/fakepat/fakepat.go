@@ -79,7 +79,8 @@ func (s *Server) Handler() http.Handler {
 
 // SetReloadTime sets for how long after each reload no request is answered. A
 // real Pat refuses connections then; this one takes them and closes them without
-// an answer, so that its address stays its own.
+// an answer, so that its address stays its own. The default is zero, no gap at
+// all, for tests that do not concern reloads; the fakepat program sets one.
 func (s *Server) SetReloadTime(d time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
