@@ -157,3 +157,22 @@ func TestManifest(t *testing.T) {
 		t.Error("manifest.json names a host")
 	}
 }
+
+// Where the page shows what patcc carries.
+func TestPageNamesCarriedPrograms(t *testing.T) {
+	index, script := read(t, "index.html"), read(t, "app.js")
+	for _, want := range []string{
+		`<dt>Hamlib</dt>`,
+		`This radio runs on a Hamlib build that has it before Hamlib's release does.`,
+		`id="about-components"`,
+	} {
+		if !strings.Contains(index, want) {
+			t.Errorf("index.html lacks %s", want)
+		}
+	}
+	for _, want := range []string{"Blank: the Hamlib carried by patcc", "Blank: the Pat carried by patcc"} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js lacks %s", want)
+		}
+	}
+}

@@ -11,6 +11,10 @@ const PATIENCE = 10000; // ms to wait for an answer that needs no action
 // away for 10 seconds after a reload, and another action may have to end first.
 const ACTION_PATIENCE = 60000;
 const LOG_LINES = 50;
+// What a blank field of the settings stands for: without carried programs, and
+// with them.
+const BLANK_HAMLIB = ['Blank: wherever rigctld is found', 'Blank: the Hamlib carried by patcc'];
+const BLANK_PAT = ['Blank: the pat on the PATH', 'Blank: the Pat carried by patcc'];
 
 const $ = (id) => document.getElementById(id);
 
@@ -307,6 +311,7 @@ function render() {
   renderAdd();
   renderOtherRigs();
   renderSettings();
+  renderAbout();
   note($('log-error'), state.log_error && `The log file cannot be written: ${state.log_error}`);
   setText($('version'), `patcc ${state.version}`);
 }
@@ -343,6 +348,35 @@ function setLink(el, path) {
 // when it was built, from which commit and for which word size.
 const hamlibName = (h) => ['Hamlib', h.version, h.build].filter(Boolean).join(' ');
 
+// hamlibLines are the lines of "patcc status" about Hamlib while patcc uses
+// what it carries: each with whether it is an error.
+function hamlibLines(hamlibs) {
+  return hamlibs.map((h) => {
+    let line = h.error || [hamlibName(h), h.note, 'carried by patcc'].filter(Boolean).join(', ');
+    if (h.only.length > 0) line = `For the ${h.only_names.join(', ')}: ${line}`;
+    return [line, h.error !== ''];
+  });
+}
+
+// renderHamlibs writes the Hamlib in use into the box under the bar: one line
+// with its folder, or a line for each while they are carried ones.
+function renderHamlibs() {
+  const { hamlib, hamlibs } = state;
+  const box = $('hamlib-state');
+  if (!hamlibs.some((h) => h.origin === 'carried')) {
+    setText(box, hamlib.error ? 'Hamlib not found' : `${hamlibName(hamlib)} in ${hamlib.dir}`);
+    setClass(box, hamlib.error ? 'text-danger' : '');
+    return;
+  }
+  const lines = hamlibLines(hamlibs);
+  setClass(box, '');
+  if (box.children.length !== lines.length) box.replaceChildren(...lines.map(() => document.createElement('div')));
+  lines.forEach(([line, bad], i) => {
+    setText(box.children[i], line);
+    setClass(box.children[i], bad ? 'text-danger' : '');
+  });
+}
+
 function patText(p) {
   if (!p.reachable) return p.started ? 'started by patcc, not reachable' : 'not reachable';
   return (p.started ? 'running, started by patcc' : 'running (not started by patcc)') +
@@ -371,17 +405,16 @@ function renderLight() {
 }
 
 function renderTop() {
-  const { hamlib, pat: p } = state;
+  const { pat: p } = state;
   renderLight();
-  setText($('hamlib-state'), hamlib.error ? 'Hamlib not found' : `${hamlibName(hamlib)} in ${hamlib.dir}`);
-  setClass($('hamlib-state'), hamlib.error ? 'text-danger' : '');
+  renderHamlibs();
   // Pat's address leads to Pat's page, as Open Pat does, while Pat can be opened.
   const addr = p.addr.replace(/^\w+:\/\//, '');
   setText($('pat-addr-link'), addr);
   setText($('pat-addr-text'), addr);
   setLink($('pat-addr-link'), '/');
   show($('pat-addr-text'), $('pat-addr-link').hidden);
-  setText($('pat-state-text'), patText(p));
+  setText($('pat-state-text'), patText(p) + (p.carried ? ` (Pat ${p.version}, carried by patcc)` : ''));
   setLink($('pat-link'), '/');
   const free = pat.busy === '';
   setItem('menu-add', !hamlibMissing());
@@ -605,6 +638,7 @@ function renderRow(row, r) {
   setText(is.vfo, VFO[r.vfo] || r.vfo);
   setText(is.lines, r.leave_lines ? 'As Hamlib sets them' : 'Held off, except a keying line');
   setText(is.extra, r.extra || 'None');
+  setText(is.hamlib, r.hamlib || 'None');
   setText(is.command, quoted(r.command));
 }
 
@@ -839,6 +873,7 @@ class RadioForm {
     this.model = new Picker(f.model, prefix + 'models');
     f.port.addEventListener('focus', () => this.loadPorts());
     f.test.addEventListener('change', () => this.loadModels());
+    for (const type of ['input', 'change']) f.model.addEventListener(type, () => this.noteOwnHamlib());
     // The message of an earlier try goes when the field is changed.
     for (const type of ['input', 'change']) f.model.addEventListener(type, () => f.model.setCustomValidity(''));
     this.is.cancel.addEventListener('click', cancel);
@@ -893,6 +928,7 @@ class RadioForm {
       this.model.setChoices(models.map(modelText));
       const model = models.find((m) => m.id === chosen);
       if (model) f.model.value = modelText(model);
+      this.noteOwnHamlib();
     } catch (error) {
       this.listError = `The radio models cannot be listed: ${error.message}`;
     }
@@ -904,6 +940,13 @@ class RadioForm {
     const whole = this.models.filter((m) =>
       [modelText(m), `${m.mfg} ${m.name}`, String(m.id)].some((t) => t.toLowerCase() === text));
     return whole.length === 1 ? whole[0] : null;
+  }
+
+  // noteOwnHamlib shows the note under the model while the chosen one is of
+  // those that a Hamlib serves alone.
+  noteOwnHamlib() {
+    const model = this.chosenModel();
+    show(this.is['own-hamlib'], model !== null && state.hamlibs.some((h) => h.only.includes(model.id)));
   }
 
   // input is what the operator entered, or null if no model is chosen.
@@ -934,6 +977,7 @@ class RadioForm {
     this.el.querySelector('fieldset').disabled = locked;
     note(this.is.busy, busy);
     note(this.is.error, error || this.listError);
+    this.noteOwnHamlib();
   }
 }
 
@@ -968,6 +1012,9 @@ const settingsFields = () => $('settings-form').elements;
 function renderSettings() {
   const locked = settings.busy !== '' || !settings.loaded || hamlibMissing();
   $('settings-form').querySelector('fieldset').disabled = locked;
+  const carries = Number(state.components.length > 0);
+  setAttr(settingsFields().hamlib_dir, 'placeholder', BLANK_HAMLIB[carries]);
+  setAttr(settingsFields().pat_bin, 'placeholder', BLANK_PAT[carries]);
   setText($('pat-addr-now'), state.pat.addr);
   note($('settings-busy'), settings.busy || settings.done);
   note($('settings-error'), settings.error);
@@ -1045,6 +1092,46 @@ async function findHamlib() {
     return change('POST', '/api/hamlib/rescan');
   });
   if ($('settings').open) loadSettings();
+}
+
+// ---- About ----
+
+let listed = null; // the components that the About box shows
+
+// componentItem is one carried component and, further in, those inside it, as
+// "patcc components" names them. A source is text: the page links to no host.
+function componentItem(c, all) {
+  const item = document.createElement('li');
+  const name = document.createElement('strong');
+  name.textContent = `${c.name} ${c.version}`;
+  item.append(name, c.note ? `, ${c.note}` : '');
+  for (const text of [`built from: ${c.from}`, `licence: ${c.licence}`, `source: ${c.source}`]) {
+    const line = document.createElement('div');
+    line.textContent = text;
+    item.append(line);
+  }
+  const inside = all.filter((part) => part.inside === c.id);
+  if (inside.length > 0) {
+    const list = document.createElement('ul');
+    list.append(...inside.map((part) => componentItem(part, all)));
+    item.append(list);
+  }
+  return item;
+}
+
+function renderAbout() {
+  const all = state.components;
+  const text = JSON.stringify(all);
+  if (text === listed) return;
+  listed = text;
+  const list = document.createElement(all.length > 0 ? 'ul' : 'p');
+  if (all.length > 0) {
+    list.className = 'list-unstyled';
+    list.append(...all.filter((c) => !c.inside).map((c) => componentItem(c, all)));
+  } else {
+    list.textContent = 'This patcc carries no third-party programs.';
+  }
+  $('about-components').replaceChildren(list);
 }
 
 // ---- The menu ----
@@ -1129,7 +1216,10 @@ function startMenu() {
     $('settings').open = true;
     $('settings').scrollIntoView();
   });
-  onItem('menu-about', () => $('about').showModal());
+  onItem('menu-about', () => {
+    $('about').showModal();
+    $('about').scrollTop = 0; // the button with the focus is below a long list
+  });
   for (const id of ['about-ok', 'about-x']) $(id).addEventListener('click', () => $('about').close());
 }
 

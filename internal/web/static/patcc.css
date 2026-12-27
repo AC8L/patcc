@@ -59,7 +59,8 @@ body {
   overflow-wrap: anywhere;
 }
 
-#status > div + div {
+#status > div + div,
+#hamlib-state > div + div {
   margin-top: 4px;
 }
 
@@ -350,6 +351,15 @@ dialog p {
   dialog.modal-content::backdrop {
     background-color: rgba(0, 0, 0, 0.65);
   }
+}
+
+/* What patcc carries, in the About box: an address of a source is long. */
+#about-components {
+  overflow-wrap: anywhere;
+}
+
+#about-components li {
+  margin-bottom: 6px;
 }
 
 /* The picture in the About box, as wide as Pat's is in its own. */

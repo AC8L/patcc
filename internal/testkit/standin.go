@@ -1,11 +1,12 @@
 // Package testkit holds the stand-ins that tests of several packages share: a
 // pretend Hamlib, a pretend Pat (as a server and as a program), a set of them
 // packed as patcc carries programs, and the options of a Service that reaches
-// only these. It is imported by tests only.
+// only these. It is imported by tests only, and by cmd/standin.
 //
 // The pretend Hamlib is the test binary itself, run under the names of Hamlib's
 // programs, so a package that uses it calls Main from its TestMain, or StandIn
-// if it has a TestMain of its own.
+// if it has a TestMain of its own. A trial run, which has no test binary, takes
+// the program of cmd/standin instead.
 package testkit
 
 import (
@@ -49,6 +50,7 @@ type notes struct {
 	Version  string   // what rigctld says after "Hamlib", and pat after "Pat v"
 	Models   []string // lines that rigctl lists as well
 	Broken   string   // what rigctl says before it fails; "" to list its models
+	Trial    bool     // of a trial run: rigctld serves for hours, not for a minute
 }
 
 // besideNotes are the notes in the folder of the program that runs.
@@ -75,6 +77,10 @@ func StandIn() {
 		standInAs()
 	}
 }
+
+// Run is the whole of cmd/standin: it stands in for the program that it is
+// named as, and exits. Under another name it returns.
+func Run() { standInAs() }
 
 // standInAs serves the program whose name the test binary runs under, and exits.
 // Under another name it returns.
@@ -141,8 +147,12 @@ func rigctld(n notes) {
 		fmt.Println(err)
 		os.Exit(2)
 	}
-	// Never outlive a test run that was killed.
-	time.AfterFunc(time.Minute, func() { os.Exit(4) })
+	// Never outlive a test run, or a trial run, that was killed.
+	life := time.Minute
+	if n.Trial {
+		life = 4 * time.Hour
+	}
+	time.AfterFunc(life, func() { os.Exit(4) })
 	answers := map[string]string{"f": "7074000\n", "t": "0\n", "T 0": "RPRT 0\n"}
 	if os.Getenv(envMode) == RigSilent {
 		answers = nil
