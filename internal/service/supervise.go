@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -59,11 +62,13 @@ type supervisor struct {
 	tried     chan struct{} // closed once the first try to start has its line in the log
 	triedOnce sync.Once
 
-	mu     sync.Mutex // held only to read or write what follows
-	state  string
-	detail string
-	freq   int64
-	child  *proc.Proc // the newest rigctld; nil before the first
+	mu      sync.Mutex // held only to read or write what follows
+	running bool       // child has been started and not yet seen to be gone
+	gaveUp  bool       // it starts no more, as its Hamlib was no longer in use
+	state   string
+	detail  string
+	freq    int64
+	child   *proc.Proc // the newest rigctld; nil before the first
 }
 
 func address(tcpPort int) string {
@@ -133,6 +138,71 @@ func (s *Service) startRadio(r store.Radio, why string) {
 	go v.run(ctx, why)
 }
 
+// inUse reports whether v would start the Hamlib that now runs its radio's
+// model.
+func (s *Service) inUse(v *supervisor) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	inst, err := s.runnable(v.radio.Model)
+	return err == nil && inst.Rigctld == v.command[0] && s.use(v.radio.Model).view.Component == v.carried
+}
+
+// moveStale starts again each radio that has no rigctld running and whose
+// supervisor would start one from a Hamlib that is no longer in use. A running
+// rigctld is left to its supervisor, which comes here when it is gone. The
+// caller holds op and not mu.
+func (s *Service) moveStale() {
+	s.mu.Lock()
+	sups := slices.Collect(maps.Values(s.sups))
+	s.mu.Unlock()
+	slices.SortFunc(sups, func(a, b *supervisor) int { return strings.Compare(a.radio.Name, b.radio.Name) })
+	for _, v := range sups {
+		v.mu.Lock()
+		running, gaveUp := v.running, v.gaveUp
+		v.mu.Unlock()
+		if running || !gaveUp && s.inUse(v) {
+			continue
+		}
+		s.log.Add(v.radio.Name, "rigctld is started again, as Hamlib was looked for again and another one is in use")
+		s.stopRadio(v.radio.Name, "Hamlib was looked for again")
+		s.start(v.radio.Name, "Hamlib was found")
+	}
+}
+
+// giveUp ends the work of a supervisor whose Hamlib is no longer in use. Its
+// radio is started again as an operator's action would, under op, which the
+// supervisor cannot take itself: whoever holds it may be waiting for it.
+func (v *supervisor) giveUp() {
+	v.mu.Lock()
+	v.gaveUp = true
+	v.state, v.detail, v.freq = stateStarting, "", 0
+	v.mu.Unlock()
+	v.triedOnce.Do(func() { close(v.tried) })
+
+	s := v.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		end, err := s.begin()
+		if err != nil {
+			return
+		}
+		defer end()
+		s.moveStale() // it stops this supervisor, unless an action has by now
+	}()
+}
+
+func (v *supervisor) setRunning(running bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.running = running
+}
+
 // stopRadio stops the supervisor of a radio, if it has one, and returns when
 // the rigctld is gone. The caller holds op and not mu.
 func (s *Service) stopRadio(name, why string) {
@@ -190,6 +260,11 @@ func (v *supervisor) run(ctx context.Context, why string) {
 	var failure string
 
 	for ctx.Err() == nil {
+		if !v.s.inUse(v) {
+			v.giveUp()
+			<-ctx.Done() // until its radio is started again, or stopped
+			return
+		}
 		if v.unplugged() {
 			if !missing {
 				missing = true
@@ -227,8 +302,8 @@ func (v *supervisor) run(ctx context.Context, why string) {
 
 		v.publish(stateStarting, "", 0)
 		child, err := v.start(ctx)
-		if ctx.Err() != nil && child == nil {
-			return // stopped during the check
+		if errors.Is(err, errNotInUse) || ctx.Err() != nil && child == nil {
+			continue // Hamlib was looked for again, or stopped during the check
 		}
 		if err != nil {
 			pause := wait.next()
@@ -242,14 +317,12 @@ func (v *supervisor) run(ctx context.Context, why string) {
 			continue
 		}
 		failure = ""
-		v.mu.Lock()
-		v.child = child
-		v.mu.Unlock()
 		began := time.Now()
 		v.s.recorded(v.s.run.add(runEntry{Radio: v.radio.Name, PID: child.PID(), TCPPort: v.radio.TCPPort, VFOMode: v.radio.VFO != "", Program: v.command[0]}))
 		v.log("rigctld started on %s (%s)", address(v.radio.TCPPort), why)
 
 		ended := v.watch(ctx, child)
+		v.setRunning(false)
 		if ended == stoppedByPatcc {
 			return
 		}
@@ -261,7 +334,7 @@ func (v *supervisor) run(ctx context.Context, why string) {
 		// It exited by itself.
 		v.s.recorded(v.s.run.remove(child.PID()))
 		exited := "rigctld exited, " + exitText(child.ExitCode())
-		if v.unplugged() || ctx.Err() != nil {
+		if v.unplugged() || ctx.Err() != nil || !v.s.inUse(v) {
 			v.log("%s", exited)
 			continue
 		}
@@ -273,18 +346,33 @@ func (v *supervisor) run(ctx context.Context, why string) {
 	}
 }
 
+// errNotInUse is why start starts nothing when the supervisor's Hamlib is no
+// longer the one in use.
+var errNotInUse = errors.New("its Hamlib is no longer in use")
+
 // start starts the rigctld, after checking the files of a carried one. It
-// starts nothing when ctx has ended by then.
+// starts nothing when ctx has ended by then, or its Hamlib is no longer in use.
 func (v *supervisor) start(ctx context.Context) (*proc.Proc, error) {
 	if v.carried != "" {
 		if err := v.s.checkCarried(v.radio.Name, v.carried); err != nil {
 			return nil, err
 		}
 	}
+	v.s.starting.RLock()
+	defer v.s.starting.RUnlock()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	return proc.Start(proc.Spec{Path: v.command[0], Args: v.command[1:]}, keepLines)
+	if !v.s.inUse(v) {
+		return nil, errNotInUse
+	}
+	child, err := proc.Start(proc.Spec{Path: v.command[0], Args: v.command[1:]}, keepLines)
+	if err == nil {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		v.child, v.running = child, true
+	}
+	return child, err
 }
 
 // stopReason says why a supervisor's context has ended.

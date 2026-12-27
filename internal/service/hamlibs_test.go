@@ -787,3 +787,141 @@ func TestModelTheHamlibLacks(t *testing.T) {
 		t.Errorf("the stored file changed: %s (%v)", after, err)
 	}
 }
+
+func exe(name string) string {
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return name
+}
+
+// waiting is a radio that waits on a carried Hamlib: it is switched on with a
+// folder where its rigctld was, so that the check before each start fails.
+func waiting(t *testing.T, s *service.Service, radio, component string) {
+	t.Helper()
+	rigctld := filepath.Join(s.CarriedDir(), component, exe("rigctld"))
+	if err := os.Remove(rigctld); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(rigctld, "in-the-way"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetOn(radio, true, false); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, s, radio, "stopped")
+}
+
+// nameFolder has the operator name a Hamlib folder and look for Hamlib again.
+func nameFolder(t *testing.T, s *service.Service, dir string) {
+	t.Helper()
+	if err := s.UpdateSettings(store.Settings{HamlibDir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RescanHamlib(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const startedAgain = "rigctld is started again, as Hamlib was looked for again and another one is in use"
+
+// carryingOneOff is a service that carries the stand-ins, with one radio of
+// this model that is switched off.
+func carryingOneOff(t *testing.T, model int) (s *service.Service, o service.Options, main, extra testkit.Hamlib) {
+	t.Helper()
+	main, extra = standIns(t)
+	o = testkit.Options(t, "", "")
+	o.Carried = carrying(t, main, extra, 2060)
+	r := radioOf(t, "Radio", model)
+	r.On = false
+	saveStore(t, o, store.File{Radios: []store.Radio{r}})
+	return testkit.Start(t, o), o, main, extra
+}
+
+func TestRescanMovesAWaitingRadio(t *testing.T) {
+	s, o, main, _ := carryingOneOff(t, 1)
+	waiting(t, s, "Radio", "hamlib")
+	folder := testkit.NewHamlib(t, testkit.RigOK)
+	nameFolder(t, s, folder.Dir)
+
+	v := waitFor(t, s, "Radio", "ready")
+	if want := filepath.Join(folder.Dir, exe("rigctld")); v.Command[0] != want {
+		t.Errorf("the radio runs %s, want %s", v.Command[0], want)
+	}
+	if runs := main.Runs(t); len(runs) != 0 {
+		t.Errorf("the carried rigctld was started: %q", runs)
+	}
+	if got := lines(t, o, startedAgain); len(got) != 1 || !strings.Contains(got[0], "Radio") {
+		t.Errorf("log: %q", got)
+	}
+}
+
+func TestRescanLeavesARunningRigctld(t *testing.T) {
+	s, o, main, _ := carryingOneOff(t, 1)
+	if err := s.SetOn("Radio", true, false); err != nil {
+		t.Fatal(err)
+	}
+	before := waitFor(t, s, "Radio", "ready")
+	old := pid(t, o, "Radio")
+	folder := testkit.NewHamlib(t, testkit.RigOK)
+	nameFolder(t, s, folder.Dir)
+
+	v := view(t, s, "Radio")
+	if v.State != "ready" || pid(t, o, "Radio") != old || v.Hamlib != "Hamlib" || !slices.Equal(v.Command, before.Command) {
+		t.Errorf("the running rigctld: state %q, hamlib %q, command %q", v.State, v.Hamlib, v.Command)
+	}
+	if got := lines(t, o, startedAgain); len(got) != 0 {
+		t.Errorf("log: %q", got)
+	}
+	starts := len(main.Runs(t))
+
+	p, err := os.FindProcess(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(folder.Dir, exe("rigctld"))
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		v = view(t, s, "Radio")
+		if v.State == "ready" && v.Command[0] == want {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("state %q, detail %q, command %q", v.State, v.Detail, v.Command)
+		}
+	}
+	if v.Hamlib != "Hamlib 9.9.9 stub" {
+		t.Errorf("hamlib %q", v.Hamlib)
+	}
+	if runs := main.Runs(t); len(runs) != starts {
+		t.Errorf("the carried rigctld was started again: %q", runs)
+	}
+	if got := lines(t, o, startedAgain); len(got) != 1 {
+		t.Errorf("log: %q", got)
+	}
+}
+
+func TestRescanStopsARadioTheFolderLacks(t *testing.T) {
+	s, o, _, extra := carryingOneOff(t, 2060)
+	waiting(t, s, "Radio", "hamlib-tx500mp")
+	folder := testkit.NewHamlib(t, testkit.RigOK)
+	nameFolder(t, s, folder.Dir)
+
+	const lacks = "the Hamlib in use has no model 2060"
+	if v := view(t, s, "Radio"); v.State != "stopped" || v.Detail != lacks {
+		t.Errorf("state %q, detail %q", v.State, v.Detail)
+	}
+	tries := len(lines(t, o, "trying again in"))
+	time.Sleep(time.Second) // longer than the longest pause between tries
+	if got := len(lines(t, o, "trying again in")); got != tries {
+		t.Errorf("tries went on: %d, then %d", tries, got)
+	}
+	if runs := append(folder.Runs(t), extra.Runs(t)...); len(runs) != 0 {
+		t.Errorf("rigctld was run: %q", runs)
+	}
+	if got := lines(t, o, "rigctld not started: "+lacks); len(got) != 1 {
+		t.Errorf("log: %q", got)
+	}
+}

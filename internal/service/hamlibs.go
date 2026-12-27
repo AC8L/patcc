@@ -185,7 +185,7 @@ func (s *Service) Models(showTest bool) []hamlib.Model {
 }
 
 // RescanHamlib looks for Hamlib again and starts the radios that were waiting
-// for it. A rigctld that runs is left running.
+// for it, each on the Hamlib now in use. A rigctld that runs is left running.
 func (s *Service) RescanHamlib() error {
 	end, err := s.begin()
 	if err != nil {
@@ -193,6 +193,7 @@ func (s *Service) RescanHamlib() error {
 	}
 	defer end()
 	err = s.findHamlib(s.bg)
+	s.moveStale()                   // those that wait to start from another Hamlib
 	s.startIdle("Hamlib was found") // the radios of each Hamlib that can be used
 	return err
 }
@@ -219,6 +220,8 @@ func (s *Service) findHamlib(ctx context.Context) error {
 		uses = []hamlibUse{s.readHamlib(ctx, newHamlibUse(originPath, ""), "")}
 	}
 
+	s.starting.Lock() // no start is between its question and its rigctld
+	defer s.starting.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.hamlibs = uses

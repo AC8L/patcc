@@ -76,6 +76,11 @@ type Service struct {
 	// check before a start. It is never taken while holding mu.
 	checking sync.Mutex
 
+	// starting is held for reading from the question whether a supervisor's
+	// Hamlib is still in use until its rigctld is started, and for writing
+	// while the Hamlibs in use are replaced. It is taken before mu.
+	starting sync.RWMutex
+
 	// mu guards what follows. It is never held while waiting for a rigctld, a
 	// supervisor or the network.
 	mu      sync.Mutex
