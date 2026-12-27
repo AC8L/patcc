@@ -11,9 +11,10 @@ on:
 permissions:
   contents: read
 
-# One run per branch: a newer push cancels an older run, except on main.
+# A newer push cancels an older run on any branch but main. Every push to
+# main gets its own run, so a push that raises VERSION is never dropped.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -34,6 +35,8 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           BASE_REF: ${{ github.base_ref }}
           HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
           BEFORE: ${{ github.event.before }}
         run: |
           answer=$(bash scripts/ci-mode.sh)
@@ -216,7 +219,11 @@ jobs:
 
   # The one check that main requires. It runs whatever was skipped, so a
   # run that had nothing to build still reports success.
+  # Two runs can land on one commit: the push to v1 and the pull request
+  # from v1. Only the run that proves the commit for main (the one that
+  # builds it) may carry the required name, "gate".
   gate:
+    name: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/v1') || (github.event_name == 'pull_request' && !(github.head_ref == 'v1' && github.event.pull_request.head.repo.full_name == github.repository))) && 'gate' || 'gate (not for main)' }}
     needs: [changes, quick, test, build]
     if: always()
     runs-on: ubuntu-latest

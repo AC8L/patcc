@@ -54,7 +54,7 @@ check() {
 	want=$2
 	shift 2
 	n=$((n + 1))
-	out=$(env EVENT= REF_NAME= BASE_REF= HEAD_REF= BEFORE= "$@" \
+	out=$(env EVENT= REF_NAME= BASE_REF= HEAD_REF= HEAD_REPO= REPO= BEFORE= "$@" \
 		bash "$script" 2>"$tmp/stderr")
 	got=$?
 	first=${out%%$'\n'*}
@@ -64,6 +64,17 @@ check() {
 		echo "ok $n - $what"
 	else
 		echo "not ok $n - $what (exit $got, want mode=$want, printed: $out $(cat "$tmp/stderr"))"
+		failed=1
+	fi
+}
+
+# reason TEXT checks that the "why=" line of the last run holds TEXT.
+reason() {
+	n=$((n + 1))
+	if [[ ${out#*$'\n'} == why=*"$1"* ]]; then
+		echo "ok $n - the reason says $1"
+	else
+		echo "not ok $n - the reason does not say $1: $out"
 		failed=1
 	fi
 }
@@ -134,7 +145,21 @@ check 'a push to another branch' quick EVENT=push REF_NAME=topic
 
 start v1
 change main.go
-check 'a pull request to main from v1' none EVENT=pull_request BASE_REF=main HEAD_REF=v1
+check 'a pull request to main from v1' none EVENT=pull_request BASE_REF=main HEAD_REF=v1 HEAD_REPO=AC8L/patcc REPO=AC8L/patcc
+
+start v1
+change main.go
+check "a pull request from a fork's v1, code changed" draft EVENT=pull_request BASE_REF=main HEAD_REF=v1 HEAD_REPO=someone/patcc REPO=AC8L/patcc
+
+start v1
+change README.md
+check "a pull request from a fork's v1, documentation only" none EVENT=pull_request BASE_REF=main HEAD_REF=v1 HEAD_REPO=someone/patcc REPO=AC8L/patcc
+# The mode alone does not tell this "none" from the one for our own v1.
+reason 'documentation only'
+
+start v1
+change main.go
+check 'a pull request from v1 of unknown repositories' draft EVENT=pull_request BASE_REF=main HEAD_REF=v1
 
 start topic
 change README.md

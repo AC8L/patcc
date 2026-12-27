@@ -8,6 +8,8 @@
 #   REF_NAME  the branch pushed to
 #   BASE_REF  the branch a pull request is to
 #   HEAD_REF  the branch a pull request is from
+#   HEAD_REPO the repository a pull request is from, as owner/name
+#   REPO      this repository, as owner/name
 #   BEFORE    the commit that main was at before a push to it
 #
 # It runs git in the current checkout. Where the question is whether a
@@ -56,7 +58,9 @@ push)
 pull_request)
 	[ "${BASE_REF:-}" = main ] ||
 		say none 'Only a pull request to main is built.'
-	[ "${HEAD_REF:-}" = v1 ] &&
+	# A fork's v1 was never pushed here. Unknown names count as a fork.
+	[ "${HEAD_REF:-}" = v1 ] && [ -n "${REPO:-}" ] &&
+		[ "${HEAD_REPO:-}" = "$REPO" ] &&
 		say none 'The push to v1 has built this commit.'
 	docs_only "origin/$BASE_REF" &&
 		say none 'The pull request is documentation only.'
