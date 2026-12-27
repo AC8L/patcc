@@ -121,7 +121,7 @@ func (s *Service) Move(name string, port int, confirm bool) (RadioView, error) {
 	if err != nil {
 		return RadioView{}, err
 	}
-	if _, err := s.Hamlib(); err != nil {
+	if err := s.usable(old.Model); err != nil {
 		return RadioView{}, err
 	}
 	switch port {
@@ -285,7 +285,7 @@ func (s *Service) Restart(name string, confirm bool) error {
 	if !r.On {
 		return refuse("invalid", "%s is switched off", name)
 	}
-	if _, err := s.Hamlib(); err != nil {
+	if err := s.usable(r.Model); err != nil {
 		return err
 	}
 	if err := s.askFirst(confirm, "restart "+name); err != nil {
@@ -374,7 +374,7 @@ func (s *Service) check(in RadioInput, self string) (RadioInput, error) {
 
 	s.mu.Lock()
 	model, known := s.model(in.Model)
-	err := s.hamlibErr
+	_, err := s.hamlibFor(in.Model)
 	s.mu.Unlock()
 	if err != nil {
 		return in, err

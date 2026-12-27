@@ -3,11 +3,13 @@
 // these. It is imported by tests only.
 //
 // The pretend Hamlib is the test binary itself, run under the names of Hamlib's
-// programs, so a package that uses it calls Main from its TestMain.
+// programs, so a package that uses it calls Main from its TestMain, or StandIn
+// if it has a TestMain of its own.
 package testkit
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -28,16 +30,52 @@ const (
 )
 
 const (
-	envMode     = "PATCC_TESTKIT_MODE"
-	envCommands = "PATCC_TESTKIT_COMMANDS" // file to which rigctld adds each command it gets
-	envRuns     = "PATCC_TESTKIT_RUNS"     // file to which rigctld adds its arguments when run
-	envModels   = "PATCC_TESTKIT_MODELS"   // lines that rigctl lists as well
-	envHang     = "PATCC_TESTKIT_HANG"     // file that rigctl makes before it hangs
+	envMode   = "PATCC_TESTKIT_MODE"
+	envModels = "PATCC_TESTKIT_MODELS" // lines that rigctl lists as well
+	envHang   = "PATCC_TESTKIT_HANG"   // file that rigctl makes before it hangs
 )
+
+// notesName is a file beside the stand-ins that says which Hamlib they are. It
+// is a file and not a variable so that two Hamlibs of one test differ, and so
+// that it can be copied with the programs.
+const notesName = "testkit.json"
+
+type notes struct {
+	Runs     string   // file to which rigctld adds its arguments when run
+	Commands string   // file to which rigctld adds each command it gets
+	Version  string   // what rigctld says after "Hamlib"
+	Models   []string // lines that rigctl lists as well
+}
+
+// besideNotes are the notes in the folder of the program that runs.
+func besideNotes() (n notes, ok bool) {
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(os.Args[0]), notesName))
+	if err != nil {
+		return n, false
+	}
+	return n, json.Unmarshal(data, &n) == nil
+}
 
 // Main is the whole of a TestMain: under the names of Hamlib's programs the
 // test binary stands in for them, and otherwise it runs the tests.
 func Main(m *testing.M) {
+	standInAs()
+	os.Exit(m.Run())
+}
+
+// StandIn is for a test binary with a TestMain of its own that also stands in
+// for programs: it serves the stand-ins of NewHamlib, and those only, and then
+// does not return. Call it from an init of a test file.
+func StandIn() {
+	if _, ok := besideNotes(); ok {
+		standInAs()
+	}
+}
+
+// standInAs serves the program whose name the test binary runs under, and exits.
+// Under another name it returns.
+func standInAs() {
+	n, _ := besideNotes()
 	switch strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") {
 	case "rigctl":
 		if path := os.Getenv(envHang); path != "" {
@@ -48,24 +86,29 @@ func Main(m *testing.M) {
 		fmt.Println(" Rig #  Mfg                    Model                   Version         Status      Macro")
 		fmt.Println("     1  Hamlib                 Dummy                   20240709.0      Stable      RIG_MODEL_DUMMY")
 		fmt.Println("  2057  QRPLabs                QMX                     20240101.0      Stable      RIG_MODEL_QRPLABS_QMX")
+		for _, line := range n.Models {
+			fmt.Println(line)
+		}
 		if more := os.Getenv(envModels); more != "" {
 			fmt.Println(more)
 		}
 		os.Exit(0)
 	case "rigctld":
-		rigctld()
+		rigctld(n)
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
 }
 
-func rigctld() {
+func rigctld(n notes) {
 	args := os.Args[1:]
 	if len(args) == 1 && args[0] == "--version" {
-		fmt.Println("rigctld Hamlib 9.9.9 stub")
+		if n.Version == "" {
+			n.Version = "9.9.9 stub"
+		}
+		fmt.Println("rigctld Hamlib " + n.Version)
 		return
 	}
-	addLine(os.Getenv(envRuns), strings.Join(args, " "))
+	addLine(n.Runs, strings.Join(args, " "))
 	var port string
 	for i := 0; i+1 < len(args); i++ {
 		if args[i] == "-t" {
@@ -96,7 +139,7 @@ func rigctld() {
 			defer conn.Close()
 			lines := bufio.NewScanner(conn)
 			for lines.Scan() {
-				addLine(os.Getenv(envCommands), lines.Text())
+				addLine(n.Commands, lines.Text())
 				io.WriteString(conn, answers[lines.Text()])
 			}
 		}()
@@ -141,34 +184,63 @@ func HangRigctl(t testing.TB) (hanging func() bool) {
 
 // Hamlib is a folder of stand-ins for Hamlib's programs.
 type Hamlib struct {
-	Dir            string
-	runs, commands string
+	Dir   string
+	notes notes
 }
 
 // NewHamlib makes a Hamlib whose rigctld behaves as mode says.
 func NewHamlib(t testing.TB, mode string) Hamlib {
 	t.Helper()
-	notes := t.TempDir()
+	return NewHamlibWith(t, mode)
+}
+
+// NewHamlibWith is NewHamlib with a rigctl that lists these lines of
+// "rigctl -l" besides the usual ones. The mode is that of the newest Hamlib
+// for all of a test's.
+func NewHamlibWith(t testing.TB, mode string, extraModels ...string) Hamlib {
+	t.Helper()
+	dir := t.TempDir()
 	h := Hamlib{
-		Dir:      t.TempDir(),
-		runs:     filepath.Join(notes, "runs"),
-		commands: filepath.Join(notes, "commands"),
+		Dir: t.TempDir(),
+		notes: notes{
+			Runs:     filepath.Join(dir, "runs"),
+			Commands: filepath.Join(dir, "commands"),
+			Models:   extraModels,
+		},
 	}
 	standIn(t, h.Dir, "rigctl")
 	standIn(t, h.Dir, "rigctld")
+	h.writeNotes(t)
 	t.Setenv(envMode, mode)
-	t.Setenv(envRuns, h.runs)
-	t.Setenv(envCommands, h.commands)
 	t.Setenv("GORACE", "atexit_sleep_ms=0") // under -race a program lingers for 1 s otherwise
 	return h
 }
 
+// SetVersion has the stand-in for rigctld name itself "Hamlib " and then
+// version, for example "4.7.2 main", instead of "9.9.9 stub".
+func (h *Hamlib) SetVersion(t testing.TB, version string) {
+	t.Helper()
+	h.notes.Version = version
+	h.writeNotes(t)
+}
+
+func (h Hamlib) writeNotes(t testing.TB) {
+	t.Helper()
+	data, err := json.Marshal(h.notes)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(h.Dir, notesName), data, 0o644)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Runs are the arguments of each rigctld that was run, --version apart. The
 // file that holds them is there only once one has been run.
-func (h Hamlib) Runs(t testing.TB) []string { return readLines(t, h.runs) }
+func (h Hamlib) Runs(t testing.TB) []string { return readLines(t, h.notes.Runs) }
 
 // Commands are the commands the stand-ins for rigctld have got.
-func (h Hamlib) Commands(t testing.TB) []string { return readLines(t, h.commands) }
+func (h Hamlib) Commands(t testing.TB) []string { return readLines(t, h.notes.Commands) }
 
 // standIn puts the test binary into dir under the name of the program that it
 // stands in for.

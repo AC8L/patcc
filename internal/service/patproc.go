@@ -235,7 +235,7 @@ func (r *patRun) launch(ctx context.Context, why string) (*proc.Proc, error) {
 	s.mu.Lock()
 	r.base, s.patChild = c.Base, child
 	s.mu.Unlock()
-	s.recorded(s.run.add(runEntry{PID: child.PID()}))
+	s.recorded(s.run.add(runEntry{PID: child.PID(), Program: bin}))
 	s.log.Add("", "Pat started: %s %s (%s)", bin, strings.Join(args, " "), why)
 	if everywhere(addr) {
 		s.log.Add("", "Pat listens on every network interface, so other machines can open its page; patcc gives it no password")

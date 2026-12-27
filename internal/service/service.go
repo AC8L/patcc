@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AC8L/patcc/internal/carried"
 	"github.com/AC8L/patcc/internal/eventlog"
-	"github.com/AC8L/patcc/internal/hamlib"
 	"github.com/AC8L/patcc/internal/patapi"
 	"github.com/AC8L/patcc/internal/proc"
 	"github.com/AC8L/patcc/internal/serialports"
@@ -59,6 +59,7 @@ type Options struct {
 	Timings             Timings                      // the zero value means DefaultTimings
 	WithPat             bool                         // start Pat too, whatever the environment and the setting say
 	StartCommand        string                       // what to type to start this patcc again; "" means "patcc http"
+	Carried             carried.Set                  // the programs inside this patcc; the zero Set carries nothing
 }
 
 // Service is safe for use by several goroutines.
@@ -73,18 +74,16 @@ type Service struct {
 
 	// mu guards what follows. It is never held while waiting for a rigctld, a
 	// supervisor or the network.
-	mu        sync.Mutex
-	file      store.File
-	sups      map[string]*supervisor // by radio name
-	ctx       context.Context        // nil until Start
-	closed    bool
-	inst      hamlib.Install
-	models    []hamlib.Model
-	hamlibErr error // nil when Hamlib is usable
-	portsErr  string
-	pat       patState
-	patRun    *patRun    // nil unless patcc runs Pat
-	patChild  *proc.Proc // the newest Pat that patcc started; kept for its output
+	mu       sync.Mutex
+	file     store.File
+	sups     map[string]*supervisor // by radio name
+	ctx      context.Context        // nil until Start
+	closed   bool
+	hamlibs  []hamlibUse // the Hamlibs in use; see findHamlib
+	portsErr string
+	pat      patState
+	patRun   *patRun    // nil unless patcc runs Pat
+	patChild *proc.Proc // the newest Pat that patcc started; kept for its output
 
 	// What the service does with Pat in the background ends with bg.
 	bg     context.Context
@@ -124,6 +123,9 @@ func New(o Options) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	notYet := newHamlibUse("", "")
+	notYet.err = refuse("no_hamlib", "Hamlib has not been looked for yet")
+	notYet.view.Error = notYet.err.Error()
 	bg, stopBg := context.WithCancel(context.Background())
 	if o.StartCommand == "" {
 		o.StartCommand = "patcc http"
@@ -140,19 +142,20 @@ func New(o Options) (*Service, error) {
 			found:   map[string]string{},
 			first:   map[string]bool{},
 		},
-		o:         o,
-		log:       log,
-		run:       runFile{path: filepath.Join(o.StateDir, runFileName)},
-		file:      file,
-		sups:      map[string]*supervisor{},
-		hamlibErr: refuse("no_hamlib", "Hamlib has not been looked for yet"),
+		o:       o,
+		log:     log,
+		run:     runFile{path: filepath.Join(o.StateDir, runFileName)},
+		file:    file,
+		sups:    map[string]*supervisor{},
+		hamlibs: []hamlibUse{notYet},
 	}, nil
 }
 
-// Start stops what an earlier run left behind, finds Hamlib, starts the radios
-// that are switched on, begins to follow Pat and, if that is wanted, starts Pat.
-// When ctx ends, every rigctld and that Pat are stopped as by Close. A second
-// call does nothing.
+// Start stops what an earlier run left behind, finds Hamlib (unpacking the one
+// patcc carries, if that is to be used), removes what an older patcc unpacked,
+// starts the radios that are switched on, begins to follow Pat and, if that is
+// wanted, starts Pat. When ctx ends, every rigctld and that Pat are stopped as
+// by Close. A second call does nothing.
 func (s *Service) Start(ctx context.Context) {
 	s.op.Lock()
 	defer s.op.Unlock()
@@ -168,8 +171,9 @@ func (s *Service) Start(ctx context.Context) {
 	go s.readPat()
 	s.mu.Unlock()
 
-	s.stopLeftovers()
+	running := s.stopLeftovers()
 	s.findHamlib(s.bg) // ends with ctx, and with Close
+	s.removeOlder(running)
 	s.startIdle("patcc started")
 	if s.withPat() {
 		s.radiosTried()
@@ -336,75 +340,6 @@ func (s *Service) UpdateSettings(in store.Settings) error {
 	}
 	s.log.Add("", "settings changed by the operator: %s", strings.Join(fields, ", "))
 	return nil
-}
-
-// Hamlib is the installation in use, or the reason there is none.
-func (s *Service) Hamlib() (hamlib.Install, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.inst, s.hamlibErr
-}
-
-// RescanHamlib looks for Hamlib again and starts the radios that were waiting
-// for it. A rigctld that runs is left running.
-func (s *Service) RescanHamlib() error {
-	end, err := s.begin()
-	if err != nil {
-		return err
-	}
-	defer end()
-	if err := s.findHamlib(s.bg); err != nil {
-		return err
-	}
-	s.startIdle("Hamlib was found")
-	return nil
-}
-
-// findHamlib finds Hamlib and reads its models. The caller holds op.
-func (s *Service) findHamlib(ctx context.Context) error {
-	s.mu.Lock()
-	dir := s.file.Settings.HamlibDir
-	s.mu.Unlock()
-	if env := s.o.Env("PATCC_HAMLIB_DIR"); env != "" {
-		dir = env
-	}
-
-	var models []hamlib.Model
-	inst, err := hamlib.Find(dir, s.o.LookPath)
-	if err == nil {
-		models, err = inst.Models(ctx)
-	}
-	switch {
-	case err != nil:
-		err = refuse("no_hamlib", "Hamlib cannot be used: %v", err)
-	case len(models) == 0:
-		err = refuse("no_hamlib", "Hamlib cannot be used: %s lists no radio models", inst.Rigctl)
-	}
-	if err != nil {
-		inst, models = hamlib.Install{}, nil
-		s.log.Add("", "%v", err)
-	} else {
-		s.log.Add("", "using %s in %s", inst.Name(), inst.Dir)
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.inst, s.models, s.hamlibErr = inst, models, err
-	return err
-}
-
-// Models lists the radio models Hamlib knows, with its own stand-ins only when
-// showTest is set.
-func (s *Service) Models(showTest bool) []hamlib.Model {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	models := []hamlib.Model{}
-	for _, m := range s.models {
-		if showTest || !hamlib.IsTest(m) {
-			models = append(models, m)
-		}
-	}
-	return models
 }
 
 // Ports lists the names of the system's serial ports.

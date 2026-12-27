@@ -28,6 +28,7 @@ type runEntry struct {
 	PID     int    `json:"pid"`
 	TCPPort int    `json:"tcp_port"`           // 0 for Pat
 	VFOMode bool   `json:"vfo_mode,omitempty"` // the rigctld takes a VFO with every command
+	Program string `json:"program,omitempty"`  // the file that runs; "" in an older patcc's entry
 }
 
 // runFile records the running programs, so that the next patcc knows of them if
@@ -101,8 +102,9 @@ func (s *Service) recorded(err error) {
 
 // stopLeftovers stops each rigctld that an earlier run started and did not
 // stop. A Pat of that run is left alone. They are dealt with side by side, as a
-// silent rigctld takes seconds.
-func (s *Service) stopLeftovers() {
+// silent rigctld takes seconds. It returns the entries of the earlier run whose
+// program still runs afterwards, a Pat among them.
+func (s *Service) stopLeftovers() []runEntry {
 	entries, err := s.run.load()
 	if err != nil {
 		s.log.Add("", "a rigctld left over from an earlier run cannot be looked for: %v", err)
@@ -116,6 +118,7 @@ func (s *Service) stopLeftovers() {
 		})
 	}
 	wg.Wait()
+	return alive(entries)
 }
 
 // stopLeftover reports whether the entry is dealt with.

@@ -100,14 +100,18 @@ func (s *Service) startIdle(why string) {
 // startRadio starts the supervisor of a radio that is switched on. The caller
 // holds mu, and has stopped the radio's supervisor before.
 func (s *Service) startRadio(r store.Radio, why string) {
-	if !r.On || s.ctx == nil || s.closed || s.hamlibErr != nil {
+	if !r.On || s.ctx == nil || s.closed {
+		return
+	}
+	inst, err := s.hamlibFor(r.Model)
+	if err != nil {
 		return
 	}
 	ctx, cancel := context.WithCancelCause(s.ctx)
 	v := &supervisor{
 		s:       s,
 		radio:   r,
-		command: command(s.inst, r),
+		command: command(inst, r),
 		cancel:  cancel,
 		done:    make(chan struct{}),
 		tried:   make(chan struct{}),
@@ -227,7 +231,7 @@ func (v *supervisor) run(ctx context.Context, why string) {
 		v.child = child
 		v.mu.Unlock()
 		began := time.Now()
-		v.s.recorded(v.s.run.add(runEntry{Radio: v.radio.Name, PID: child.PID(), TCPPort: v.radio.TCPPort, VFOMode: v.radio.VFO != ""}))
+		v.s.recorded(v.s.run.add(runEntry{Radio: v.radio.Name, PID: child.PID(), TCPPort: v.radio.TCPPort, VFOMode: v.radio.VFO != "", Program: v.command[0]}))
 		v.log("rigctld started on %s (%s)", address(v.radio.TCPPort), why)
 
 		ended := v.watch(ctx, child)
