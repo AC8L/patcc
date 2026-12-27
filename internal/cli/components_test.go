@@ -344,8 +344,20 @@ func TestCarriedCheck(t *testing.T) {
 		s := newSurroundings(t, p.set)
 		dir := temp(t)
 		code, out, errOut := s.run("carried-check")
-		if code != 0 || out != "The carried programs are as their manifest says.\n" || errOut != "" {
+		// What the programs said, for the person who reads the build's log.
+		first, rest, _ := strings.Cut(out, "\n")
+		want := `hamlib: rigctld Hamlib 4.7.2 2026-06-21T13:07:37Z SHA=40f63488f 64-bit
+hamlib: 2 models
+hamlib-tx500mp: rigctld Hamlib 4.8~git 2026-12-26T07:31:58Z SHA=9ac4ff866 64-bit
+hamlib-tx500mp: 3 models
+pat: Pat v1.1.0 (stub)
+The carried programs are as their manifest says.
+`
+		if code != 0 || rest != want || errOut != "" {
 			t.Fatalf("code %d, out %q, err %q", code, out, errOut)
+		}
+		if unpacked, ok := strings.CutPrefix(first, "Unpacked into "); !ok || !strings.HasPrefix(unpacked, dir+string(filepath.Separator)) {
+			t.Errorf("the first line is %q, want a folder below %s", first, dir)
 		}
 		if found := files(t, dir); len(found) != 0 {
 			t.Errorf("left behind: %q", found)

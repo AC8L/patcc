@@ -8,14 +8,22 @@
 # says why when one of them is not on the list for TARGET, when a Linux
 # program needs a newer glibc than 2.31 (the one of Debian 11 and Raspberry
 # Pi OS 11), when a program for linux/arm is not for ARMv6 with hardware
-# floating point, when a macOS program needs a newer macOS than 12, and when
-# FILE is not a program for TARGET. A file for several processors is not one.
+# floating point, when a macOS program needs a newer macOS than 12, when a
+# program for windows/amd64 needs a newer Windows than 10, and when FILE is not
+# a program for TARGET. A file for several processors is not one.
 # It exits 2 for a TARGET that it does not know.
+#
+# For Windows a library that lies beside FILE is allowed as well, since
+# Windows looks there first. FILE may be such a library, so that it can be
+# checked like the programs. A library that a program asks for only while it
+# runs is not seen here.
 #
 # For Linux it needs readelf, of binutils; that of any system reads the
 # programs of every Linux target. For macOS it needs lipo and otool, of Xcode's
-# command line tools, which are on macOS only. It reads FILE and does not run
-# it.
+# command line tools, which are on macOS only. For Windows it needs od and dd,
+# which every system here has, Git's bash on Windows too: the objdump of
+# binutils finds no libraries in a program that Go made. It reads FILE and does
+# not run it.
 
 set -euo pipefail
 
@@ -85,6 +93,103 @@ check_mac() {
 	exit "$failed"
 }
 
+# check_windows PROCESSOR FORMAT MAJOR MINOR does all of it for Windows and ends
+# the script. The first two are the numbers that a program for TARGET has for
+# its processor and for its form, 32-bit or 64-bit; the others are the version
+# of the oldest Windows that it must start on. The places of all that is read
+# here are in Microsoft's "PE Format".
+check_windows() {
+	# Each is a part of every Windows 10. For the first three, the page of each
+	# function in Microsoft's reference (learn.microsoft.com/windows/win32/api)
+	# names the library and the first Windows that has it. msvcrt.dll is the C
+	# library that comes with every Windows (msys2.org/docs/environments).
+	# In small letters: Windows does not tell them from capital ones.
+	allowed="kernel32.dll ws2_32.dll iphlpapi.dll msvcrt.dll"
+
+	# numbers BYTES COUNT PLACE prints that many numbers of so many bytes each.
+	numbers() {
+		found=$(LC_ALL=C od -An -v -t "u$1" -j "$3" -N "$(($1 * $2))" "$file" 2>/dev/null | tr -s ' \n' ' ') || found=
+		# shellcheck disable=SC2086
+		set -- "$2" $found
+		[ $# -eq $(($1 + 1)) ] || die 1 "$file is not a program for $target"
+		shift
+		echo "$*"
+	}
+	[ "$(numbers 2 1 0)" = 23117 ] || die 1 "$file is not a program for $target" # "MZ"
+	head=$(numbers 4 1 60)
+	[ "$(numbers 4 1 "$head")" = 17744 ] || die 1 "$file is not a program for $target" # "PE"
+	processor=$(numbers 2 1 $((head + 4)))
+	count=$(numbers 2 1 $((head + 6)))
+	size=$(numbers 2 1 $((head + 20)))
+	head=$((head + 24))
+	format=$(numbers 2 1 "$head")
+	[ "$processor $format" = "$1 $2" ] || die 1 "$file is not a program for $target"
+	major=$(numbers 2 1 $((head + 48)))
+	minor=$(numbers 2 1 $((head + 50)))
+	# The table of tables; the addresses before it are longer in 64-bit programs.
+	tables=$((head + 96))
+	[ "$format" != 523 ] || tables=$((head + 112))
+	# Ten numbers for each section. The fourth is its address in memory, the
+	# fifth its length in the file, the sixth its place there.
+	sections=$(numbers 4 $((count * 10)) $((head + size)))
+	# shellcheck disable=SC2206
+	sections=($sections)
+
+	# bash forgets "set -e" inside $(...), where the next two are run.
+	# place ADDRESS prints where in the file that address in memory is.
+	place() {
+		set -e
+		for ((i = 0; i < count; i++)); do
+			start=${sections[i * 10 + 3]}
+			if [ "$1" -ge "$start" ] && [ "$1" -lt $((start + sections[i * 10 + 4])) ]; then
+				echo $(($1 - start + sections[i * 10 + 5]))
+				return
+			fi
+		done
+		die 1 "$file has a table of libraries that cannot be found"
+	}
+	# names TABLE STEP NAME prints the libraries of that table of tables' entry.
+	# A line of it is STEP bytes long, and the address of the name is at NAME.
+	names() {
+		set -e
+		address=$(numbers 4 1 $((tables + $1 * 8)))
+		[ "$address" -ne 0 ] || return 0
+		line=$(place "$address")
+		while :; do
+			address=$(numbers 4 1 $((line + $3)))
+			[ "$address" -ne 0 ] || return 0
+			name=$(place "$address")
+			dd if="$file" bs=1 skip="$name" count=260 2>/dev/null | LC_ALL=C tr '\0' '\n' | LC_ALL=C sed -n 1p
+			line=$((line + $2))
+		done
+	}
+
+	failed=0
+	# Those that it is started with, and those that it loads at their first use.
+	libraries=$(names 1 20 12)
+	[ -n "$libraries" ] || die 1 "$file names no library, and every Windows program needs one"
+	late=$(names 13 32 4)
+	libraries=$libraries${late:+$'\n'$late}
+	beside=$(ls -A "$(dirname "$file")" | tr '[:upper:]' '[:lower:]')
+	while IFS= read -r library; do
+		echo "$library"
+		small=$(tr '[:upper:]' '[:lower:]' <<<"$library")
+		case " $allowed " in
+		*" $small "*) continue ;;
+		esac
+		if ! grep -qxF -- "$small" <<<"$beside"; then
+			echo "needs.sh: $file needs $library, which a fresh $target system may lack and which is not beside it" >&2
+			failed=1
+		fi
+	done <<<"$libraries"
+
+	if [ "$major" -gt "$3" ] || { [ "$major" -eq "$3" ] && [ "$minor" -gt "$4" ]; }; then
+		echo "needs.sh: $file needs Windows $major.$minor, and the oldest one that this program is for is $3.$4" >&2
+		failed=1
+	fi
+	exit "$failed"
+}
+
 # What readelf says of a program for TARGET, and the libraries of a fresh
 # system: all of them are glibc itself, so no system has one without the
 # others.
@@ -104,6 +209,7 @@ linux/arm)
 	;;
 darwin/arm64) check_mac arm64 ;;
 darwin/amd64) check_mac x86_64 ;;
+windows/amd64) check_windows 34404 523 10 0 ;;
 *) die 2 "does not know the target $target" ;;
 esac
 

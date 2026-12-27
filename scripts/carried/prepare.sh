@@ -4,8 +4,8 @@
 #
 # Usage: prepare.sh TARGET
 #
-# For Linux, run it as root in a throwaway container of debian:11; build.sh
-# says how.
+# For Linux and Windows, run it as root in a throwaway container of
+# debian:11; build.sh says how.
 # Debian 11 is past its end of life: its security updates have left the
 # usual mirrors. So the packages come from archive.debian.org, which keeps
 # every old release and no longer changes this one. apt checks Debian's
@@ -16,6 +16,9 @@
 # and the compiler's runtime of Raspberry Pi OS 11 (raspbian.sh) in place of
 # Debian's, which are ARMv7. Its tools are named arm-raspbian-linux-gnueabihf-gcc
 # and so on. For the other targets the system builds for its own processor.
+#
+# Programs for Windows are built in the same Debian, with its MinGW-w64
+# compiler.
 #
 # For macOS, run it on a Mac that has Xcode's command line tools and Homebrew.
 # It installs those of the tools that are missing, with Homebrew.
@@ -61,6 +64,7 @@ packages="autoconf automake binutils bzip2 ca-certificates curl gcc git jq libc6
 case $target in
 linux/amd64 | linux/arm64) ;;
 linux/arm) packages="$packages gcc-arm-linux-gnueabihf" ;;
+windows/amd64) packages="$packages gcc-mingw-w64-x86-64" ;;
 *) die "cannot prepare for $target yet" ;;
 esac
 

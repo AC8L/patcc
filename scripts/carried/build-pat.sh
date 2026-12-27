@@ -7,7 +7,7 @@
 # file of the source is changed, but the build adds the program. TARGET is
 # the platform, and this must run on the build system for it. OUT gets
 #
-#   pat           the program
+#   pat           the program, pat.exe for Windows
 #   modules.txt   what is inside it besides libax25, which only the programs
 #                 for Linux have: Go's standard library and each Go module,
 #                 one on each line, with tabs between id, name, version,
@@ -19,6 +19,10 @@
 # from fetch.sh: libax25 as third_party/components.json has it, Go as go.json
 # has it. Go gets Pat's modules from the network and checks them against
 # Pat's go.sum. What is inside is read from the built program.
+#
+# For Windows Pat is built without cgo, as the Pat project's own release for
+# Windows is. None of its packages has C code there, so nothing of a C
+# compiler's runtime gets into the program.
 #
 # It fails when Pat does not build, when the program is not the one that was
 # asked for, when it needs something that a fresh system of that kind lacks,
@@ -44,6 +48,11 @@ work=$(mktemp -d)
 # Go makes its module folders read-only.
 trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
 
+cgo=1
+case $target in
+windows/*) cgo=0 ;;
+esac
+
 go_list=$here/go.json
 go_version=$(jq -r .version "$go_list" | tr -d '\r')
 case "$(uname -s) $(uname -m)" in
@@ -60,7 +69,7 @@ bash "$here/fetch.sh" "$machine" "$work/go" "$go_list"
 {
 	echo "GOOS=${target%/*}"
 	echo "GOARCH=${target#*/}"
-	echo "CGO_ENABLED=1"
+	echo "CGO_ENABLED=$cgo"
 	echo "CC=$cc"
 	if [ "$target" = linux/arm ]; then
 		echo "GOARM=6,hardfloat"
@@ -85,13 +94,13 @@ linux/*)
 	;;
 esac
 (cd "$src" && SKIP_TESTS=1 bash make.bash)
-program=$src/pat
+program=$src/pat$exe
 
 go version -m "$program" | tr -d '\r' >"$work/built"
 has() {
 	grep -qxF "$(printf '\tbuild\t%s' "$1")" "$work/built" || die "the program was not built with $1"
 }
-has "CGO_ENABLED=1"
+has "CGO_ENABLED=$cgo"
 has "GOOS=${target%/*}"
 has "GOARCH=${target#*/}"
 if [ "$target" = linux/arm ]; then
@@ -147,6 +156,6 @@ while read -r path version sum; do
 		"https://proxy.golang.org/$address"
 done <"$work/deps"
 
-cp "$program" "$out/pat"
+cp "$program" "$out/pat$exe"
 cp "$work/modules.txt" "$out/modules.txt"
 cp -R "$work/licenses" "$out/licenses"

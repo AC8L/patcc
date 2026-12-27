@@ -5,6 +5,7 @@
 #           --host wants it; empty where the build system builds for itself
 #   tools   what the names of the compiler's tools begin with: "$tools"strip
 #   cc      the C compiler, with the options that every use of it needs
+#   exe     how the file name of a program ends: ".exe" for Windows
 #
 # It ends the script for a target that cannot be built. prepare.sh installs
 # the tools.
@@ -15,8 +16,10 @@ linux/amd64 | linux/arm64) host="" ;;
 linux/arm) host=arm-raspbian-linux-gnueabihf ;;
 darwin/arm64) host="" ;;
 darwin/amd64) host=x86_64-apple-darwin ;;
+windows/amd64) host=x86_64-w64-mingw32 ;;
 *) die "cannot build for $target yet" ;;
 esac
+exe=""
 case $target in
 linux/*)
 	tools=${host:+$host-}
@@ -32,5 +35,13 @@ darwin/*)
 	# is an error, so that no program names a function that is not there.
 	cc="clang -arch $([ "$target" = darwin/amd64 ] && echo x86_64 || echo arm64) -isysroot $sdk"
 	cc="$cc -mmacosx-version-min=12.0 -Werror=unguarded-availability-new"
+	;;
+windows/amd64)
+	exe=.exe
+	tools=$host-
+	# The oldest Windows that the program is for, here Windows 10. Debian 11's
+	# MinGW-w64 would take that of 2003, and its headers would hide what came
+	# later, which the Hamlib for the TX-500MP needs.
+	cc="${tools}gcc -D_WIN32_WINNT=0x0A00"
 	;;
 esac

@@ -16,6 +16,10 @@
 #
 # The workflow names the image by its digest, so that it is always the same.
 #
+# For Windows it is the same Debian, on either machine: its MinGW-w64
+# compiler builds the Hamlibs, and Go builds Pat. The Hamlib project builds
+# its own releases for Windows in the same way, with a newer Debian.
+#
 # For macOS that is a Mac with Apple silicon, for both targets: Apple's
 # compiler builds for the other processor as well. prepare.sh installs the
 # tools there; on a Mac that has them only this is needed:
@@ -104,13 +108,41 @@ bash "$here/fetch.sh" pat "$work/src/pat"
 git -C "$work/src/pat" tag "$(jq -r '.sources[] | select(.id == "pat") | .ref' "$list" | tr -d '\r')"
 bash "$here/build-pat.sh" "$work/src/pat" "$target" "$work/pat"
 mkdir "$work/out/pat"
-cp "$work/pat/pat" "$work/out/pat/pat"
+cp "$work/pat/pat$exe" "$work/out/pat/pat$exe"
 cp -R "$work/pat/licenses" "$work/out/licenses"
+
+# Of the compiler's runtime, a program for Windows holds more than one for
+# another system: MinGW-w64's start of a program, its C functions and its
+# thread library. Their licences ask for a notice in every copy. So the
+# package that they come from is a component of each program that a C compiler
+# made, and Debian's copyright file for it, which holds all the texts, is the
+# licence text. GCC's own part, libgcc, needs no notice: its licence has an
+# exception for programs that were compiled with it.
+runtime=
+runtime_version=
+case $target in
+windows/*)
+	for library in libmingw32.a libmingwex.a libmsvcrt.a libpthread.a; do
+		# $cc is several words.
+		# shellcheck disable=SC2086
+		found=$(dpkg-query -S "$(readlink -f "$($cc -print-file-name=$library)")") || die "no package has $library"
+		[ -z "$runtime" ] || [ "$runtime" = "${found%%:*}" ] || die "the runtime comes from $runtime and ${found%%:*}"
+		runtime=${found%%:*}
+	done
+	runtime_version=$(dpkg-query -W -f '${Version}' "$runtime")
+	# A person has read the licences of this version only. They are named below.
+	[ "$runtime_version" = 8.0.0-1 ] || die "the licences of $runtime $runtime_version have not been looked at"
+	for id in $hamlibs; do
+		cp "/usr/share/doc/$runtime/copyright" "$work/out/licenses/mingw-w64-in-$id.txt"
+	done
+	;;
+esac
 
 # The manifest names the programs and what is inside them. A source inside
 # several programs becomes one component for each. What is inside pat besides
 # the sources of the list is in modules.txt.
-jq --rawfile modules "$work/pat/modules.txt" --arg target "$target" --arg programs "$programs" '
+jq --rawfile modules "$work/pat/modules.txt" --arg target "$target" --arg programs "$programs" \
+	--arg hamlibs "$hamlibs" --arg runtime "$runtime" --arg runtime_version "$runtime_version" '
 	($programs | split(" ")) as $programs
 	| def component($id; $inside): {
 		id: $id,
@@ -150,6 +182,17 @@ jq --rawfile modules "$work/pat/modules.txt" --arg target "$target" --arg progra
 				built_by: "patcc\u0027s build service",
 				note: .[6]
 			} | with_entries(select(.value != ""))
+		] + [
+			select($runtime != "") | $hamlibs | split(" ")[] | {
+				id: "mingw-w64-in-\(.)",
+				name: "MinGW-w64 runtime and winpthreads",
+				version: $runtime_version,
+				from: "the package \($runtime) \($runtime_version) of Debian 11",
+				licence: "ZPL-2.1 AND MIT AND BSD-3-Clause AND BSD-2-Clause AND ISC AND LicenseRef-Lucent AND LicenseRef-David-Gay",
+				source: "https://snapshot.debian.org/package/mingw-w64/\($runtime_version)/",
+				inside: .,
+				built_by: "Debian"
+			}
 		])
 	}' "$list" >"$work/out/manifest.in.json"
 

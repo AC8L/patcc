@@ -2,7 +2,9 @@
 # Tests needs.sh with small programs built here. The cases for macOS need
 # macOS with Xcode's command line tools. Those for Linux need 64-bit Linux
 # with a C compiler and readelf, and those for the first Raspberry Pi also a
-# compiler for 32-bit Arm. Elsewhere the cases are skipped, and say so.
+# compiler for 32-bit Arm. Those for Windows need a MinGW-w64 compiler, or
+# clang with LLVM's linker, on any system. Elsewhere the cases are skipped,
+# and say so.
 
 here=$(cd "$(dirname "$0")" && pwd)
 script=$here/needs.sh
@@ -95,6 +97,64 @@ else
 	expect 1 "not a program for darwin/arm64" "$tmp/both" darwin/arm64 "a program for both processors in one file fails"
 	echo text >"$tmp/text"
 	expect 1 "not a program for darwin/arm64" "$tmp/text" darwin/arm64 "a file that is no program fails on macOS"
+fi
+
+# For Windows, either compiler will do. The programs are never run.
+if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
+	windows=x86_64-w64-mingw32-gcc
+	windows32="x86_64-w64-mingw32-gcc -m32 -Wl,-mi386pe"
+elif command -v clang >/dev/null 2>&1 && clang -print-prog-name=ld.lld | grep -q /; then
+	windows="clang --target=x86_64-w64-mingw32 -fuse-ld=lld"
+	windows32="clang --target=i686-w64-mingw32 -fuse-ld=lld"
+else
+	windows=
+	echo "skipped - programs for Windows: there is no compiler for Windows"
+fi
+if [ -n "$windows" ]; then
+	# build_windows COMPILER NAME SOURCE ARGUMENT... compiles for Windows, with
+	# nothing of a C library, so that no part of MinGW-w64 is needed.
+	build_windows() {
+		compiler=$1
+		name=$2
+		echo "$3" >"$tmp/windows.c"
+		shift 3
+		# The compiler is several words.
+		# shellcheck disable=SC2086
+		if ! $compiler -nostdlib -ffreestanding -o "$tmp/$name" "$tmp/windows.c" "$@" >"$tmp/out" 2>&1; then
+			bad "windows.c does not compile as $name"
+			exit 1
+		fi
+	}
+	# Stand-ins for the libraries: only the names in them count. Each comes
+	# with what a program is linked with to load it.
+	mkdir "$tmp/lib" "$tmp/apart" "$tmp/together"
+	library() {
+		build_windows "$windows" "lib/$1" "__declspec(dllexport) int $2(void) { return 0; }" \
+			-shared -Wl,-e,"$2" -Wl,--out-implib,"$tmp/lib/$1.a"
+	}
+	library KERNEL32.dll system_call
+	library libwinpthread-1.dll thread_call
+	system='__declspec(dllimport) int system_call(void); int start(void) { return system_call(); }'
+	thread='__declspec(dllimport) int thread_call(void); int start(void) { return thread_call(); }'
+
+	build_windows "$windows" plain.exe "$system" -Wl,-e,start "$tmp/lib/KERNEL32.dll.a"
+	expect 0 KERNEL32.dll "$tmp/plain.exe" windows/amd64 "a program that needs only Windows passes"
+	build_windows "$windows" apart/threads.exe "$thread" -Wl,-e,start "$tmp/lib/libwinpthread-1.dll.a"
+	expect 1 "needs libwinpthread-1.dll" "$tmp/apart/threads.exe" windows/amd64 "a program that needs a library of the compiler fails and names it"
+	cp "$tmp/apart/threads.exe" "$tmp/together/threads.exe"
+	cp "$tmp/lib/libwinpthread-1.dll" "$tmp/together/LibWinPthread-1.dll"
+	expect 0 libwinpthread-1.dll "$tmp/together/threads.exe" windows/amd64 "the same program passes with that library beside it"
+	build_windows "$windows" newer.exe "$system" -Wl,-e,start "$tmp/lib/KERNEL32.dll.a" \
+		-Wl,--major-subsystem-version=10 -Wl,--minor-subsystem-version=1
+	expect 1 "needs Windows 10.1" "$tmp/newer.exe" windows/amd64 "a program for a newer Windows fails and names it"
+	build_windows "$windows32" small.exe 'int start(void) { return 0; }' -Wl,-e,_start
+	expect 1 "not a program for windows/amd64" "$tmp/small.exe" windows/amd64 "a 32-bit program for Windows is not a 64-bit one"
+	head -c 600 "$tmp/plain.exe" >"$tmp/cut.exe"
+	expect 1 "cut.exe" "$tmp/cut.exe" windows/amd64 "a program for Windows that ends too early fails"
+	build_windows "$windows" object.o 'int start(void) { return 0; }' -c
+	expect 1 "not a program for windows/amd64" "$tmp/object.o" windows/amd64 "a compiled file that is not linked fails"
+	echo text >"$tmp/text"
+	expect 1 "not a program for windows/amd64" "$tmp/text" windows/amd64 "a file that is no program fails on Windows"
 fi
 
 skip=

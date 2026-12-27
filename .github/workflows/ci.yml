@@ -165,7 +165,8 @@ jobs:
       # The system of Linux is Debian's image of Debian 11 of 2026-08-24, named
       # by its digest: a tag alone can be moved to another image. The 32-bit
       # programs are compiled for the first Raspberry Pi
-      # (scripts/carried/prepare.sh); no job runs them before check does. The
+      # (scripts/carried/prepare.sh); no job runs them before check does. Nor
+      # those for Windows, which the same Debian's MinGW-w64 compiles. The
       # system of macOS is the runner itself, by the name that stays with one
       # macOS. Apple's compiler builds for both processors, so both are built
       # on Apple silicon.
@@ -196,6 +197,11 @@ jobs:
             goarch: amd64
             runner: macos-26
             system: macos-26
+          - name: Windows x86-64
+            goos: windows
+            goarch: amd64
+            runner: ubuntu-latest
+            system: *debian11
     steps:
       - uses: actions/checkout@v7
 
@@ -208,8 +214,8 @@ jobs:
           path: out
           key: carried-${{ matrix.goos }}-${{ matrix.goarch }}-${{ matrix.system }}-${{ hashFiles('third_party/components.json', 'third_party/licenses/**', 'scripts/carried/**') }}
 
-      - name: Build the carried programs (Linux)
-        if: matrix.goos == 'linux' && steps.cache.outputs.cache-hit != 'true'
+      - name: Build the carried programs (Linux and Windows)
+        if: matrix.goos != 'darwin' && steps.cache.outputs.cache-hit != 'true'
         env:
           SYSTEM: ${{ matrix.system }}
           TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
@@ -268,6 +274,7 @@ jobs:
           - name: Windows x86-64
             goos: windows
             goarch: amd64
+            carries: true
           - name: Windows 32-bit
             goos: windows
             goarch: "386"
@@ -337,7 +344,8 @@ jobs:
   # that cpu names; the runner is a fixed one because of its version of qemu.
   # There is no runner with macOS 12, so on macOS the programs run on the
   # runner's own macOS, and that they start on 12 rests on what needs.sh reads
-  # in them. Those for Intel run under Rosetta.
+  # in them. Those for Intel run under Rosetta. There is no runner with
+  # Windows 10 either: Windows Server 2022 is the nearest to it.
   check:
     name: check (${{ matrix.name }})
     needs: [changes, build]
@@ -372,6 +380,13 @@ jobs:
             goos: darwin
             goarch: amd64
             runner: macos-26
+          - name: Windows x86-64
+            goos: windows
+            goarch: amd64
+            runner: windows-2022
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
 
@@ -435,6 +450,23 @@ jobs:
           patcc/patcc components
           patcc/patcc components --json > components.json
 
+      # The programs are unpacked into the folder for temporary files, and
+      # Windows takes that from TMP. Pat must not make its folders in the user's
+      # own, where a real Pat keeps its settings and mail.
+      - name: Run the carried programs (Windows)
+        if: matrix.goos == 'windows'
+        run: |
+          mkdir patcc "$RUNNER_TEMP/a folder with spaces"
+          7z x -y -opatcc dist/*.zip > /dev/null
+          cmd //c ver
+          TMP=$(cygpath -w "$RUNNER_TEMP/a folder with spaces")
+          export TMP TEMP="$TMP"
+          patcc/patcc.exe carried-check | tee said.txt
+          grep -qF 'a folder with spaces\patcc-carried-check-' said.txt
+          [ ! -e "$LOCALAPPDATA/pat" ]
+          patcc/patcc.exe components
+          patcc/patcc.exe components --json > components.json
+
       - name: Show that no newer processor ran them
         if: matrix.cpu
         env:
@@ -443,13 +475,15 @@ jobs:
         run: bash scripts/carried/check-armv6.sh "$SYSTEM" patcc components.json
 
       # The files that patcc carries are these files, so what is true of
-      # these is true of those.
+      # these is true of those. The jq of Windows ends its lines with CR LF.
       - name: Check what the carried programs need
         env:
           TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
         run: |
-          jq -r '.files[] | "\(.sha256)  \(.path)"' components.json > files.txt
-          (cd out && shasum -a 256 -c ../files.txt)
+          jq -r '.files[] | "\(.sha256)  \(.path)"' components.json | tr -d '\r' > files.txt
+          sum=(shasum -a 256)
+          if command -v sha256sum > /dev/null; then sum=(sha256sum); fi
+          (cd out && "${sum[@]}" -c ../files.txt)
           while read -r _ path; do
             echo "$path"
             bash scripts/carried/needs.sh "out/$path" "$TARGET"

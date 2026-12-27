@@ -11,7 +11,8 @@
 #
 # Hamlib is built as it was released, with these differences: its library
 # and libusb are linked into each program, and there is no line editing and
-# no C++ binding. On Linux the WiNRADiO receivers are left out.
+# no C++ binding. On Linux the WiNRADiO receivers are left out. For Windows
+# the compiler's runtime is linked in too, so that each program is one file.
 #
 # It fails when Hamlib does not build, when libusb did not get in, when
 # WiNRADiO did get in on Linux, and when a program needs something that a
@@ -47,6 +48,7 @@ fi
 # pkg-config looks nowhere else, so that only this libusb can be found.
 export PKG_CONFIG_LIBDIR=$LIBUSB/lib/pkgconfig
 options="--disable-shared --enable-static --without-readline --without-cxx-binding"
+link=
 case $target in
 linux/*)
 	# On Linux the WiNRADiO backend compiles in a header under version 2 only of
@@ -60,6 +62,12 @@ darwin/*)
 	LIBS=$(pkg-config --static --libs-only-other libusb-1.0)
 	export LIBS
 	;;
+windows/*)
+	# libtool's word for linking everything in, the thread library of MinGW-w64
+	# too. It is for make only: configure would hand it to the compiler, which
+	# does not know it.
+	link=LDFLAGS=-all-static
+	;;
 esac
 options="$options${host:+ --host=$host}"
 # The options are several words.
@@ -67,9 +75,10 @@ options="$options${host:+ --host=$host}"
 ./configure CC="$cc" $options
 # Without libusb configure only warns.
 grep -q '^#define HAVE_LIBUSB 1' include/hamlib/config.h || die "Hamlib did not take libusb"
-make -j "$(getconf _NPROCESSORS_ONLN)"
+make -j "$(getconf _NPROCESSORS_ONLN)" ${link:+"$link"}
 
 for program in rigctld rigctl; do
+	program=$program$exe
 	cp "tests/$program" "$out/$program"
 	"${tools}strip" "$out/$program"
 	# Hamlib's name for each model is a text in the program.
