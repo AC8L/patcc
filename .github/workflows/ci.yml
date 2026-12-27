@@ -73,7 +73,7 @@ jobs:
       - name: Test the scripts
         run: |
           set -e
-          for t in scripts/*_test.sh; do bash "$t"; done
+          for t in scripts/*_test.sh scripts/carried/*_test.sh; do bash "$t"; done
 
       - name: Check formatting
         run: |
@@ -135,7 +135,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           set -e
-          for t in scripts/*_test.sh; do bash "$t"; done
+          for t in scripts/*_test.sh scripts/carried/*_test.sh; do bash "$t"; done
 
       - name: Check formatting
         run: |
