@@ -9,8 +9,25 @@ import (
 	"slices"
 )
 
-// Version is the version of patcc.
-var Version = "0.1.0-dev"
+// Version is the version of patcc. The program sets it from the file VERSION;
+// a test binary keeps this one.
+var Version = "0.0.0"
+
+// Build says which build this is: empty for a build from source, "draft.N" for
+// the build service's draft N, and "release" for a release. It is set with
+// -ldflags "-X github.com/AC8L/patcc/internal/cli.Build=release".
+var Build string
+
+// VersionText is the version as patcc shows it.
+func VersionText(version, build string) string {
+	switch build {
+	case "":
+		return version + "-dev"
+	case "release":
+		return version
+	}
+	return version + "-" + build
+}
 
 // Exit statuses.
 const (
@@ -118,7 +135,7 @@ func runVersion(env *Env, args []string) int {
 	if len(args) != 0 {
 		return wrongUsage(env, "version")
 	}
-	fmt.Fprintf(env.Stdout, "patcc %s\n", Version)
+	fmt.Fprintf(env.Stdout, "patcc %s\n", VersionText(Version, Build))
 	return exitDone
 }
 

@@ -198,7 +198,7 @@ func runHTTP(env *Env, args []string) int {
 	if warning := openWarning(listener.Addr()); warning != "" {
 		fmt.Fprintln(env.Stderr, warning)
 	}
-	server := &http.Server{Handler: httpapi.New(svc, Version), ReadHeaderTimeout: headerTimeout}
+	server := &http.Server{Handler: httpapi.New(svc, VersionText(Version, Build)), ReadHeaderTimeout: headerTimeout}
 	served := make(chan error, 1)
 	// Starting may take long, and a signal is acted on meanwhile: Close cuts
 	// the start short.
