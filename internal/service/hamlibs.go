@@ -216,12 +216,14 @@ func (s *Service) carriedHamlibs() []carried.Component {
 func (s *Service) unpackHamlibs(ctx context.Context, components []carried.Component) []hamlibUse {
 	dir := s.carriedSetDir()
 	written, err := s.o.Carried.Unpack(s.carriedRoot())
+	// Also after a failure: what was written before it is there now, and the
+	// next look finds it as it should be.
+	if len(written) > 0 {
+		s.log.Add("", "unpacked %s into %s", strings.Join(written, ", "), dir)
+	}
 	if err != nil {
-		// Unpack stops at the first failure, so no file counts as put back.
 		err = refuse("no_hamlib", "Hamlib cannot be used: %v", err)
 		s.log.Add("", "%v", err)
-	} else if len(written) > 0 {
-		s.log.Add("", "unpacked %s into %s", strings.Join(written, ", "), dir)
 	}
 
 	var uses []hamlibUse

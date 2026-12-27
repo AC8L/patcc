@@ -317,6 +317,43 @@ func TestRescanCarriedPutsBack(t *testing.T) {
 	}
 }
 
+// What was put back before unpacking failed is in the log all the same.
+func TestUnpackFailureLogsWhatWasWritten(t *testing.T) {
+	o := carryingOptions(t)
+	s := testkit.Start(t, o)
+	dir := s.CarriedDir()
+	// The first file to put back comes before the second in the manifest, and a
+	// folder with something in it cannot be replaced by a file.
+	gone := filepath.Join(dir, "hamlib", "testkit.json")
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	blocked := filepath.Join(dir, "hamlib-tx500mp", "testkit.json")
+	if err := os.Remove(blocked); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(blocked, "in-the-way"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	err := s.RescanHamlib()
+	if err == nil || !strings.Contains(err.Error(), blocked) {
+		t.Fatalf("RescanHamlib() = %v", err)
+	}
+	for _, v := range s.Hamlibs() {
+		if v.Error != err.Error() {
+			t.Errorf("view %s: error %q", v.Component, v.Error)
+		}
+	}
+	got := lines(t, o, "unpacked ")
+	if len(got) != 2 || !strings.HasSuffix(got[1], "unpacked hamlib/testkit.json into "+dir) {
+		t.Errorf("unpacked lines: %q", got)
+	}
+	if got := lines(t, o, err.Error()); len(got) != 1 {
+		t.Errorf("the reason %d times in the log: %q", len(got), got)
+	}
+}
+
 func TestOlderSetIsRemoved(t *testing.T) {
 	o := carryingOptions(t)
 	root := filepath.Join(o.StateDir, "carried")
