@@ -53,7 +53,8 @@ func (s *Service) PatStart() error {
 	return s.startPat("started by the operator")
 }
 
-// startPat starts Pat and returns once that is done or has failed. The caller
+// startPat starts Pat and returns once that is done or has failed. Before that
+// it waits for the rigctld that are starting, see awaitRigctlds. The caller
 // holds op.
 func (s *Service) startPat(why string) error {
 	s.mu.Lock()
@@ -74,6 +75,9 @@ func (s *Service) startPat(why string) error {
 	s.patRun = r
 	s.mu.Unlock()
 
+	// Pat connects to its rigs when it starts.
+	unreached := s.awaitRigctlds(ctx)
+
 	first := make(chan error, 1)
 	go r.run(ctx, why, first)
 	err := <-first
@@ -82,6 +86,9 @@ func (s *Service) startPat(why string) error {
 	}
 	if errors.Is(err, errPatRuns) {
 		return nil
+	}
+	if err == nil {
+		s.oweLoad(unreached)
 	}
 	return err
 }

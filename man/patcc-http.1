@@ -89,6 +89,12 @@ The VFO that Pat is to use, as the field of that name of a rig in Pat:
 \fIDefault\fP for the one the radio is on, \fIVFO A\fP or \fIVFO B\fP. patcc
 writes it to the rig in Pat. For VFO A or B it starts rigctld in VFO mode,
 which Pat needs for them.
+Pat connects to a rig with a VFO when it reads its rigs, at its start and at
+each reload, and is without the rig if rigctld does not take connections then.
+So patcc waits for a rigctld that is starting, up to 10 seconds, before it has
+Pat reload or starts Pat. If the rigctld is still not there, for instance
+because the radio is unplugged, the log says so and the change stays waiting:
+use \fIApply to Pat\fP once the radio is ready.
 .TP
 \fIExtra arguments\fP
 More arguments for rigctld. Those that would change what patcc itself sets are

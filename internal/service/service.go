@@ -29,6 +29,7 @@ type Timings struct {
 	RigTimeout                    time.Duration // for one question to a rigctld
 	PatPoll, PatStopGrace         time.Duration
 	ReloadPoll, ReloadWait        time.Duration // the pause between questions to a Pat that reloads, and the limit for all
+	RigctldWait                   time.Duration // how long Pat's reading of its rigs waits for a rigctld that is starting
 }
 
 // DefaultTimings are the timings used outside tests.
@@ -44,6 +45,7 @@ func DefaultTimings() Timings {
 		PatStopGrace: 10 * time.Second,
 		ReloadPoll:   200 * time.Millisecond,
 		ReloadWait:   10 * time.Second,
+		RigctldWait:  10 * time.Second,
 	}
 }
 

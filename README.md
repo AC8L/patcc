@@ -156,6 +156,11 @@ does not see the variables of your terminal.
 - "Default VFO" of a radio (`--vfo A` or `--vfo B`) is the field of that name of a rig in Pat, and patcc
   writes it there. Left at "Default", Pat uses the VFO the radio is on. For VFO A or B patcc starts `rigctld`
   in VFO mode, which Pat needs for them. Set it in patcc, not in Pat.
+- Pat connects to a rig with a VFO when it reads its rigs, at its start and at each reload, and is without
+  the rig if `rigctld` does not take connections then. So patcc waits for a `rigctld` that is starting, up to
+  10 seconds, before it has Pat reload or starts Pat. If the `rigctld` is still not there, for instance
+  because the radio is unplugged, the log says so and the change stays waiting: press **Apply to Pat** once
+  the radio is ready.
 - So a rig that patcc created and that you then edit in Pat (another address or port, a serial device, a
   VFO) is Pat's from then on. patcc logs that, lists the rig under "Other rigs in Pat" and never changes it
   again. The radio keeps running in patcc and says "not in Pat". To have it in Pat again, give the radio
