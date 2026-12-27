@@ -45,6 +45,7 @@ type state struct {
 type hamlibState struct {
 	Dir     string `json:"dir"`
 	Version string `json:"version"`
+	Build   string `json:"build"` // what Hamlib says of itself after the version
 	Error   string `json:"error"`
 }
 
@@ -86,6 +87,7 @@ func newHandler(svc *service.Service, version, hostname string) http.Handler {
 	mux.HandleFunc("POST /api/pat/stop", s.patAction(func(r *http.Request) error { return svc.PatStop(confirmed(r)) }))
 	mux.HandleFunc("GET /api/log", s.log)
 	mux.HandleFunc("POST /api/hamlib/rescan", s.rescan)
+	mux.HandleFunc("POST /api/stop", s.stop)
 	mux.HandleFunc("GET /api/settings", s.settings)
 	mux.HandleFunc("PUT /api/settings", s.updateSettings)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
@@ -169,7 +171,7 @@ func (s server) state(w http.ResponseWriter, _ *http.Request) {
 
 func (s server) hamlib() hamlibState {
 	inst, err := s.svc.Hamlib()
-	h := hamlibState{Dir: inst.Dir, Version: inst.Version}
+	h := hamlibState{Dir: inst.Dir, Version: inst.Version, Build: inst.Build}
 	if err != nil {
 		h.Error = err.Error()
 	}
@@ -302,6 +304,15 @@ func (s server) log(w http.ResponseWriter, r *http.Request) {
 func (s server) rescan(w http.ResponseWriter, _ *http.Request) {
 	err := s.svc.RescanHamlib()
 	answer(w, http.StatusOK, s.hamlib(), err)
+}
+
+// stop asks patcc to stop. The answer says how to start it again, because the
+// page cannot ask for anything after it.
+func (s server) stop(w http.ResponseWriter, r *http.Request) {
+	command, err := s.svc.Stop(confirmed(r))
+	answer(w, http.StatusOK, struct {
+		Start string `json:"start"`
+	}{command}, err)
 }
 
 // settingsBody is the stored settings, and what goes before them where the

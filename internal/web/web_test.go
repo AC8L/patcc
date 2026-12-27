@@ -48,6 +48,9 @@ func TestIndex(t *testing.T) {
 		`id="top"`, `id="net-warning"`, `id="no-hamlib"`, `id="radios"`, `id="other-rigs"`,
 		`id="add"`, `id="settings"`, `<details id="log" class="panel panel-default" open>`, `</span> Patcc Log</h2>`, `id="top-about"`,
 		`id="pat-start"`, `id="pat-stop"`, `id="pat-apply"`,
+		// Pat's address is a link while Pat can be opened, and plain text otherwise.
+		`<a id="pat-addr-link" target="_blank" rel="noopener" hidden></a>`, `<span id="pat-addr-text"></span>`,
+		`<li><a id="menu-stop" href="#"><span class="glyphicon glyphicon-off" aria-hidden="true"></span> Stop patcc</a></li>`,
 		`id="status-light"`, `Pat command &amp; control`, `id="action-menu"`, `id="menu-about"`, `id="about"`, `id="version"`,
 		`data-over="PATCC_WITH_PAT"`,
 		`</span> Patcc Settings</h2>`, `<a id="menu-settings" href="#">Patcc Settings</a>`,

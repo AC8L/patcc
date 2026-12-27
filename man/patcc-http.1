@@ -4,7 +4,8 @@ patcc http \- runs the patcc service and serves its page
 .SH SYNOPSIS
 \fBpatcc http\fP [\-a ADDRESS] [\-\-with\-pat]
 .SH DESCRIPTION
-Runs the service until it is stopped, with Ctrl\-C in its terminal. The page
+Runs the service until it is stopped: with Ctrl\-C in its terminal, with
+\fBpatcc stop\fP, or with \fIStop patcc\fP in the page's Action menu. The page
 and every other command only talk to this one. When it stops, it stops every
 rigctld that it started, and the Pat that it started. A Pat that you started
 yourself goes on running.
@@ -40,12 +41,18 @@ Opens Pat's page. It is there while Pat answers.
 \fIAction\fP
 The menu. \fIAdd a radio\fP opens the form for a new radio. \fIStart Pat\fP
 starts Pat when none answers. \fIStop Pat\fP stops the Pat that patcc started.
-\fIApply to Pat\fP has Pat read its config again. \fIPatcc Settings\fP opens
+\fIApply to Pat\fP has Pat read its config again. \fIStop patcc\fP stops
+patcc itself, after asking: every rigctld that it started and the Pat that it
+started stop with it, and the page no longer answers. Before it stops, patcc
+writes to its log how to start it again, and the page shows that line too.
+\fIPatcc Settings\fP opens
 the settings of patcc. \fIAbout patcc\fP shows the version and the logo. An
 entry in grey cannot be chosen now.
 .SS The box under the bar
-It names the Hamlib in use and its folder, and Pat's address with one of
-these.
+It names the Hamlib in use as Hamlib names itself, with its version, when it
+was built, its commit and its word size, and Hamlib's folder. Under that is
+Pat's address with one of these. While Pat answers, the address is a link
+that opens Pat's page, as \fIOpen Pat\fP does.
 .TP
 running, started by patcc
 patcc started this Pat and stops it when patcc stops.
@@ -76,6 +83,12 @@ The serial speed. Leave it blank for the model's own.
 \fIKeying\fP
 How the radio is keyed: by CAT command, by the RTS or the DTR line, or not at
 all.
+.TP
+\fIDefault VFO\fP
+The VFO that Pat is to use, as the field of that name of a rig in Pat:
+\fIDefault\fP for the one the radio is on, \fIVFO A\fP or \fIVFO B\fP. patcc
+writes it to the rig in Pat. For VFO A or B it starts rigctld in VFO mode,
+which Pat needs for them.
 .TP
 \fIExtra arguments\fP
 More arguments for rigctld. Those that would change what patcc itself sets are
@@ -127,11 +140,13 @@ The rig is written to Pat's config, and Pat has not read it yet. Press
 \fIApply to Pat\fP.
 .TP
 not in Pat
-Pat has no such rig. Press \fIAdd to Pat\fP in the row.
+Pat has no rig for this radio. Press \fIAdd to Pat\fP in the row. If Pat has
+a rig of this name that patcc does not run, the row says so; see EDITS MADE IN
+PAT.
 .TP
 other address in Pat
-Pat has a rig of this name at another address. Press \fIAdd to Pat again\fP to
-give it this one.
+The radio got a new port in patcc and Pat did not take it, for example because
+Pat was not running. Press \fIAdd to Pat again\fP to give Pat this address.
 .TP
 Pat not reachable
 Pat does not answer. Start Pat.
@@ -189,6 +204,25 @@ patcc does not choose another port by itself. Free the port, and patcc starts
 rigctld as soon as it is free; or press \fIChange port\fP and enter a number;
 or press \fIUse the next free port\fP. After a change, give the new address to
 a modem that keys through the old one. The rig in Pat is updated by patcc.
+.SH "EDITS MADE IN PAT"
+A radio in patcc is a serial port of this machine behind 127.0.0.1 and a port
+number, and only that number can be changed. A rig in Pat can be much else,
+such as a radio on the network that runs its own rigctld.
+.PP
+So a rig that patcc created and that you then edit in Pat is Pat's from then
+on, whatever was edited: the address, the port, a serial device or the VFO.
+patcc writes that to its log, lists the rig under \fIOther rigs in Pat\fP and
+never changes it again. The radio keeps running and its row says \fInot in
+Pat\fP, with the reason. To have the radio in Pat again, give it another name
+with \fIEdit\fP, or remove that rig in Pat, and press \fIAdd to Pat\fP.
+.PP
+A rig that you rename or remove in Pat leaves its radio \fInot in Pat\fP as
+well, and a renamed rig is listed under \fIOther rigs in Pat\fP. \fIAdd to
+Pat again\fP adds a rig for the radio anew.
+.PP
+This holds also for an edit made while patcc did not run. To give a radio's rig
+a VFO, set \fIDefault VFO\fP for the radio in patcc, not in Pat: patcc writes
+it to Pat and starts rigctld to match.
 .SH "PAT SESSIONS"
 Pat has to read its config again after a rig is added, changed or removed, and
 it cannot do that in the middle of a Winlink session. While Pat has a session,

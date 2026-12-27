@@ -9,7 +9,10 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -71,6 +74,55 @@ func ordinaryEnd(err error) bool {
 	return errors.Is(err, net.ErrClosed) || errors.Is(err, http.ErrServerClosed)
 }
 
+// plainWord matches what a shell takes as it is.
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
+
+// startCommand is what to type to start this patcc again: the program, its
+// arguments, and the PATCC_ variables it was started with, since those change
+// what it does. For a shell on macOS and Linux it is one line that can be
+// pasted. Windows has no such line for variables, so they are named after it.
+func startCommand(goos, exe string, args, environment []string) string {
+	var vars []string
+	for _, v := range environment {
+		if name, value, _ := strings.Cut(v, "="); strings.HasPrefix(name, "PATCC_") && value != "" {
+			vars = append(vars, v)
+		}
+	}
+	slices.Sort(vars)
+
+	if goos == "windows" {
+		words := []string{`"` + exe + `"`}
+		for _, arg := range args {
+			if arg == "" || strings.ContainsAny(arg, " \t") {
+				arg = `"` + arg + `"`
+			}
+			words = append(words, arg)
+		}
+		line := strings.Join(words, " ")
+		if len(vars) > 0 {
+			line += " (with these variables set: " + strings.Join(vars, ", ") + ")"
+		}
+		return line
+	}
+
+	quote := func(s string) string {
+		if plainWord.MatchString(s) {
+			return s
+		}
+		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	}
+	var words []string
+	for _, v := range vars {
+		name, value, _ := strings.Cut(v, "=")
+		words = append(words, name+"="+quote(value))
+	}
+	words = append(words, quote(exe))
+	for _, arg := range args {
+		words = append(words, quote(arg))
+	}
+	return strings.Join(words, " ")
+}
+
 func runHTTP(env *Env, args []string) int {
 	c := newCmdline(env, "http")
 	c.flags.StringVarP(&c.addr, "addr", "a", "", "address of the page (default "+defaultAddr+")")
@@ -105,13 +157,18 @@ func runHTTP(env *Env, args []string) int {
 		return c.end(err)
 	}
 	defer releaseConfig()
+	exe, err := executable()
+	if err != nil {
+		exe = os.Args[0]
+	}
 	svc, err := service.New(service.Options{
-		ConfigDir:  config,
-		StateDir:   state,
-		ListenAddr: addr,
-		Env:        env.Getenv,
-		LogOut:     env.Stdout,
-		WithPat:    *withPat,
+		ConfigDir:    config,
+		StateDir:     state,
+		ListenAddr:   addr,
+		Env:          env.Getenv,
+		LogOut:       env.Stdout,
+		WithPat:      *withPat,
+		StartCommand: startCommand(runtime.GOOS, exe, append([]string{"http"}, args...), environ()),
 	})
 	if err != nil {
 		return c.end(err)
@@ -162,6 +219,8 @@ func runHTTP(env *Env, args []string) int {
 		select {
 		case <-stop:
 			stopped = true
+		case <-svc.StopRequested(): // "Stop patcc" on the page, or "patcc stop"
+			stopped = true
 		case err := <-served:
 			if !ordinaryEnd(err) {
 				code = c.end(fmt.Errorf("the page cannot be served: %w", err))
@@ -191,4 +250,21 @@ func runHTTP(env *Env, args []string) int {
 	cancel()
 	server.Close()
 	return code
+}
+
+// runStop asks the running service to stop, and says how to start it again.
+func runStop(env *Env, args []string) int {
+	c := askingCmdline(env, "stop")
+	if _, code, ok := c.parse(args, 0, 0); !ok {
+		return code
+	}
+	cl, code, ok := c.connect()
+	if !ok {
+		return code
+	}
+	data, err := c.confirmed(cl, http.MethodPost, "/api/stop", "Stop patcc?", nil)
+	var answer struct{ Start string }
+	return c.show(cl, data, err, &answer, func() {
+		fmt.Fprintf(env.Stdout, "patcc is stopping. To start it again:\n  %s\n", answer.Start)
+	})
 }

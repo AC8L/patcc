@@ -11,13 +11,14 @@ import (
 	"unicode"
 
 	"github.com/AC8L/patcc/internal/eventlog"
+	"github.com/AC8L/patcc/internal/hamlib"
 	"github.com/AC8L/patcc/internal/patapi"
 	"github.com/AC8L/patcc/internal/service"
 )
 
 // apiState is what of GET /api/state is printed.
 type apiState struct {
-	Hamlib        struct{ Dir, Version, Error string }
+	Hamlib        struct{ Dir, Version, Build, Error string }
 	Pat           service.PatView
 	Radios        []service.RadioView
 	OpenToNetwork bool   `json:"open_to_network"`
@@ -114,7 +115,7 @@ func printStatus(env *Env, s apiState) {
 	if s.Hamlib.Error != "" {
 		fmt.Fprintln(env.Stdout, s.Hamlib.Error)
 	} else {
-		fmt.Fprintf(env.Stdout, "Hamlib %s in %s\n", s.Hamlib.Version, s.Hamlib.Dir)
+		fmt.Fprintf(env.Stdout, "%s in %s\n", hamlib.Name(s.Hamlib.Version, s.Hamlib.Build), s.Hamlib.Dir)
 	}
 	printPat(env, s.Pat)
 	if s.OpenToNetwork {

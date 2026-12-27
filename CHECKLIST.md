@@ -88,6 +88,13 @@ Leave the radio with the settings that you use, and with the box not ticked unle
    **See:** the radio starts on the new port, the rig in Pat has the new address, and the page reminds you to
    change the address in the modem. Change it there, and key the radio once more from the modem.
 
+6. Set up a second radio of Hamlib's Dummy model for this step, named "Try". In Pat's Configure page, give
+   the rig "Try" another port, or a VFO, and save.
+   **See:** within a few seconds the row of "Try" says "not in Pat" with the reason in red, the rig "Try"
+   is listed under "Other rigs in Pat", and the log has one line about it. The radio keeps its port and
+   its frequency, and there is no **Add to Pat** button. Remove the radio "Try".
+   **See:** the rig "Try" is still in Pat, unchanged. Remove it there.
+
 ## 5. The command line and the log
 
 1. Run `patcc status`.
@@ -176,14 +183,14 @@ keep the radio switched on.
    `curl -H "Host: radio.example.org" http://127.0.0.1:8090/`.
    **See:** it is refused, with a message that says by which names the page can be opened.
 5. Run Pat so that it listens on the network too, by starting it yourself with `pat http -a 0.0.0.0:8080`. Pat
-   has no password then either. On the other device, follow **Open Pat** and the link to Pat's Configure page on
-   patcc's page.
-   **See:** both open Pat's pages on the Pi.
+   has no password then either. On the other device, follow **Open Pat**, Pat's address in the box under the
+   bar, and the link to Pat's Configure page on patcc's page.
+   **See:** all three open Pat's pages on the Pi.
 6. Now let patcc start Pat like that. Run `patcc settings --pat-addr 0.0.0.0:8080`, and stop Pat and patcc. Run
    `patcc install --boot --with-pat -a 0.0.0.0:8090` and restart the Pi. Do not log in.
    **See:** after the start the page answers from the other device, and the radio shows its frequency. The page
-   says "running, started by patcc" for Pat, its log says that Pat listens on every network interface, and both
-   links open Pat's pages from the other device.
+   says "running, started by patcc" for Pat, its log says that Pat listens on every network interface, and the
+   three links open Pat's pages from the other device.
 7. Leave it running for a day with the radio on.
    **See:** the page still answers quickly, and `patcc log` shows no restarts that you cannot explain.
 

@@ -36,7 +36,8 @@ func TestArgs(t *testing.T) {
 			"-m 1 -T 127.0.0.1 -t 4532" + bothOff},
 		{"no device, keying line", RigArgs{Model: 1, Keying: "rts", TCPPort: 4532},
 			"-m 1 -T 127.0.0.1 -t 4532 -P RTS --set-conf=dtr_state=OFF"},
-		{"extra", with(func(a *RigArgs) { a.Extra = "  --vfo    -v " }), head + bothOff + " --vfo -v"},
+		{"extra", with(func(a *RigArgs) { a.Extra = "  --twiddle    -v " }), head + bothOff + " --twiddle -v"},
+		{"VFO mode", with(func(a *RigArgs) { a.VFOMode = true }), head + " --vfo" + bothOff},
 	} {
 		if got, want := Args(c.in), strings.Fields(c.want); !slices.Equal(got, want) {
 			t.Errorf("%s: Args = %q, want %q", c.name, got, want)
@@ -53,7 +54,7 @@ func TestArgsKeepsDeviceWithSpaces(t *testing.T) {
 
 func TestCheckExtraAllowed(t *testing.T) {
 	for _, extra := range []string{
-		"", "--vfo", "-v -v", "-vvv", "--set-conf=timeout=500", "-C timeout=500",
+		"", "--twiddle", "-v -v", "-vvv", "--set-conf=timeout=500", "-C timeout=500",
 		"--civaddr=0x94", "-c 0x94", "--set-conf=timeout=500,retry=2",
 		"--set-conf=post_write_delay=5", "--set-conf=xrts_state=ON",
 		"--set-conf=stop_bits=2", "--set-conf=serial_parity=None",
@@ -87,7 +88,7 @@ func TestCheckExtraRejected(t *testing.T) {
 		{"-s 9600", "-s"},
 		{"--serial-speed=9600", "--serial-speed=9600"},
 		{"--", "--"},
-		{"--vfo -- -T 0.0.0.0", "--"},
+		{"--twiddle -- -T 0.0.0.0", "--"},
 		// getopt_long also takes a long option cut short.
 		{"--listen=0.0.0.0", "--listen=0.0.0.0"},
 		{"--po 4533", "--po"},
@@ -234,7 +235,7 @@ func TestCheckExtraBindAll(t *testing.T) {
 		{"-b", "-b"},
 		{"-vb", "-vb"},
 		{"-bv", "-bv"},
-		{"--vfo -b", "-b"},
+		{"--twiddle -b", "-b"},
 		{"--bind-all", "--bind-all"},
 		{"--bind", "--bind"},
 	} {
@@ -254,6 +255,15 @@ func TestCheckExtraMulticastAndTuner(t *testing.T) {
 			for _, leaveLines := range []bool{false, true} {
 				wantRejected(t, extra, leaveLines, setting, "the network")
 			}
+		}
+	}
+}
+
+// rigctld is put into VFO mode by patcc, which then has to ask it otherwise.
+func TestCheckExtraVFOMode(t *testing.T) {
+	for _, extra := range []string{"--vfo", "--vf", "-o", "-vo"} {
+		if err := CheckExtra(extra, false); err == nil || !strings.Contains(err.Error(), "itself") {
+			t.Errorf("CheckExtra(%q) = %v", extra, err)
 		}
 	}
 }

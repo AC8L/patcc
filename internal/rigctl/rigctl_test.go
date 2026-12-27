@@ -179,3 +179,27 @@ func TestRealDummy(t *testing.T) {
 		t.Fatalf("SetPTT(false): %v", err)
 	}
 }
+
+// A rigctld in VFO mode is asked about the VFO that the radio is on.
+func TestVFOMode(t *testing.T) {
+	c, got := fake(t, map[string]string{
+		"f currVFO\n": "7074000\n", "t currVFO\n": "1\n", "T currVFO 0\n": "RPRT 0\n", "T currVFO 1\n": "RPRT 0\n",
+	})
+	c.VFOMode = true
+	if freq, err := c.Freq(); err != nil || freq != 7074000 {
+		t.Errorf("Freq() = %d, %v", freq, err)
+	}
+	if on, err := c.PTT(); err != nil || !on {
+		t.Errorf("PTT() = %v, %v", on, err)
+	}
+	for _, on := range []bool{false, true} {
+		if err := c.SetPTT(on); err != nil {
+			t.Errorf("SetPTT(%v): %v", on, err)
+		}
+	}
+	for _, want := range []string{"f currVFO\n", "t currVFO\n", "T currVFO 0\n", "T currVFO 1\n"} {
+		if line := <-got; line != want {
+			t.Errorf("sent %q, want %q", line, want)
+		}
+	}
+}

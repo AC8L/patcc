@@ -227,7 +227,7 @@ func TestAddStatusRemove(t *testing.T) {
 		out = s.ok("status")
 		return strings.Contains(out, "7.074 000 MHz") && strings.Contains(out, " in Pat ")
 	})
-	contains(t, out, "Hamlib 9.9.9", s.hamlib.Dir, "Pat ", "QMX+", "QRPLabs QMX", port,
+	contains(t, out, "Hamlib 9.9.9 stub in "+s.hamlib.Dir, "Pat ", "QMX+", "QRPLabs QMX", port,
 		"127.0.0.1:", "ready", "Other rigs in Pat", "Elsewhere", "192.0.2.1:4532")
 
 	code, _, errOut := s.run("remove", "QMX+")
@@ -332,6 +332,19 @@ func TestEdit(t *testing.T) {
 	r := s.radio("A")
 	if r.Speed != 9600 || r.Keying != "none" || r.Extra != "--set-conf=timeout=500" || r.Port != port || r.Model != 2057 {
 		t.Errorf("an edit of the speed gave %+v", r)
+	}
+	// The VFO stays through an edit of something else, and "" takes it away.
+	s.ok("edit", "A", "--vfo", "b")
+	s.ok("edit", "A", "--speed", "9600")
+	if r = s.radio("A"); r.VFO != "B" || !slices.Contains(r.Command, "--vfo") {
+		t.Errorf("after --vfo b: %+v", r)
+	}
+	s.ok("edit", "A", "--vfo", "")
+	if r = s.radio("A"); r.VFO != "" || slices.Contains(r.Command, "--vfo") {
+		t.Errorf("after --vfo \"\": %+v", r)
+	}
+	if code, _, errOut := s.run("edit", "A", "--vfo", "C"); code != 1 || !strings.Contains(errOut, "VFO") {
+		t.Errorf("--vfo C: code %d, %q", code, errOut)
 	}
 	tcp := testkit.FreePort(t)
 	s.ok("edit", "A", "--rename", "B", "--model", "icom ic-7300", "--extra", "", "--leave-lines",
@@ -1163,4 +1176,57 @@ func TestHTTPWarnsWhenOpen(t *testing.T) {
 		}
 	}
 	contains(t, openWarning(&net.TCPAddr{}), "no password", "key radios")
+}
+
+// "patcc stop" ends a running "patcc http" as an interrupt does: its rigctld is
+// stopped and it exits with status 0. Before that the log says how to start it
+// again, with the program, its arguments and its PATCC_ variables.
+func TestStopCommand(t *testing.T) {
+	h := testkit.NewHamlib(t, testkit.RigOK)
+	p := startProgram(t, []string{"--with-pat"}, standInEnv(h)...)
+	pids := p.ready()
+	s := testService{t: t, addr: p.addr}
+
+	code, _, errOut := s.run("stop")
+	if code != exitFailed {
+		t.Errorf("stop without --yes and without a terminal: code %d", code)
+	}
+	contains(t, errOut, "confirm to stop patcc", "--yes")
+	if !proc.Alive(pids[0]) {
+		t.Fatal("rigctld stopped without a confirmation")
+	}
+
+	out := s.ok("stop", "--yes")
+	want := []string{"PATCC_STATE_DIR=" + p.state, "PATCC_HAMLIB_DIR=" + h.Dir, p.cmd.Path, " http -a 127.0.0.1:0 --with-pat"}
+	contains(t, out, append([]string{"patcc is stopping", "To start it again:"}, want...)...)
+	p.ends(pids)
+
+	log, err := os.ReadFile(filepath.Join(p.state, "patcc.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(log)) {
+		if strings.Contains(line, "to start it again: ") {
+			contains(t, line, append([]string{"stopped by the operator"}, want...)...)
+			return
+		}
+	}
+	t.Errorf("the log does not say how to start patcc again:\n%s", log)
+}
+
+func TestStartCommand(t *testing.T) {
+	environ := []string{"PATH=/bin", "PATCC_ADDR=127.0.0.1:8090", "PATCC_PAT_BIN=/my programs/pat", "PATCC_EMPTY=", "HOME=/home/me"}
+	args := []string{"http", "--with-pat", "-a", "it's:1"}
+	for _, c := range []struct{ goos, exe, want string }{
+		{"linux", "/usr/local/bin/patcc", `PATCC_ADDR=127.0.0.1:8090 PATCC_PAT_BIN='/my programs/pat' /usr/local/bin/patcc http --with-pat -a 'it'\''s:1'`},
+		{"darwin", "/Users/me/my bin/patcc", `PATCC_ADDR=127.0.0.1:8090 PATCC_PAT_BIN='/my programs/pat' '/Users/me/my bin/patcc' http --with-pat -a 'it'\''s:1'`},
+		{"windows", `C:\Program Files\patcc\patcc.exe`, `"C:\Program Files\patcc\patcc.exe" http --with-pat -a it's:1 (with these variables set: PATCC_ADDR=127.0.0.1:8090, PATCC_PAT_BIN=/my programs/pat)`},
+	} {
+		if got := startCommand(c.goos, c.exe, args, environ); got != c.want {
+			t.Errorf("%s:\n got %s\nwant %s", c.goos, got, c.want)
+		}
+	}
+	if got := startCommand("linux", "/bin/patcc", []string{"http"}, []string{"PATH=/bin"}); got != "/bin/patcc http" {
+		t.Errorf("without variables: %s", got)
+	}
 }

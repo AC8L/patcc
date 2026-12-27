@@ -158,8 +158,8 @@ func TestHamlibRescan(t *testing.T) {
 		t.Errorf("without Hamlib: code %d, out %q, err %q", code, out, errOut)
 	}
 	s.ok("settings", "--hamlib-dir", s.hamlib.Dir)
-	contains(t, s.ok("hamlib", "rescan"), "Hamlib 9.9.9", s.hamlib.Dir)
-	contains(t, s.ok("hamlib", "rescan", "--json"), `"version":"9.9.9"`)
+	contains(t, s.ok("hamlib", "rescan"), "using Hamlib 9.9.9 stub in "+s.hamlib.Dir)
+	contains(t, s.ok("hamlib", "rescan", "--json"), `"version":"9.9.9"`, `"build":"stub"`)
 	s.ok("settings", "--hamlib-dir", missing)
 	if code, _, errOut := s.run("hamlib", "rescan"); code != 1 || !strings.Contains(errOut, missing) {
 		t.Errorf("a folder without Hamlib: code %d, err %q", code, errOut)

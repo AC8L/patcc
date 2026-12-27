@@ -46,6 +46,7 @@ func (r *radioFlags) register(c *cmdline) {
 	f.StringVar(&r.in.Extra, "extra", "", "more arguments for rigctld")
 	f.BoolVar(&r.in.LeaveLines, "leave-lines", false, "leave RTS and DTR as Hamlib sets them; a model with hardware handshake needs this")
 	f.IntVar(&r.in.TCPPort, "tcp-port", 0, "TCP port of rigctld; 0 is chosen by patcc")
+	f.StringVar(&r.in.VFO, "vfo", "", `the rig's VFO in Pat: A or B; "" is the one the radio is on`)
 }
 
 // matchModels finds the models that text stands for: the one whose maker and
@@ -176,7 +177,7 @@ func runEdit(env *Env, args []string) int {
 	old := state.Radios[i]
 	in := service.RadioInput{
 		Name: old.Name, Port: old.Port, Model: old.Model, Speed: old.Speed, Keying: old.Keying,
-		Extra: old.Extra, LeaveLines: old.LeaveLines, TCPPort: old.TCPPort,
+		Extra: old.Extra, LeaveLines: old.LeaveLines, TCPPort: old.TCPPort, VFO: old.VFO,
 	}
 	given := c.flags.Changed
 	if given("rename") {
@@ -204,6 +205,9 @@ func runEdit(env *Env, args []string) int {
 	}
 	if given("tcp-port") {
 		in.TCPPort = r.in.TCPPort
+	}
+	if given("vfo") {
+		in.VFO = r.in.VFO
 	}
 
 	data, err := c.confirmed(cl, http.MethodPut, path, "Change "+name+"?", in)

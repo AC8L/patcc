@@ -43,7 +43,10 @@ func noLookPath(t *testing.T) func(string) (string, error) {
 
 func checkStubInstall(t *testing.T, got Install, dir string) {
 	t.Helper()
-	want := Install{dir, filepath.Join(dir, "rigctl"), filepath.Join(dir, "rigctld"), "4.7.2"}
+	want := Install{
+		Dir: dir, Rigctl: filepath.Join(dir, "rigctl"), Rigctld: filepath.Join(dir, "rigctld"),
+		Version: "4.7.2", Build: "2026-06-21T13:07:37Z SHA=0 64-bit",
+	}
 	if got != want {
 		t.Errorf("Install = %+v, want %+v", got, want)
 	}
@@ -118,6 +121,29 @@ func TestFindMissingRigctl(t *testing.T) {
 func TestFindNotOnPath(t *testing.T) {
 	_, err := Find("", func(string) (string, error) { return "", exec.ErrNotFound })
 	wantErrorNaming(t, err, "rigctld", "PATH")
+}
+
+// Hamlib says more of itself than its number: when it was built, from which
+// commit and for which word size. An older one may say the number only.
+func TestFindBuild(t *testing.T) {
+	dir := stubHamlib(t)
+	for _, c := range []struct{ line, version, build string }{
+		{"rigctld Hamlib 4.7.0 2026-02-15T21:14:25Z SHA=554e02b39 64-bit", "4.7.0", "2026-02-15T21:14:25Z SHA=554e02b39 64-bit"},
+		{"rigctld Hamlib 4.5.5  Apr 05 11:43:08Z 2023 SHA=6eecd3 ", "4.5.5", "Apr 05 11:43:08Z 2023 SHA=6eecd3"},
+		{"rigctld Hamlib 4.0", "4.0", ""},
+	} {
+		writeStub(t, dir, "rigctld", `echo "`+c.line+`"; echo "Copyright and more"`)
+		inst, err := Find(dir, noLookPath(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if inst.Version != c.version || inst.Build != c.build {
+			t.Errorf("%q: Version %q, Build %q", c.line, inst.Version, inst.Build)
+		}
+		if want := strings.TrimSpace("Hamlib " + c.version + " " + c.build); inst.Name() != want {
+			t.Errorf("Name() = %q, want %q", inst.Name(), want)
+		}
+	}
 }
 
 func TestFindUnknownVersion(t *testing.T) {

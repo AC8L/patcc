@@ -221,12 +221,12 @@ func TestNothingWrittenWithoutAnOperatorAction(t *testing.T) {
 	v := addInPat(t, s, "QMX+")
 	eventually(t, 5*time.Second, func() bool { return p.Reloads() == 1 })
 
+	// A rig that was changed in Pat is not repaired: see TestRigEditedInPatIsLeftToPat.
 	for what, c := range map[string]struct {
 		change func(patapi.Config)
 		want   string
 	}{
 		"rig deleted": {func(c patapi.Config) { c.RemoveRig("QMX+") }, "not_in_pat"},
-		"rig changed": {func(c patapi.Config) { c.SetRig("QMX+", "127.0.0.1:2") }, "differs"},
 	} {
 		p.edit(t, c.change)
 		puts, reloads := p.Puts(), p.Reloads()

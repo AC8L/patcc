@@ -150,6 +150,9 @@ function answerQuestion(event, answer) {
 
 let state = null; // the last answer of /api/state
 let noAnswer = ''; // since when the service has not answered
+// Set when the operator stopped patcc from this page: when, and how to start it
+// again. It stays until patcc has gone and answers again.
+let stopped = null;
 
 // A scope is a part of the page with actions of its own: while one is under way
 // its buttons are disabled, and its last error stays until the next action.
@@ -225,13 +228,17 @@ async function ask() {
     answer = await get('/api/state');
   } catch (error) {
     if (!noAnswer) noAnswer = new Date().toLocaleTimeString();
-    note($('no-answer'), state === null
+    if (stopped) stopped.gone = true;
+    // A patcc that was stopped from here does not answer, as it should.
+    note($('no-answer'), stopped ? '' : state === null
       ? `${error.message}. Is it running?`
       : `${error.message} since ${noAnswer}. What is shown below is from before that.`);
     renderLight();
+    renderStopped();
     return false;
   }
   noAnswer = '';
+  if (stopped && stopped.gone) stopped = null; // it was started again
   note($('no-answer'), '');
   state = answer;
   render();
@@ -278,9 +285,21 @@ async function askRow(row) {
 
 // ---- Drawing ----
 
+// renderStopped shows how to start a patcc that was stopped from this page,
+// and offers to stop only one that answers.
+function renderStopped() {
+  show($('stopped'), stopped !== null);
+  if (stopped) {
+    setText($('stopped-at'), stopped.at);
+    setText($('stopped-start'), stopped.start);
+  }
+  setItem('menu-stop', state !== null && !noAnswer && !stopped && pat.busy === '');
+}
+
 function render() {
   if (state === null) return;
   show($('main'), true);
+  renderStopped();
   renderTop();
   show($('net-warning'), state.open_to_network);
   renderNoHamlib();
@@ -320,6 +339,10 @@ function setLink(el, path) {
   show(el, url !== '');
 }
 
+// hamlibName is Hamlib as it names itself: its version and, if it says so,
+// when it was built, from which commit and for which word size.
+const hamlibName = (h) => ['Hamlib', h.version, h.build].filter(Boolean).join(' ');
+
 function patText(p) {
   if (!p.reachable) return p.started ? 'started by patcc, not reachable' : 'not reachable';
   return (p.started ? 'running, started by patcc' : 'running (not started by patcc)') +
@@ -336,7 +359,8 @@ function setItem(id, enabled) {
 // patcc cannot work, yellow when Pat needs a look, and green otherwise.
 function renderLight() {
   let [colour, text] = ['success', 'patcc, Hamlib and Pat are running'];
-  if (state === null || noAnswer) [colour, text] = ['danger', 'patcc does not answer'];
+  if (stopped && (stopped.gone || noAnswer)) [colour, text] = ['danger', 'patcc was stopped'];
+  else if (state === null || noAnswer) [colour, text] = ['danger', 'patcc does not answer'];
   else if (state.hamlib.error) [colour, text] = ['danger', 'Hamlib not found'];
   else if (!state.pat.reachable) [colour, text] = ['warning', 'Pat is not reachable'];
   else if (state.pat.needs_apply) [colour, text] = ['warning', 'Changes are waiting for Pat'];
@@ -349,9 +373,15 @@ function renderLight() {
 function renderTop() {
   const { hamlib, pat: p } = state;
   renderLight();
-  setText($('hamlib-state'), hamlib.error ? 'Hamlib not found' : `Hamlib ${hamlib.version} in ${hamlib.dir}`);
+  setText($('hamlib-state'), hamlib.error ? 'Hamlib not found' : `${hamlibName(hamlib)} in ${hamlib.dir}`);
   setClass($('hamlib-state'), hamlib.error ? 'text-danger' : '');
-  setText($('pat-state'), `Pat at ${p.addr.replace(/^\w+:\/\//, '')}: ${patText(p)}`);
+  // Pat's address leads to Pat's page, as Open Pat does, while Pat can be opened.
+  const addr = p.addr.replace(/^\w+:\/\//, '');
+  setText($('pat-addr-link'), addr);
+  setText($('pat-addr-text'), addr);
+  setLink($('pat-addr-link'), '/');
+  show($('pat-addr-text'), $('pat-addr-link').hidden);
+  setText($('pat-state-text'), patText(p));
   setLink($('pat-link'), '/');
   const free = pat.busy === '';
   setItem('menu-add', !hamlibMissing());
@@ -411,6 +441,7 @@ function renderOtherRigs() {
 // ---- Radios ----
 
 const KEYING = { cat: 'By CAT command', rts: 'RTS line', dtr: 'DTR line', none: 'None' };
+const VFO = { '': 'Default', A: 'VFO A', B: 'VFO B' };
 const PROBLEMS = {
   port_conflict: 'port conflict',
   stopped: 'rigctld stopped',
@@ -543,8 +574,11 @@ function renderRow(row, r) {
   show(is['keying-note'], r.state === 'ready');
   show(is.conflict, r.state === 'port_conflict' && is['port-form'].hidden);
   const absent = r.pat === 'not_in_pat' || r.pat === 'differs';
+  // A rig of this name that is not patcc's stands in the way of adding it.
+  const taken = r.pat === 'not_in_pat' && state.pat.other_rigs.some((rig) => rig.name === r.name);
+  show(is.taken, taken);
   // A radio that starts for the first time is added by the service itself.
-  show(is['to-pat'], absent && r.state !== 'starting');
+  show(is['to-pat'], absent && !taken && r.state !== 'starting');
   setText(is['to-pat'], r.in_pat || r.pat === 'differs' ? 'Add to Pat again' : 'Add to Pat');
   note(is.pending, r.pat !== 'pending' ? ''
     : state.pat.session
@@ -568,6 +602,7 @@ function renderRow(row, r) {
 
   setText(is.speed, r.speed ? String(r.speed) : "Model's default");
   setText(is.keying, KEYING[r.keying] || r.keying);
+  setText(is.vfo, VFO[r.vfo] || r.vfo);
   setText(is.lines, r.leave_lines ? 'As Hamlib sets them' : 'Held off, except a keying line');
   setText(is.extra, r.extra || 'None');
   setText(is.command, quoted(r.command));
@@ -823,6 +858,7 @@ class RadioForm {
       f.port.value = radio.port;
       f.speed.value = radio.speed || '';
       f.keying.value = radio.keying;
+      f.vfo.value = radio.vfo;
       f.extra.value = radio.extra;
       f.leave_lines.checked = radio.leave_lines;
       f.tcp_port.value = radio.tcp_port;
@@ -885,6 +921,7 @@ class RadioForm {
       model: model.id,
       speed: Number(f.speed.value),
       keying: f.keying.value,
+      vfo: f.vfo.value,
       extra: f.extra.value.trim(),
       leave_lines: f.leave_lines.checked,
       // 0 is the next free one for a new radio, and no change for another: the
@@ -1079,6 +1116,15 @@ function startMenu() {
     openAdd();
     $('add').scrollIntoView({ block: 'nearest' });
   });
+  // What the answer says is kept before the page asks for the state again:
+  // by then patcc may be gone.
+  onItem('menu-stop', () => act(pat, 'Stopping patcc…', async () => {
+    const answer = await change('POST', '/api/stop');
+    if (answer !== CANCELLED && answer && answer.start) {
+      stopped = { at: new Date().toLocaleTimeString(), start: answer.start, gone: false };
+    }
+    return answer;
+  }));
   onItem('menu-settings', () => {
     $('settings').open = true;
     $('settings').scrollIntoView();

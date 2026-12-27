@@ -56,6 +56,7 @@ type Options struct {
 	LogOut              io.Writer                    // second destination of the log; may be nil
 	Timings             Timings                      // the zero value means DefaultTimings
 	WithPat             bool                         // start Pat too, whatever the environment and the setting say
+	StartCommand        string                       // what to type to start this patcc again; "" means "patcc http"
 }
 
 // Service is safe for use by several goroutines.
@@ -87,6 +88,10 @@ type Service struct {
 	bg     context.Context
 	stopBg context.CancelFunc
 	wg     sync.WaitGroup // Add only while holding mu and not closed
+
+	// The operator's request to stop patcc; see Stop.
+	stopAsked chan struct{}
+	stopOnce  sync.Once
 }
 
 var errClosed = errors.New("patcc is stopping")
@@ -118,14 +123,19 @@ func New(o Options) (*Service, error) {
 		return nil, err
 	}
 	bg, stopBg := context.WithCancel(context.Background())
+	if o.StartCommand == "" {
+		o.StartCommand = "patcc http"
+	}
 	return &Service{
-		bg:     bg,
-		stopBg: stopBg,
+		bg:        bg,
+		stopBg:    stopBg,
+		stopAsked: make(chan struct{}),
 		pat: patState{
 			owed:    map[string]bool{},
 			owedAll: file.PatReloadOwed,
 			sent:    map[string]patapi.Rig{},
 			notes:   map[string]string{},
+			found:   map[string]string{},
 			first:   map[string]bool{},
 		},
 		o:         o,
@@ -372,7 +382,7 @@ func (s *Service) findHamlib(ctx context.Context) error {
 		inst, models = hamlib.Install{}, nil
 		s.log.Add("", "%v", err)
 	} else {
-		s.log.Add("", "using Hamlib %s in %s", inst.Version, inst.Dir)
+		s.log.Add("", "using %s in %s", inst.Name(), inst.Dir)
 	}
 
 	s.mu.Lock()
