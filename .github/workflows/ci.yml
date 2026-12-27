@@ -87,6 +87,9 @@ jobs:
           - name: Windows x86-64
             goos: windows
             goarch: amd64
+          - name: Windows 32-bit
+            goos: windows
+            goarch: "386"
     steps:
       - uses: actions/checkout@v7
 
