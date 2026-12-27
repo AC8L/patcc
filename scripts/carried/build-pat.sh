@@ -8,9 +8,10 @@
 # the platform, and this must run on the build system for it. OUT gets
 #
 #   pat           the program
-#   modules.txt   what is inside it besides libax25: Go's standard library
-#                 and each Go module, one on each line, with tabs between id,
-#                 name, version, licence, from, source and note
+#   modules.txt   what is inside it besides libax25, which only the programs
+#                 for Linux have: Go's standard library and each Go module,
+#                 one on each line, with tabs between id, name, version,
+#                 licence, from, source and note
 #   licenses/     the licence text of each of these, as ID.txt; a module's id
 #                 is its path, so its text lies in folders
 #
@@ -48,6 +49,7 @@ go_version=$(jq -r .version "$go_list" | tr -d '\r')
 case "$(uname -s) $(uname -m)" in
 "Linux x86_64") machine=linux/amd64 ;;
 "Linux aarch64") machine=linux/arm64 ;;
+"Darwin arm64") machine=darwin/arm64 ;;
 *) die "knows no Go for this machine, $(uname -s) $(uname -m)" ;;
 esac
 bash "$here/fetch.sh" "$machine" "$work/go" "$go_list"
@@ -59,7 +61,7 @@ bash "$here/fetch.sh" "$machine" "$work/go" "$go_list"
 	echo "GOOS=${target%/*}"
 	echo "GOARCH=${target#*/}"
 	echo "CGO_ENABLED=1"
-	echo "CC=${tools}gcc"
+	echo "CC=$cc"
 	if [ "$target" = linux/arm ]; then
 		echo "GOARM=6,hardfloat"
 	fi
@@ -72,33 +74,39 @@ export PATH="$work/go/bin:$PATH" GOENV="$work/goenv" GOFLAGS="" GOWORK=off GOTOO
 export GOPATH="$work/gopath" GOCACHE="$work/gocache" GOMODCACHE="$work/gopath/pkg/mod"
 [ "$(go env GOVERSION)" = "$go_version" ] || die "go.json names $go_version, but its archive holds $(go env GOVERSION)"
 
-# As "make.bash libax25" builds it. Its configure finds out about setpgrp by
-# running a program, and stops where it cannot; with glibc the answer is yes.
-bash "$here/fetch.sh" libax25 "$work/libax25"
-(cd "$work/libax25" && ./configure ${host:+--host="$host" ac_cv_func_setpgrp_void=yes} --prefix=/ && make)
-
-# With CGO_LDFLAGS set, make.bash links that library in and asks for no other.
-(
-	cd "$src"
-	SKIP_TESTS=1 CGO_CFLAGS="-I$work/libax25" CGO_LDFLAGS="$work/libax25/.libs/libax25.a" bash make.bash
-)
+case $target in
+linux/*)
+	# As "make.bash libax25" builds it. Its configure finds out about setpgrp by
+	# running a program, and stops where it cannot; with glibc the answer is yes.
+	bash "$here/fetch.sh" libax25 "$work/libax25"
+	(cd "$work/libax25" && ./configure ${host:+--host="$host" ac_cv_func_setpgrp_void=yes} --prefix=/ && make)
+	# With CGO_LDFLAGS set, make.bash links that library in and asks for no other.
+	export CGO_CFLAGS="-I$work/libax25" CGO_LDFLAGS="$work/libax25/.libs/libax25.a"
+	;;
+esac
+(cd "$src" && SKIP_TESTS=1 bash make.bash)
 program=$src/pat
 
-# make.bash goes on without libax25 when something is missing.
 go version -m "$program" | tr -d '\r' >"$work/built"
 has() {
 	grep -qxF "$(printf '\tbuild\t%s' "$1")" "$work/built" || die "the program was not built with $1"
 }
-has "-tags=static,libax25"
 has "CGO_ENABLED=1"
+has "GOOS=${target%/*}"
 has "GOARCH=${target#*/}"
 if [ "$target" = linux/arm ]; then
 	has "GOARM=6,hardfloat"
 fi
 has "vcs.revision=$(git -C "$src" rev-parse HEAD)"
 has "vcs.modified=false"
-go tool nm "$program" >"$work/symbols"
-grep -q ' T ax25_aton$' "$work/symbols" || die "libax25 did not get into the program"
+case $target in
+linux/*)
+	# make.bash goes on without libax25 when something is missing.
+	has "-tags=static,libax25"
+	go tool nm "$program" >"$work/symbols"
+	grep -q ' T ax25_aton$' "$work/symbols" || die "libax25 did not get into the program"
+	;;
+esac
 bash "$here/needs.sh" "$program" "$target"
 
 # inside ID VERSION LICENCE_FILES FROM SOURCE writes the line and the text.

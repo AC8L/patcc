@@ -4,7 +4,8 @@
 #
 # Usage: prepare.sh TARGET
 #
-# Run it as root in a throwaway container of debian:11; build.sh says how.
+# For Linux, run it as root in a throwaway container of debian:11; build.sh
+# says how.
 # Debian 11 is past its end of life: its security updates have left the
 # usual mirrors. So the packages come from archive.debian.org, which keeps
 # every old release and no longer changes this one. apt checks Debian's
@@ -16,8 +17,11 @@
 # Debian's, which are ARMv7. Its tools are named arm-raspbian-linux-gnueabihf-gcc
 # and so on. For the other targets the system builds for its own processor.
 #
-# It fails on another system than Debian 11, and for a TARGET it cannot
-# prepare for.
+# For macOS, run it on a Mac that has Xcode's command line tools and Homebrew.
+# It installs those of the tools that are missing, with Homebrew.
+#
+# It fails on another system than Debian 11 or macOS, and for a TARGET it
+# cannot prepare for.
 
 set -euo pipefail
 
@@ -29,6 +33,27 @@ die() {
 [ $# -eq 1 ] || die "usage: prepare.sh TARGET"
 here=$(cd "$(dirname "$0")" && pwd)
 target=$1
+
+case $target in
+darwin/arm64 | darwin/amd64)
+	[ "$(uname -s)" = Darwin ] || die "prepares for $target on macOS only"
+	xcrun --find clang >/dev/null || die "Xcode's command line tools are not here"
+	missing=
+	# Each tool, and the package of Homebrew that has it.
+	for pair in autoconf:autoconf automake:automake glibtoolize:libtool jq:jq pkg-config:pkgconf; do
+		command -v "${pair%:*}" >/dev/null 2>&1 || missing="$missing ${pair#*:}"
+	done
+	# The list is several words.
+	# shellcheck disable=SC2086
+	[ -z "$missing" ] || brew install $missing
+	# What builds: Homebrew and the runner's Xcode change now and then.
+	xcrun clang --version
+	autoconf --version | sed -n 1p
+	automake --version | sed -n 1p
+	glibtoolize --version | sed -n 1p
+	exit 0
+	;;
+esac
 
 # Nothing here that Hamlib would pick up and link in when it finds it, such
 # as the -dev packages of readline, libxml2, INDI or libusb.

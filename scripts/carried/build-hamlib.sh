@@ -54,11 +54,17 @@ linux/*)
 	# library.
 	options="$options --disable-winradio"
 	;;
+darwin/*)
+	# libusb itself needs parts of macOS. libtool leaves them out when it links
+	# a program with a static library, so each program names them.
+	LIBS=$(pkg-config --static --libs-only-other libusb-1.0)
+	export LIBS
+	;;
 esac
 options="$options${host:+ --host=$host}"
 # The options are several words.
 # shellcheck disable=SC2086
-./configure $options
+./configure CC="$cc" $options
 # Without libusb configure only warns.
 grep -q '^#define HAVE_LIBUSB 1' include/hamlib/config.h || die "Hamlib did not take libusb"
 make -j "$(getconf _NPROCESSORS_ONLN)"

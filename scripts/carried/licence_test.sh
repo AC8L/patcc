@@ -181,9 +181,11 @@ fi
 refused "$ptb" v0.0.1-beta0 "no licence file" "another version of Pat-PTB without a licence file is refused"
 refused example.org/m v0.0.1-beta1 "no licence file" "another module without a licence file is refused"
 
-# The module with a notice of its own for one part, and no other.
+# The module with a notice of its own for one part, and no other. Go leaves a
+# module's files read-only.
 module
 { echo 'Copyright (c) 2014 Example'; mit; } >"$dir/LICENSE"
+chmod a-w "$dir/LICENSE"
 mkdir "$dir/lzhuf"
 echo 'where lzhuf comes from' >"$dir/lzhuf/COPYRIGHT"
 wl2k=github.com/la5nta/wl2k-go

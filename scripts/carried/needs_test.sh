@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Tests needs.sh with small programs built here. Reading a program needs
-# 64-bit Linux with a C compiler and readelf, and the cases for the first
-# Raspberry Pi need a compiler for 32-bit Arm; elsewhere those cases are
-# skipped, and say so.
+# Tests needs.sh with small programs built here. The cases for macOS need
+# macOS with Xcode's command line tools. Those for Linux need 64-bit Linux
+# with a C compiler and readelf, and those for the first Raspberry Pi also a
+# compiler for 32-bit Arm. Elsewhere the cases are skipped, and say so.
 
 here=$(cd "$(dirname "$0")" && pwd)
 script=$here/needs.sh
@@ -45,6 +45,58 @@ build() {
 
 expect 2 plan9/mips "$script" plan9/mips "a target it does not know is refused by name"
 
+# The compiler for macOS builds for both processors, so the cases are the
+# same on every Mac.
+if [ "$(uname -s)" != Darwin ]; then
+	echo "skipped - programs for macOS: this is not macOS"
+elif ! xcrun --find clang >/dev/null 2>&1; then
+	echo "skipped - programs for macOS: Xcode's command line tools are not here"
+else
+	echo 'int main(void) { return 0; }' >"$tmp/mac.c"
+	# build_mac NAME MINIMUM ARGUMENT... compiles it for Apple silicon.
+	build_mac() {
+		name=$1
+		minimum=$2
+		shift 2
+		if ! xcrun clang -arch arm64 -mmacosx-version-min="$minimum" -o "$tmp/$name" "$tmp/mac.c" "$@" >"$tmp/out" 2>&1; then
+			bad "mac.c does not compile as $name"
+			exit 1
+		fi
+	}
+	build_mac mac12 12.0 -framework CoreFoundation
+	expect 0 /System/Library/Frameworks/CoreFoundation.framework/ "$tmp/mac12" darwin/arm64 "a program for macOS 12 that needs only the system passes"
+	expect 1 "not a program for darwin/amd64" "$tmp/mac12" darwin/amd64 "a program for Apple silicon is not one for Intel"
+	build_mac mac12.1 12.1
+	expect 1 "needs macOS 12.1" "$tmp/mac12.1" darwin/arm64 "a program for macOS 12.1 fails and names it"
+	build_mac mac13 13.0
+	expect 1 "needs macOS 13.0" "$tmp/mac13" darwin/arm64 "a program for macOS 13 fails and names it"
+
+	# The load command that older linkers wrote.
+	xcrun vtool -set-version-min macos 12.0 12.0 -replace -output "$tmp/old12" "$tmp/mac12" >"$tmp/out" 2>&1
+	expect 0 "" "$tmp/old12" darwin/arm64 "the older form of the minimum system passes with 12.0"
+	xcrun vtool -set-version-min macos 13.0 13.0 -replace -output "$tmp/old13" "$tmp/mac12" >"$tmp/out" 2>&1
+	expect 1 "needs macOS 13.0" "$tmp/old13" darwin/arm64 "the older form of the minimum system fails with 13.0"
+	xcrun vtool -set-build-version ios 12.0 12.0 -replace -output "$tmp/phone" "$tmp/mac12" >"$tmp/out" 2>&1
+	expect 1 "does not say which macOS it needs" "$tmp/phone" darwin/arm64 "a program for another system of Apple fails"
+
+	# Stand-ins for a library of Homebrew: only the name in them counts.
+	outside=/opt/homebrew/opt/libusb/lib/libusb-1.0.0.dylib
+	build_mac libusb.dylib 12.0 -dynamiclib -install_name "$outside"
+	expect 1 "not a program for darwin/arm64" "$tmp/libusb.dylib" darwin/arm64 "a library is not a program"
+	build_mac brewed 12.0 -Wl,-needed_library,"$tmp/libusb.dylib"
+	expect 1 "needs $outside" "$tmp/brewed" darwin/arm64 "a program that needs a library of Homebrew fails and names it"
+	build_mac weak 12.0 -Wl,-weak_library,"$tmp/libusb.dylib"
+	expect 1 "needs $outside" "$tmp/weak" darwin/arm64 "a library outside the system that may be missing fails too"
+	build_mac librel.dylib 12.0 -dynamiclib -install_name @rpath/librel.dylib
+	build_mac beside 12.0 -Wl,-needed_library,"$tmp/librel.dylib"
+	expect 1 "needs @rpath/librel.dylib" "$tmp/beside" darwin/arm64 "a library beside the program fails and is named"
+
+	build_mac both 12.0 -arch x86_64
+	expect 1 "not a program for darwin/arm64" "$tmp/both" darwin/arm64 "a program for both processors in one file fails"
+	echo text >"$tmp/text"
+	expect 1 "not a program for darwin/arm64" "$tmp/text" darwin/arm64 "a file that is no program fails on macOS"
+fi
+
 skip=
 case "$(uname -s) $(uname -m)" in
 "Linux x86_64") target=linux/amd64 other=linux/arm64 ;;
@@ -59,7 +111,7 @@ elif ! command -v readelf >/dev/null 2>&1; then
 	skip="there is no readelf"
 fi
 if [ -n "$skip" ]; then
-	echo "skipped - reading a program: $skip"
+	echo "skipped - programs for Linux: $skip"
 	exit "$failed"
 fi
 

@@ -8,11 +8,14 @@
 # says why when one of them is not on the list for TARGET, when a Linux
 # program needs a newer glibc than 2.31 (the one of Debian 11 and Raspberry
 # Pi OS 11), when a program for linux/arm is not for ARMv6 with hardware
-# floating point, and when FILE is not a program for TARGET. It exits 2 for a
-# TARGET that it does not know.
+# floating point, when a macOS program needs a newer macOS than 12, and when
+# FILE is not a program for TARGET. A file for several processors is not one.
+# It exits 2 for a TARGET that it does not know.
 #
-# Needs readelf, of binutils; that of any system reads the programs of every
-# target. It reads FILE and does not run it.
+# For Linux it needs readelf, of binutils; that of any system reads the
+# programs of every Linux target. For macOS it needs lipo and otool, of Xcode's
+# command line tools, which are on macOS only. It reads FILE and does not run
+# it.
 
 set -euo pipefail
 
@@ -27,6 +30,60 @@ die() {
 [ $# -eq 2 ] || die 2 "usage: needs.sh FILE TARGET"
 file=$1
 target=$2
+
+# check_mac PROCESSOR does all of it for macOS and ends the script.
+check_mac() {
+	for tool in lipo otool; do
+		xcrun --find "$tool" >/dev/null 2>&1 ||
+			die 1 "$tool is not here: a program for macOS can be checked only on macOS, with Xcode's command line tools"
+	done
+	processors=$(xcrun lipo -archs "$file" 2>/dev/null) || processors=
+	# The type of the file is the fifth word of the line after the titles.
+	type=$(xcrun otool -hv "$file" 2>/dev/null | awk 'titles { print $5; exit } $1 == "magic" { titles = 1 }') || type=
+	# lipo ends its line with a space.
+	[ "${processors% }" = "$1" ] && [ "$type" = EXECUTE ] || die 1 "$file is not a program for $target"
+
+	failed=0
+	commands=$(xcrun otool -l "$file") || die 1 "otool cannot read $file"
+	# Every way to load a library is a command named so, also the one for a
+	# library that may be missing.
+	libraries=$(awk '
+		$1 == "cmd" { loads = $2 ~ /^LC_(LOAD|LOAD_WEAK|REEXPORT|LAZY_LOAD|LOAD_UPWARD)_DYLIB$/ }
+		loads && $1 == "name" {
+			sub(/^ *name /, "")
+			sub(/ \(offset [0-9]+\)$/, "")
+			print
+		}' <<<"$commands")
+	[ -n "$libraries" ] || die 1 "$file names no library, and every macOS program needs one"
+	while IFS= read -r library; do
+		echo "$library"
+		case $library in
+		*/../*) ;;
+		/usr/lib/* | /System/Library/*) continue ;;
+		esac
+		echo "needs.sh: $file needs $library, which is not a part of macOS" >&2
+		failed=1
+	done <<<"$libraries"
+
+	# The oldest macOS that it starts on is in one of two commands. Platform 1
+	# is macOS; the older command is for macOS only.
+	oldest=$(awk '
+		$1 == "cmd" { command = $2; platform = "" }
+		command == "LC_BUILD_VERSION" && $1 == "platform" { platform = $2 }
+		command == "LC_BUILD_VERSION" && $1 == "minos" && platform == 1 { print $2 }
+		command == "LC_VERSION_MIN_MACOSX" && $1 == "version" { print $2 }' <<<"$commands")
+	[ -n "$oldest" ] || die 1 "$file does not say which macOS it needs"
+	for version in $oldest; do
+		if ! awk -v version="$version" 'BEGIN {
+			split(version, v, ".")
+			exit !(v[1] + 0 < 12 || (v[1] + 0 == 12 && v[2] + 0 == 0 && v[3] + 0 == 0))
+		}'; then
+			echo "needs.sh: $file needs macOS $version, and the oldest one that patcc is for is 12.0" >&2
+			failed=1
+		fi
+	done
+	exit "$failed"
+}
 
 # What readelf says of a program for TARGET, and the libraries of a fresh
 # system: all of them are glibc itself, so no system has one without the
@@ -45,6 +102,8 @@ linux/arm)
 	machine="ELF32 ARM"
 	allowed="$allowed ld-linux-armhf.so.3"
 	;;
+darwin/arm64) check_mac arm64 ;;
+darwin/amd64) check_mac x86_64 ;;
 *) die 2 "does not know the target $target" ;;
 esac
 

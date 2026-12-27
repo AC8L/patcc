@@ -131,8 +131,9 @@ jobs:
           test -f "$bin/rigctld.exe"
           echo "PATCC_HAMLIB_DIR=$(cygpath -w "$bin")" >> "$GITHUB_ENV"
 
+      # On macOS too: the cases for its programs can be built only there.
       - name: Test the scripts
-        if: runner.os == 'Linux'
+        if: runner.os != 'Windows'
         run: |
           set -e
           for t in scripts/*_test.sh scripts/carried/*_test.sh; do bash "$t"; done
@@ -161,10 +162,13 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      # The system is Debian's image of Debian 11 of 2026-08-24, named by its
-      # digest: a tag alone can be moved to another image. The 32-bit programs
-      # are compiled for the first Raspberry Pi (scripts/carried/prepare.sh);
-      # no job runs them before check does.
+      # The system of Linux is Debian's image of Debian 11 of 2026-08-24, named
+      # by its digest: a tag alone can be moved to another image. The 32-bit
+      # programs are compiled for the first Raspberry Pi
+      # (scripts/carried/prepare.sh); no job runs them before check does. The
+      # system of macOS is the runner itself, by the name that stays with one
+      # macOS. Apple's compiler builds for both processors, so both are built
+      # on Apple silicon.
       matrix:
         include:
           - name: Linux x86-64
@@ -182,6 +186,16 @@ jobs:
             goarch: arm
             runner: ubuntu-24.04-arm
             system: *debian11
+          - name: macOS Apple silicon
+            goos: darwin
+            goarch: arm64
+            runner: macos-26
+            system: macos-26
+          - name: macOS Intel
+            goos: darwin
+            goarch: amd64
+            runner: macos-26
+            system: macos-26
     steps:
       - uses: actions/checkout@v7
 
@@ -194,8 +208,8 @@ jobs:
           path: out
           key: carried-${{ matrix.goos }}-${{ matrix.goarch }}-${{ matrix.system }}-${{ hashFiles('third_party/components.json', 'third_party/licenses/**', 'scripts/carried/**') }}
 
-      - name: Build the carried programs
-        if: steps.cache.outputs.cache-hit != 'true'
+      - name: Build the carried programs (Linux)
+        if: matrix.goos == 'linux' && steps.cache.outputs.cache-hit != 'true'
         env:
           SYSTEM: ${{ matrix.system }}
           TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
@@ -204,6 +218,14 @@ jobs:
           docker run --rm -e TARGET \
             -v "$PWD:/patcc:ro" -v "$PWD/out:/out" "$SYSTEM" bash -c \
             'cd /patcc/scripts/carried && bash prepare.sh "$TARGET" && bash build.sh "$TARGET" /out'
+
+      - name: Build the carried programs (macOS)
+        if: matrix.goos == 'darwin' && steps.cache.outputs.cache-hit != 'true'
+        env:
+          TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
+        run: |
+          bash scripts/carried/prepare.sh "$TARGET"
+          bash scripts/carried/build.sh "$TARGET" out
 
       # An artifact belongs to its run, so build and check get this folder and
       # no other run's.
@@ -238,9 +260,11 @@ jobs:
           - name: macOS Apple silicon
             goos: darwin
             goarch: arm64
+            carries: true
           - name: macOS Intel
             goos: darwin
             goarch: amd64
+            carries: true
           - name: Windows x86-64
             goos: windows
             goarch: amd64
@@ -307,10 +331,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Runs the carried programs from the packed archive, on a system of that
-  # kind as old as the oldest they must start on, with nothing installed. No
+  # Runs the carried programs from the packed archive. On Linux that is on a
+  # system as old as the oldest they must start on, with nothing installed. No
   # runner has the processor of the first Raspberry Pi, so qemu plays the one
   # that cpu names; the runner is a fixed one because of its version of qemu.
+  # There is no runner with macOS 12, so on macOS the programs run on the
+  # runner's own macOS, and that they start on 12 rests on what needs.sh reads
+  # in them. Those for Intel run under Rosetta.
   check:
     name: check (${{ matrix.name }})
     needs: [changes, build]
@@ -337,6 +364,14 @@ jobs:
             runner: ubuntu-24.04
             system: raspberry-pi-os:11
             cpu: arm1176
+          - name: macOS Apple silicon
+            goos: darwin
+            goarch: arm64
+            runner: macos-26
+          - name: macOS Intel
+            goos: darwin
+            goarch: amd64
+            runner: macos-26
     steps:
       - uses: actions/checkout@v7
 
@@ -365,7 +400,8 @@ jobs:
           sudo tar -C system --owner 0 --group 0 -c . | docker import --platform "$TARGET" - "$SYSTEM"
 
       # qemu reads QEMU_CPU; elsewhere it is empty and nothing does.
-      - name: Run the carried programs
+      - name: Run the carried programs (Linux)
+        if: matrix.goos == 'linux'
         env:
           SYSTEM: ${{ matrix.system }}
           TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
@@ -382,6 +418,23 @@ jobs:
           inside components
           inside components --json > components.json
 
+      # Rosetta is a part that macOS installs only when asked to.
+      - name: Set up Rosetta
+        if: matrix.goos == 'darwin' && matrix.goarch == 'amd64'
+        run: |
+          arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
+          arch -x86_64 /usr/bin/true
+
+      - name: Run the carried programs (macOS)
+        if: matrix.goos == 'darwin'
+        run: |
+          mkdir patcc
+          tar -xzf dist/*.tar.gz -C patcc
+          echo "$(sw_vers -productVersion) on $(uname -m), patcc for $(lipo -archs patcc/patcc)"
+          patcc/patcc carried-check
+          patcc/patcc components
+          patcc/patcc components --json > components.json
+
       - name: Show that no newer processor ran them
         if: matrix.cpu
         env:
@@ -396,7 +449,7 @@ jobs:
           TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
         run: |
           jq -r '.files[] | "\(.sha256)  \(.path)"' components.json > files.txt
-          (cd out && sha256sum -c ../files.txt)
+          (cd out && shasum -a 256 -c ../files.txt)
           while read -r _ path; do
             echo "$path"
             bash scripts/carried/needs.sh "out/$path" "$TARGET"

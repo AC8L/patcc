@@ -159,13 +159,14 @@ else
 fi
 licence=$(recognise "$file") || die "${file##*/} is not a licence text that this script knows"
 
-cp "$file" "$work/text"
+cat "$file" >"$work/text" # a copy would be read-only, as a module's files are
 if [ -n "$told" ]; then
+	# bash 3.2, macOS's own, goes on when the file cannot be written.
 	{
 		printf '\n\n---- The file %s of %s %s ----\n\n' "$told" "$module" "$version"
 		cat "$dir/$told"
-	} >>"$work/text"
+	} >>"$work/text" || die "cannot add $told to the licence text"
 fi
 mkdir -p "$(dirname "$text")"
-cat "$work/text" >"$text" # a module's files are read-only, and a copy would be too
+cat "$work/text" >"$text"
 printf '%s\t%s\t%s\n' "$licence" "$note" "$given_from"

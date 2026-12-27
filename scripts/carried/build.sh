@@ -16,6 +16,17 @@
 #
 # The workflow names the image by its digest, so that it is always the same.
 #
+# For macOS that is a Mac with Apple silicon, for both targets: Apple's
+# compiler builds for the other processor as well. prepare.sh installs the
+# tools there; on a Mac that has them only this is needed:
+#
+#   bash scripts/carried/build.sh darwin/amd64 dist/carried
+#
+# Homebrew may have libraries there that Hamlib would take. So on macOS
+# everything is built with the system's own programs and the few tools that
+# are named below, with none of the caller's settings, and by a compiler that
+# looks for libraries only in Apple's (target.sh).
+#
 # OUT must be absent or an empty folder. It gets each program's files as
 # COMPONENT/NAME, manifest.in.json (the manifest for internal/carried/cmd/pack,
 # without files), components.json (a copy of the list it was built from) and
@@ -50,6 +61,26 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/src" "$work/out"
 
+case $target in
+darwin/*)
+	mkdir "$work/tools" "$work/home"
+	for tool in aclocal autoconf autoheader autom4te automake autoreconf glibtoolize jq pkg-config; do
+		found=$(command -v "$tool") || die "$tool is not here"
+		ln -s "$found" "$work/tools/$tool"
+	done
+	for name in $(compgen -e); do
+		case $name in
+		TMPDIR | DEVELOPER_DIR) ;;
+		*) unset "$name" ;;
+		esac
+	done
+	export PATH="$work/tools:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$work/home"
+	# configure asks only whether Apple's library has a function, not since
+	# when. This one came with macOS 27.
+	export ac_cv_func_pipe2=no
+	;;
+esac
+
 # The programs of the list that this script builds.
 hamlibs="hamlib hamlib-tx500mp"
 programs="$hamlibs pat"
@@ -59,7 +90,7 @@ programs="$hamlibs pat"
 bash "$here/fetch.sh" libusb "$work/src/libusb"
 (
 	cd "$work/src/libusb"
-	./configure ${host:+--host="$host"} --prefix="$work/libusb" --disable-shared --enable-static --disable-udev
+	./configure CC="$cc" ${host:+--host="$host"} --prefix="$work/libusb" --disable-shared --enable-static --disable-udev
 	make -j "$(getconf _NPROCESSORS_ONLN)" install
 )
 
