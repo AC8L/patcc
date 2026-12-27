@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -802,7 +804,11 @@ func nameFolder(t *testing.T, s *service.Service, dir string) {
 	}
 }
 
-const startedAgain = "rigctld is started again, as Hamlib was looked for again and another one is in use"
+// startedAgain is in the log only when a radio's rigctld really is to be started
+// again after another look for Hamlib.
+const startedAgain = "started again"
+
+const onAnother = "rigctld is to be started again, as another Hamlib is in use"
 
 // carryingOneOff is a service that carries the stand-ins, with one radio of
 // this model that is switched off.
@@ -830,7 +836,10 @@ func TestRescanMovesAWaitingRadio(t *testing.T) {
 	if runs := main.Runs(t); len(runs) != 0 {
 		t.Errorf("the carried rigctld was started: %q", runs)
 	}
-	if got := lines(t, o, startedAgain); len(got) != 1 || !strings.Contains(got[0], "Radio") {
+	if got := lines(t, o, startedAgain); len(got) != 1 || !strings.Contains(got[0], "Radio") || !strings.HasSuffix(got[0], onAnother) {
+		t.Errorf("log: %q", got)
+	}
+	if got := lines(t, o, "rigctld started on "); len(got) != 1 || !strings.HasSuffix(got[0], "(another Hamlib is in use)") {
 		t.Errorf("log: %q", got)
 	}
 }
@@ -877,8 +886,109 @@ func TestRescanLeavesARunningRigctld(t *testing.T) {
 	if runs := main.Runs(t); len(runs) != starts {
 		t.Errorf("the carried rigctld was started again: %q", runs)
 	}
-	if got := lines(t, o, startedAgain); len(got) != 1 {
+	if got := lines(t, o, startedAgain); len(got) != 1 || !strings.HasSuffix(got[0], onAnother) {
 		t.Errorf("log: %q", got)
+	}
+}
+
+// While Hamlib is looked for again a rigctld exits whose Hamlib was not in use,
+// and the look finds that Hamlib: it is not another one.
+func TestRescanFindsTheHamlibOfARadioAgain(t *testing.T) {
+	first, second := testkit.NewHamlib(t, testkit.RigOK), testkit.NewHamlib(t, testkit.RigOK)
+	o := testkit.Options(t, first.Dir, "")
+	env := o.Env
+	var folder atomic.Pointer[func() string]
+	o.Env = func(name string) string {
+		if f := folder.Load(); f != nil && name == "PATCC_HAMLIB_DIR" {
+			return (*f)()
+		}
+		return env(name)
+	}
+	saveStore(t, o, store.File{Radios: []store.Radio{radioOf(t, "Radio", 1)}})
+	s := testkit.Start(t, o)
+	waitFor(t, s, "Radio", "ready")
+	toSecond := func() string { return second.Dir }
+	folder.Store(&toSecond)
+	if err := s.RescanHamlib(); err != nil {
+		t.Fatal(err)
+	}
+
+	looking, goOn := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	backToFirst := func() string {
+		once.Do(func() { close(looking) })
+		<-goOn
+		return first.Dir
+	}
+	folder.Store(&backToFirst)
+	found := make(chan error, 1)
+	go func() { found <- s.RescanHamlib() }()
+	<-looking
+	// Released before the service is closed, whatever fails until then.
+	release := sync.OnceFunc(func() { close(goOn) })
+	t.Cleanup(release)
+	p, err := os.FindProcess(pid(t, o, "Radio"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, s, "Radio", "starting")
+	release()
+	if err := <-found; err != nil {
+		t.Fatal(err)
+	}
+
+	if v := waitFor(t, s, "Radio", "ready"); !below(first.Dir, v.Command[0]) {
+		t.Errorf("the radio runs %s, not from %s", v.Command[0], first.Dir)
+	}
+	const again = "rigctld is to be started again, as its Hamlib is in use again"
+	if got := lines(t, o, startedAgain); len(got) != 1 || !strings.HasSuffix(got[0], again) {
+		t.Errorf("log: %q", got)
+	}
+	if runs := second.Runs(t); len(runs) != 0 {
+		t.Errorf("the other rigctld was started: %q", runs)
+	}
+}
+
+// Without a carried Hamlib a look that fails leaves a waiting radio with the
+// reason, and the next one that finds Hamlib starts it.
+func TestFailedRescanStopsAWaitingRadio(t *testing.T) {
+	h := testkit.NewHamlib(t, testkit.RigOK)
+	o := testkit.Options(t, "", "")
+	o.LookPath = func(name string) (string, error) { return filepath.Join(h.Dir, name), nil }
+	r := radioOf(t, "Radio", 1)
+	r.Port = filepath.Join(t.TempDir(), "port")
+	saveStore(t, o, store.File{Radios: []store.Radio{r}})
+	s := testkit.Start(t, o)
+	waitFor(t, s, "Radio", "unplugged")
+
+	h.BreakRigctl(t, "it is broken")
+	err := s.RescanHamlib()
+	if err == nil || !strings.Contains(err.Error(), "it is broken") {
+		t.Fatalf("RescanHamlib() = %v", err)
+	}
+	if v := view(t, s, "Radio"); v.State != "stopped" || v.Detail != err.Error() {
+		t.Errorf("state %q, detail %q, want %q", v.State, v.Detail, err)
+	}
+	if got := lines(t, o, startedAgain); len(got) != 0 {
+		t.Errorf("log: %q", got)
+	}
+	if err := os.WriteFile(r.Port, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if runs := h.Runs(t); len(runs) != 0 {
+		t.Errorf("rigctld was run: %q", runs)
+	}
+
+	h.BreakRigctl(t, "")
+	if err := s.RescanHamlib(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, s, "Radio", "ready")
+	if runs := h.Runs(t); len(runs) != 1 {
+		t.Errorf("runs: %q", runs)
 	}
 }
 
@@ -901,6 +1011,9 @@ func TestRescanStopsARadioTheFolderLacks(t *testing.T) {
 		t.Errorf("rigctld was run: %q", runs)
 	}
 	if got := lines(t, o, "rigctld not started: "+lacks); len(got) != 1 {
+		t.Errorf("log: %q", got)
+	}
+	if got := lines(t, o, startedAgain); len(got) != 0 {
 		t.Errorf("log: %q", got)
 	}
 }

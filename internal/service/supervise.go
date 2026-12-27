@@ -149,9 +149,11 @@ func (s *Service) inUse(v *supervisor) bool {
 }
 
 // moveStale starts again each radio that has no rigctld running and whose
-// supervisor would start one from a Hamlib that is no longer in use. A running
-// rigctld is left to its supervisor, which comes here when it is gone. The
-// caller holds op and not mu.
+// supervisor would start one from a Hamlib that is no longer in use, or has
+// given up as it was not. A radio that the Hamlib now in use cannot run is only
+// stopped, and shows why. A running rigctld is left to its supervisor, which
+// comes here when it is gone. The caller holds op, so that the Hamlibs in use
+// stay the same meanwhile, and not mu.
 func (s *Service) moveStale() {
 	s.mu.Lock()
 	sups := slices.Collect(maps.Values(s.sups))
@@ -164,9 +166,17 @@ func (s *Service) moveStale() {
 		if running || !gaveUp && s.inUse(v) {
 			continue
 		}
-		s.log.Add(v.radio.Name, "rigctld is started again, as Hamlib was looked for again and another one is in use")
-		s.stopRadio(v.radio.Name, "Hamlib was looked for again")
-		s.start(v.radio.Name, "Hamlib was found")
+		why := "another Hamlib is in use"
+		if s.inUse(v) { // it gave up, and by now its Hamlib has been found again
+			why = "its Hamlib is in use again"
+		}
+		if err := s.usable(v.radio); err != nil {
+			why = err.Error()
+		} else {
+			s.log.Add(v.radio.Name, "rigctld is to be started again, as %s", why)
+		}
+		s.stopRadio(v.radio.Name, why)
+		s.start(v.radio.Name, why) // when it cannot be, this logs why
 	}
 }
 

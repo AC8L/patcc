@@ -195,8 +195,12 @@ func (s *Service) change(old, r store.Radio) (RadioView, error) {
 	if len(fields) > 0 {
 		s.log.Add(r.Name, "radio edited by the operator: %s", strings.Join(fields, ", "))
 	}
-	if r.Model == old.Model && old.ModelIs != "" && r.ModelIs != old.ModelIs {
-		s.log.Add(r.Name, `model %d is now "%s"; it was "%s" when this radio was set up`, r.Model, r.ModelIs, old.ModelIs)
+	if r.Model == old.Model && r.ModelIs != old.ModelIs {
+		if old.ModelIs == "" {
+			s.log.Add(r.Name, nameRecorded, r.Model, r.ModelIs)
+		} else {
+			s.log.Add(r.Name, `model %d is now "%s"; it was "%s" when this radio was set up`, r.Model, r.ModelIs, old.ModelIs)
+		}
 	}
 	if moved {
 		s.log.Add(r.Name, "port changed %d -> %d by the operator", old.TCPPort, r.TCPPort)

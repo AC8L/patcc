@@ -6,6 +6,9 @@ import "github.com/AC8L/patcc/internal/store"
 // another model. So the name is stored too, and a radio whose number the Hamlib
 // in use lists under another name is not started.
 
+// nameRecorded is the log's line for a name stored for a radio that had none.
+const nameRecorded = `model %d recorded as "%s", as the Hamlib in use lists it`
+
 // sameName refuses a radio whose model has another name now than when the radio
 // was set up. A radio without a stored name has nothing to differ from. The
 // caller holds mu and knows that the model is listed.
@@ -40,7 +43,7 @@ func (s *Service) recordName(r store.Radio) store.Radio {
 		s.log.Add(r.Name, "model %d could not be recorded: %v", r.Model, err)
 		return r
 	}
-	s.log.Add(r.Name, `model %d recorded as "%s", as the Hamlib in use lists it`, named.Model, named.ModelIs)
+	s.log.Add(r.Name, nameRecorded, named.Model, named.ModelIs)
 	return named
 }
 

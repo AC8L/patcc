@@ -72,6 +72,34 @@ func TestModelNameIsStored(t *testing.T) {
 	}
 }
 
+// An edit stores the name of a radio that has none, and says so also when it
+// changes nothing else.
+func TestEditRecordsAMissingName(t *testing.T) {
+	h := testkit.NewHamlib(t, testkit.RigOK)
+	o := testkit.Options(t, h.Dir, "")
+	off := radioOf(t, "Off", 1)
+	off.On = false
+	saveStore(t, o, store.File{Radios: []store.Radio{off}})
+	s := testkit.Start(t, o)
+
+	in := service.RadioInput{Name: "Off", Model: 1, Keying: "cat"}
+	for range 2 {
+		if _, err := s.EditRadio("Off", in, true); err != nil {
+			t.Fatal(err)
+		}
+		if got := storedName(t, o, "Off"); got != "Hamlib Dummy" {
+			t.Errorf("model_is %q", got)
+		}
+		const line = `model 1 recorded as "Hamlib Dummy", as the Hamlib in use lists it`
+		if got := lines(t, o, line); len(got) != 1 || !strings.Contains(got[0], "Off") {
+			t.Errorf("log: %q", got)
+		}
+	}
+	if got := lines(t, o, "edited"); len(got) != 0 {
+		t.Errorf("log: %q", got)
+	}
+}
+
 func TestOlderRadioGetsItsNameOnce(t *testing.T) {
 	h := testkit.NewHamlib(t, testkit.RigOK)
 	older, off := dummyRadio(t), radioOf(t, "Off", 1)
@@ -205,13 +233,23 @@ func TestRenumberedModelRunsUntilItExits(t *testing.T) {
 	if err := p.Kill(); err != nil {
 		t.Fatal(err)
 	}
-	v := waitFor(t, s, "Radio", "stopped")
 	const detail = `model 3001 was "Acme First Rig" when this radio was set up and is "Acme Second Rig" ` +
 		`in the Hamlib in use; edit the radio to choose its model`
-	if v.Detail != detail {
-		t.Errorf("detail %q", v.Detail)
+	// Not for the state: the radio is stopped for a moment before it has a reason.
+	notStarted := func() []string { return lines(t, o, "rigctld not started: "+detail) }
+	for end := time.Now().Add(10 * time.Second); len(notStarted()) == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			v := view(t, s, "Radio")
+			t.Fatalf("not in the log; state %q, detail %q", v.State, v.Detail)
+		}
 	}
-	if got := lines(t, o, "rigctld not started: "+detail); len(got) != 1 {
+	if v := view(t, s, "Radio"); v.State != "stopped" || v.Detail != detail {
+		t.Errorf("state %q, detail %q", v.State, v.Detail)
+	}
+	if got := notStarted(); len(got) != 1 {
+		t.Errorf("log: %q", got)
+	}
+	if got := lines(t, o, startedAgain); len(got) != 0 {
 		t.Errorf("log: %q", got)
 	}
 	if runs := h.Runs(t); len(runs) != 1 {
