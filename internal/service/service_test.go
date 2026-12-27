@@ -72,13 +72,19 @@ func stubRigctld() {
 			port = args[i+1]
 		}
 	}
+	// Never outlive a test run that was killed.
+	time.AfterFunc(time.Minute, func() { os.Exit(4) })
+	switch mode {
+	case "slow": // as a rigctld that opens its radio before it takes connections
+		time.Sleep(400 * time.Millisecond)
+	case "deaf": // it runs and never takes a connection
+		select {}
+	}
 	l, err := net.Listen("tcp", "127.0.0.1:"+port)
 	if err != nil {
 		fmt.Println(err)
 		os.Exit(2)
 	}
-	// Never outlive a test run that was killed.
-	time.AfterFunc(time.Minute, func() { os.Exit(4) })
 	answers := map[string]string{"f": "7074000\n", "t": "0\n", "T 0": "RPRT 0\n"}
 	switch mode {
 	case "silent":
@@ -221,6 +227,7 @@ func testTimings() Timings {
 		PatStopGrace: time.Second,
 		ReloadPoll:   10 * time.Millisecond,
 		ReloadWait:   10 * time.Second,
+		RigctldWait:  5 * time.Second,
 	}
 }
 
@@ -286,6 +293,19 @@ func eventually(t *testing.T, limit time.Duration, ok func() bool) {
 			t.Fatal("did not happen in time")
 		}
 	}
+}
+
+// listening waits until a program takes connections at the address.
+func listening(t *testing.T, addr string) {
+	t.Helper()
+	eventually(t, 5*time.Second, func() bool {
+		conn, err := net.DialTimeout("tcp", addr, time.Second)
+		if err != nil {
+			return false
+		}
+		conn.Close()
+		return true
+	})
 }
 
 func get(t *testing.T, s *Service, name string) RadioView {

@@ -615,9 +615,13 @@ func (s *Service) storeOwed() {
 }
 
 // reloadPat has Pat read its config again, unless Pat reports a session or
-// cannot say, and waits until Pat answers again. It returns the rigs whose
+// cannot say, and waits until Pat answers again. Before that it waits for the
+// rigctld that are starting, see awaitRigctlds. It returns the rigs whose
 // change that has put into effect.
 func (s *Service) reloadPat(ctx context.Context, c patapi.Client) (applied []string, err error) {
+	// Pat connects to its rigs when it reads them. Close ends this wait.
+	unreached := s.awaitRigctlds(s.bg)
+
 	// Nothing may come between these two requests.
 	status, err := c.Status(ctx)
 	if err == nil && !status.Session() {
@@ -638,10 +642,12 @@ func (s *Service) reloadPat(ctx context.Context, c patapi.Client) (applied []str
 	s.mu.Lock()
 	s.pat.session = false
 	applied = slices.Sorted(maps.Keys(s.pat.owed))
+	applied = slices.DeleteFunc(applied, func(name string) bool { return slices.Contains(unreached, name) })
 	clear(s.pat.owed)
 	s.pat.owedAll = false
 	s.mu.Unlock()
 	s.storeOwed()
+	s.oweLoad(unreached)
 	s.awaitPat(c)
 	return applied, nil
 }

@@ -28,6 +28,7 @@ import (
 const (
 	patStubMode = "PATCC_TEST_PAT_MODE" // how the stand-in for pat behaves
 	patStubLog  = "PATCC_TEST_PAT_LOG"  // file to which it adds the arguments of each start
+	patStubRigs = "PATCC_TEST_PAT_RIGS" // addresses of rigs it tries to reach when it starts, as Pat does
 )
 
 // stubPat stands in for pat: it takes "http -a ADDR" and serves a pretend Pat
@@ -71,6 +72,18 @@ func stubPat() {
 	}
 	// Never outlive a test run that was killed.
 	time.AfterFunc(time.Minute, func() { os.Exit(4) })
+
+	// Pat connects to a rig with a VFO when it reads its rigs, and is without
+	// the rig if that fails.
+	for _, rig := range strings.FieldsFunc(os.Getenv(patStubRigs), func(r rune) bool { return r == ',' }) {
+		conn, err := net.DialTimeout("tcp", rig, time.Second)
+		if err != nil {
+			fmt.Println("stub: rig", rig, "refused")
+			continue
+		}
+		conn.Close()
+		fmt.Println("stub: rig", rig, "up")
+	}
 
 	mode := os.Getenv(patStubMode)
 	pat := fakepat.New(patConfig)

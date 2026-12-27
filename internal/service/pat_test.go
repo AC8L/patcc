@@ -38,6 +38,7 @@ type testPat struct {
 	lose         bool   // a new config is taken, and the connection ends without an answer
 	thenDown     bool   // after that Pat is away
 	onPut        func() // called before a new config is taken
+	onReload     func() // called before Pat reads its config again
 }
 
 func (p *testPat) set(change func(p *testPat)) {
@@ -52,7 +53,7 @@ func newPat(t *testing.T, config string) *testPat {
 	handler := p.Handler()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.mu.Lock()
-		down, refuse, onPut := p.down, p.refuse, p.onPut
+		down, refuse, onPut, onReload := p.down, p.refuse, p.onPut, p.onReload
 		fail := p.failNext || p.fail != "" && strings.HasSuffix(r.Method+" "+r.URL.Path, p.fail)
 		lose := p.lose && r.Method == http.MethodPut
 		p.down = p.down || lose && p.thenDown
@@ -76,6 +77,8 @@ func newPat(t *testing.T, config string) *testPat {
 			panic(http.ErrAbortHandler)
 		case put && onPut != nil:
 			onPut()
+		case onReload != nil && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/api/reload"):
+			onReload()
 		}
 		handler.ServeHTTP(w, r)
 	}))
@@ -1041,9 +1044,13 @@ func TestCloseDuringStop(t *testing.T) {
 	s := newSvc(t, dir)
 	add(t, s, dummy("QMX+"))
 	eventually(t, 5*time.Second, func() bool { return logged(s, "QMX+", "rigctld started") == 1 })
+	// The stop is slow only once the rigctld takes connections: until then
+	// the question about keying is refused at once and the stop is over
+	// before Close is called.
+	listening(t, get(t, s, "QMX+").Address)
 	off := make(chan struct{})
 	go func() { s.SetOn("QMX+", false, true); close(off) }()
-	eventually(t, 5*time.Second, func() bool { return logged(s, "QMX+", "switched off") == 1 })
+	eventually(t, 5*time.Second, func() bool { return logged(s, "QMX+", "switched off") >= 1 })
 	closed := make(chan struct{})
 	go func() { s.Close(); s.Close(); close(closed) }()
 	select {
