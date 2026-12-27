@@ -1,14 +1,96 @@
 name: CI
 
+# The changes job decides which build a run gets (scripts/ci-mode.sh);
+# every other job runs or is skipped by that answer. A run started by hand
+# with trial_release set also runs the release job, as a trial.
 on:
   push:
+    branches: ['**']
   pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      trial_release:
+        description: "Try the release: make a draft release with a trial tag"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+# A newer run cancels an older one of the same event on any branch but main,
+# so a run started by hand and a push run do not cancel each other. Every
+# push to main gets its own run, so a push that raises VERSION is never
+# dropped.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || '' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
+      why: ${{ steps.mode.outputs.why }}
+      gate: ${{ steps.mode.outputs.gate }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Choose the build
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          answer=$(bash scripts/ci-mode.sh)
+          echo "$answer"
+          echo "$answer" >> "$GITHUB_OUTPUT"
+          echo "$answer" | sed -n 's/^why=//p' >> "$GITHUB_STEP_SUMMARY"
+
+  quick:
+    needs: changes
+    if: needs.changes.outputs.mode == 'quick'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26"
+
+      - name: Install Hamlib
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libhamlib-utils
+
+      - name: Test the scripts
+        run: |
+          set -e
+          for t in scripts/*_test.sh; do bash "$t"; done
+
+      - name: Check formatting
+        run: |
+          files=$(gofmt -l .)
+          if [ -n "$files" ]; then
+            echo "Not formatted with gofmt:"
+            echo "$files"
+            exit 1
+          fi
+
+      - run: go vet ./...
+
+      - run: go test ./...
+
   test:
+    needs: changes
+    if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
     strategy:
       fail-fast: false
       matrix:
@@ -49,6 +131,12 @@ jobs:
           test -f "$bin/rigctld.exe"
           echo "PATCC_HAMLIB_DIR=$(cygpath -w "$bin")" >> "$GITHUB_ENV"
 
+      - name: Test the scripts
+        if: runner.os == 'Linux'
+        run: |
+          set -e
+          for t in scripts/*_test.sh; do bash "$t"; done
+
       - name: Check formatting
         run: |
           files=$(gofmt -l .)
@@ -64,6 +152,8 @@ jobs:
 
   build:
     name: build (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -97,19 +187,124 @@ jobs:
         with:
           go-version: "1.26"
 
-      - name: Build
+      # The program's version text is put together here too, because a
+      # program built for another system cannot be run to ask it.
+      - name: Build and pack
         env:
+          MODE: ${{ needs.changes.outputs.mode }}
           CGO_ENABLED: "0"
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           GOARM: "6" # read only by the 32-bit Arm build; runs on every Pi, the first Zero included
         run: |
-          ext=
-          if [ "$GOOS" = windows ]; then ext=.exe; fi
-          go build -o "dist/patcc-$GOOS-$GOARCH$ext" .
+          version=$(tr -d '[:space:]' < VERSION)
+          if [ "$MODE" = release ]; then
+            BUILD=release
+          else
+            BUILD=draft.$GITHUB_RUN_NUMBER
+            version=$version-$BUILD
+          fi
+          program=patcc
+          if [ "$GOOS" = windows ]; then program=patcc.exe; fi
+
+          mkdir -p staging/man dist
+          go build -ldflags "-X github.com/AC8L/patcc/internal/cli.Build=$BUILD" -o "staging/$program" .
+          cp LICENSE staging/
+          cp man/patcc.1 man/patcc-http.1 staging/man/
+
+          archive=$PWD/dist/patcc-$version-$GOOS-$GOARCH
+          cd staging
+          if [ "$GOOS" = windows ]; then
+            zip -r "$archive.zip" "$program" LICENSE man
+          else
+            tar -czf "$archive.tar.gz" "$program" LICENSE man
+          fi
 
       - uses: actions/upload-artifact@v7
         with:
           name: patcc-${{ matrix.goos }}-${{ matrix.goarch }}
           path: dist/
           if-no-files-found: error
+          retention-days: 7
+
+  # Publishes the archives of the build job: a release when VERSION was
+  # raised on main, a draft release when a run by hand asks for a trial.
+  release:
+    needs: [changes, test, build]
+    if: needs.changes.outputs.mode == 'release' || (github.event_name == 'workflow_dispatch' && inputs.trial_release)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # The notes and the previous tag need the whole history.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: patcc-*
+          merge-multiple: true
+          path: dist
+
+      # Only the file names go into the list, so that it can be checked
+      # next to the downloads.
+      - name: List the checksums
+        working-directory: dist
+        shell: bash
+        run: sha256sum *.tar.gz *.zip | LC_ALL=C sort -k 2 > SHA256SUMS
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAL: ${{ github.event_name == 'workflow_dispatch' && inputs.trial_release }}
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          flags=()
+          if [ "$TRIAL" = true ]; then
+            tag=trial-$GITHUB_RUN_NUMBER
+            flags+=(--draft)
+          else
+            tag=$(bash scripts/release-tag.sh "$version")
+          fi
+          case "$version" in
+            *[Aa][Ll][Pp][Hh][Aa]* | *[Bb][Ee][Tt][Aa]* | *[Rr][Cc]*) flags+=(--prerelease) ;;
+          esac
+
+          previous=$(git describe --tags --abbrev=0 --match 'v*' 2> /dev/null || true)
+          bash scripts/release-notes.sh "$version" "$previous" > notes.md
+
+          gh release create "$tag" dist/*.tar.gz dist/*.zip dist/SHA256SUMS \
+            --target "$GITHUB_SHA" --title "patcc $version" --notes-file notes.md "${flags[@]}"
+
+  # The one check that main requires. It runs whatever was skipped, so a
+  # run that had nothing to build still reports success, and it passes only
+  # if the jobs that the mode asks for succeeded.
+  # Two runs can land on one commit: the push to v1 and the pull request
+  # from v1. Only the run that proves the commit for main (the one that
+  # decides about it) may carry the required name, "gate";
+  # scripts/ci-mode.sh says which run that is.
+  gate:
+    name: ${{ needs.changes.outputs.gate || 'gate (not for main)' }}
+    needs: [changes, quick, test, build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the other jobs
+        env:
+          MODE: ${{ needs.changes.outputs.mode }}
+          CHANGES: ${{ needs.changes.result }}
+          QUICK: ${{ needs.quick.result }}
+          TEST: ${{ needs.test.result }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          echo "mode=$MODE changes=$CHANGES quick=$QUICK test=$TEST build=$BUILD"
+          [ "$CHANGES" = success ] || exit 1
+          case $MODE in
+            none) ;;
+            quick) [ "$QUICK" = success ] || exit 1 ;;
+            draft | release)
+              [ "$TEST" = success ] && [ "$BUILD" = success ] || exit 1
+              ;;
+            *) exit 1 ;;
+          esac

@@ -15,7 +15,7 @@ func run(args ...string) (code int, out, errOut string) {
 
 func TestVersion(t *testing.T) {
 	c, out, errOut := run("version")
-	if c != 0 || out != "patcc "+Version+"\n" || errOut != "" {
+	if c != 0 || out != "patcc 0.0.0-dev\n" || errOut != "" {
 		t.Errorf("version: code %d, out %q, err %q", c, out, errOut)
 	}
 }

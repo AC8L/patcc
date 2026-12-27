@@ -78,6 +78,31 @@ To look around without a radio, tick **Show test models** in the form and choose
 `patcc install` makes patcc start when you log in, and `patcc uninstall` undoes that. On a Raspberry Pi
 where nobody logs in, use `patcc install --boot`.
 
+## Releases
+
+A release, once published, is on the repository's [Releases page](https://github.com/AC8L/patcc/releases). It
+has an archive for each system, named `patcc-<version>-<system>-<processor>.tar.gz`, or `.zip` for Windows:
+
+| Archive name ends in | For |
+| --- | --- |
+| `linux-arm64.tar.gz` | Raspberry Pi with a 64-bit system |
+| `linux-arm.tar.gz` | Raspberry Pi with a 32-bit system |
+| `linux-amd64.tar.gz` | Linux on an x86-64 computer |
+| `darwin-arm64.tar.gz` | Mac with Apple silicon |
+| `darwin-amd64.tar.gz` | Mac with an Intel processor |
+| `windows-amd64.zip` | 64-bit Windows on an x86-64 computer |
+| `windows-386.zip` | 32-bit Windows |
+
+An archive holds the program (`patcc`, on Windows `patcc.exe`), `LICENSE`, and the manual pages
+`man/patcc.1` and `man/patcc-http.1`. To run it you need no Go, but Hamlib and Pat as above.
+
+To check a download, put the release's file `SHA256SUMS` in the folder that holds the downloaded archive, and
+run there:
+
+- Linux: `sha256sum -c --ignore-missing SHA256SUMS`
+- macOS: `shasum -a 256 -c --ignore-missing SHA256SUMS`
+- Windows (PowerShell): `Get-FileHash <archive>`, and compare the hash with the archive's line in `SHA256SUMS`.
+
 ## Commands
 
 | Command | What it does |
