@@ -1,14 +1,83 @@
 name: CI
 
+# The changes job decides which build a run gets (scripts/ci-mode.sh);
+# every other job runs or is skipped by that answer.
 on:
   push:
   pull_request:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# One run per branch: a newer push cancels an older run, except on main.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
+      why: ${{ steps.mode.outputs.why }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Choose the build
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          answer=$(bash scripts/ci-mode.sh)
+          echo "$answer"
+          echo "$answer" >> "$GITHUB_OUTPUT"
+          echo "$answer" | sed -n 's/^why=//p' >> "$GITHUB_STEP_SUMMARY"
+
+  quick:
+    needs: changes
+    if: needs.changes.outputs.mode == 'quick'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26"
+
+      - name: Install Hamlib
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libhamlib-utils
+
+      - name: Test the scripts
+        run: |
+          set -e
+          for t in scripts/*_test.sh; do bash "$t"; done
+
+      - name: Check formatting
+        run: |
+          files=$(gofmt -l .)
+          if [ -n "$files" ]; then
+            echo "Not formatted with gofmt:"
+            echo "$files"
+            exit 1
+          fi
+
+      - run: go vet ./...
+
+      - run: go test ./...
+
   test:
+    needs: changes
+    if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
     strategy:
       fail-fast: false
       matrix:
@@ -49,6 +118,12 @@ jobs:
           test -f "$bin/rigctld.exe"
           echo "PATCC_HAMLIB_DIR=$(cygpath -w "$bin")" >> "$GITHUB_ENV"
 
+      - name: Test the scripts
+        if: runner.os == 'Linux'
+        run: |
+          set -e
+          for t in scripts/*_test.sh; do bash "$t"; done
+
       - name: Check formatting
         run: |
           files=$(gofmt -l .)
@@ -64,6 +139,8 @@ jobs:
 
   build:
     name: build (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -97,19 +174,61 @@ jobs:
         with:
           go-version: "1.26"
 
-      - name: Build
+      # The program's version text is put together here too, because a
+      # program built for another system cannot be run to ask it.
+      - name: Build and pack
         env:
+          MODE: ${{ needs.changes.outputs.mode }}
           CGO_ENABLED: "0"
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           GOARM: "6" # read only by the 32-bit Arm build; runs on every Pi, the first Zero included
         run: |
-          ext=
-          if [ "$GOOS" = windows ]; then ext=.exe; fi
-          go build -o "dist/patcc-$GOOS-$GOARCH$ext" .
+          version=$(tr -d '[:space:]' < VERSION)
+          if [ "$MODE" = release ]; then
+            BUILD=release
+          else
+            BUILD=draft.$GITHUB_RUN_NUMBER
+            version=$version-$BUILD
+          fi
+          program=patcc
+          if [ "$GOOS" = windows ]; then program=patcc.exe; fi
+
+          mkdir -p staging/man dist
+          go build -ldflags "-X github.com/AC8L/patcc/internal/cli.Build=$BUILD" -o "staging/$program" .
+          cp LICENSE README.md staging/
+          cp man/patcc.1 man/patcc-http.1 staging/man/
+
+          archive=$PWD/dist/patcc-$version-$GOOS-$GOARCH
+          cd staging
+          if [ "$GOOS" = windows ]; then
+            zip -r "$archive.zip" "$program" LICENSE README.md man
+          else
+            tar -czf "$archive.tar.gz" "$program" LICENSE README.md man
+          fi
 
       - uses: actions/upload-artifact@v7
         with:
           name: patcc-${{ matrix.goos }}-${{ matrix.goarch }}
           path: dist/
           if-no-files-found: error
+          retention-days: 7
+
+  # The one check that main requires. It runs whatever was skipped, so a
+  # run that had nothing to build still reports success.
+  gate:
+    needs: [changes, quick, test, build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the other jobs
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            case $result in
+              success | skipped) ;;
+              *) exit 1 ;;
+            esac
+          done
