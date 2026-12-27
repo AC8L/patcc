@@ -60,7 +60,7 @@ func runComponents(env *Env, args []string) int {
 	if info, err := os.Stat(dir); err == nil && info.IsDir() {
 		fmt.Fprintf(env.Stdout, "\nUnpacked into %s\n", dir)
 	} else {
-		fmt.Fprintf(env.Stdout, "\nNot unpacked yet; \"patcc http\" unpacks them into %s\n", dir)
+		fmt.Fprintf(env.Stdout, "\nNot unpacked yet; patcc unpacks them into %s when it first needs them\n", dir)
 	}
 	return exitDone
 }
@@ -96,7 +96,8 @@ func runCarriedCheck(env *Env, args []string) int {
 		fmt.Fprintln(env.Stderr, err)
 		return exitFailed
 	}
-	if !set.Carries() {
+	// Components without any file are not nothing: their programs are missing.
+	if len(set.Manifest().Components) == 0 {
 		fmt.Fprintln(env.Stdout, carriesNothing)
 		return exitDone
 	}
@@ -153,12 +154,37 @@ func checkCarried(set carried.Set) (problems []string) {
 		alone = append(alone, c.Models...)
 	}
 	for _, c := range set.Manifest().Components {
-		rigctld, rigctl := program(c.ID, "rigctld"), program(c.ID, "rigctl")
-		if rigctld == "" && rigctl == "" {
+		if c.Version == "" { // every text would hold it
+			wrong("%s: the manifest gives no version for it", c.ID)
+		}
+		// Every program, a component inside no other, is one that patcc runs:
+		// without its files patcc would take the one on the PATH instead.
+		if c.ID == "pat" && len(c.Models) == 0 {
+			if path := program(c.ID, "pat"); path != "" {
+				// Pat makes its folders and its log even to say its version.
+				env := slices.Concat(os.Environ(), []string{
+					"XDG_CONFIG_HOME=" + filepath.Join(dir, "config"),
+					"XDG_DATA_HOME=" + filepath.Join(dir, "data"),
+					"XDG_STATE_HOME=" + filepath.Join(dir, "state"),
+				})
+				version(c, path, env, "version")
+			} else if c.Inside == "" {
+				wrong("%s: no program pat is carried for it", c.ID)
+			}
 			continue
 		}
-		if rigctld == "" || rigctl == "" {
-			wrong("%s: a Hamlib needs both rigctld and rigctl, but only one of them is carried", c.ID)
+		rigctld, rigctl := program(c.ID, "rigctld"), program(c.ID, "rigctl")
+		switch {
+		case rigctld == "" && rigctl == "":
+			if c.Inside == "" || len(c.Models) > 0 {
+				wrong("%s: no rigctld and no rigctl are carried for it", c.ID)
+			}
+			continue
+		case rigctld == "":
+			wrong("%s: no rigctld is carried for it", c.ID)
+			continue
+		case rigctl == "":
+			wrong("%s: no rigctl is carried for it", c.ID)
 			continue
 		}
 		version(c, rigctld, nil, "--version")
@@ -183,17 +209,6 @@ func checkCarried(set carried.Set) (problems []string) {
 				wrong("%s: it must list model %d, which it is carried for, but it does not", c.ID, id)
 			}
 		}
-	}
-
-	pat, ok := set.Component("pat")
-	if path := program("pat", "pat"); ok && path != "" {
-		// Pat makes its folders and its log even to say its version.
-		env := slices.Concat(os.Environ(), []string{
-			"XDG_CONFIG_HOME=" + filepath.Join(dir, "config"),
-			"XDG_DATA_HOME=" + filepath.Join(dir, "data"),
-			"XDG_STATE_HOME=" + filepath.Join(dir, "state"),
-		})
-		version(pat, path, env, "version")
 	}
 	return problems
 }

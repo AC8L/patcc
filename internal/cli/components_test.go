@@ -179,7 +179,7 @@ Pat 1.1.0
   source: github.com/la5nta/pat
 `
 	code, out, errOut := s.run("components")
-	want := list + "\nNot unpacked yet; \"patcc http\" unpacks them into " + dir + "\n"
+	want := list + "\nNot unpacked yet; patcc unpacks them into " + dir + " when it first needs them\n"
 	if code != 0 || out != want || errOut != "" {
 		t.Errorf("components: code %d, out %q, err %q, want %q", code, out, errOut, want)
 	}
@@ -396,6 +396,53 @@ func TestCarriedCheck(t *testing.T) {
 		}
 		contains(t, errOut, "hamlib-tx500mp: ", "must list model 2060")
 	})
+
+	// hamlibWithout is a stand-in Hamlib that lacks one of its programs.
+	hamlibWithout := func(t *testing.T, name string) string {
+		t.Helper()
+		h := testkit.NewHamlibWith(t, testkit.RigOK, tx500Line)
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		if err := os.Remove(filepath.Join(h.Dir, name)); err != nil {
+			t.Fatal(err)
+		}
+		return h.Dir
+	}
+	for name, c := range map[string]struct {
+		component carried.Component
+		dir       func(t *testing.T) string // its files; nil for none
+		says      []string
+	}{
+		"Pat without its program": {carried.Component{ID: "pat", Version: "1.1.0"}, nil,
+			[]string{"pat: ", "no program pat"}},
+		"a Hamlib without rigctld": {carried.Component{ID: "hamlib-tx500mp", Version: "9.9.9", Models: []int{2060}},
+			func(t *testing.T) string { return hamlibWithout(t, "rigctld") },
+			[]string{"hamlib-tx500mp: ", "no rigctld is"}},
+		"a Hamlib without rigctl": {carried.Component{ID: "hamlib-tx500mp", Version: "9.9.9", Models: []int{2060}},
+			func(t *testing.T) string { return hamlibWithout(t, "rigctl") },
+			[]string{"hamlib-tx500mp: ", "no rigctl is"}},
+		"models and no files": {carried.Component{ID: "hamlib-tx500mp", Version: "9.9.9", Models: []int{2060}}, nil,
+			[]string{"hamlib-tx500mp: ", "no rigctld and no rigctl"}},
+		"a program that patcc cannot run": {carried.Component{ID: "other", Version: "1"}, nil,
+			[]string{"other: ", "no rigctld and no rigctl"}},
+		"no version": {carried.Component{ID: "hamlib"},
+			func(t *testing.T) string { return testkit.NewHamlib(t, testkit.RigOK).Dir },
+			[]string{"hamlib: ", "no version"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := ""
+			if c.dir != nil {
+				dir = c.dir(t)
+			}
+			set := testkit.Carried(t, []carried.Component{c.component}, dir)
+			code, out, errOut := newSurroundings(t, set).run("carried-check")
+			if code != 1 || out != "" || strings.Count(errOut, "\n") != 1 {
+				t.Fatalf("code %d, out %q, err %q", code, out, errOut)
+			}
+			contains(t, errOut, c.says...)
+		})
+	}
 
 	t.Run("a source build", func(t *testing.T) {
 		code, out, errOut := newSurroundings(t, carried.Set{}).run("carried-check")
