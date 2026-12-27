@@ -45,7 +45,7 @@ func unpacked(t *testing.T) (Set, string, map[string]string) {
 func tree(t *testing.T, root string) map[string]fs.FileInfo {
 	t.Helper()
 	found := map[string]fs.FileInfo{}
-	err := filepath.WalkDir(root, func(name string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(name string, _ fs.DirEntry, err error) error {
 		if err != nil || name == root {
 			return err
 		}
@@ -53,7 +53,8 @@ func tree(t *testing.T, root string) map[string]fs.FileInfo {
 		if err != nil {
 			return err
 		}
-		found[filepath.ToSlash(rel)], err = d.Info()
+		// Not d.Info(): on Windows the listing's facts can lag behind a file written a moment ago.
+		found[filepath.ToSlash(rel)], err = os.Lstat(name)
 		return err
 	})
 	if err != nil {
