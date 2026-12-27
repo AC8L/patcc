@@ -3,11 +3,11 @@ package service
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/AC8L/patcc/internal/carried"
@@ -37,7 +37,7 @@ type HamlibView struct {
 	Name      string   `json:"name"`       // the component's name, "" otherwise
 	Note      string   `json:"note"`       // the component's note, "" otherwise
 	Only      []int    `json:"only"`       // the models it alone serves; empty: every other model
-	OnlyNames []string `json:"only_names"` // maker and name of each model of Only
+	OnlyNames []string `json:"only_names"` // maker and name of each model of Only, or "model 2060" when not listed
 	Error     string   `json:"error"`      // why it cannot be used, "" when it can
 }
 
@@ -326,7 +326,7 @@ func (s *Service) unpackHamlibs(ctx context.Context, components []carried.Compon
 			u = s.readHamlib(ctx, u, folder)
 		}
 		for _, id := range u.view.Only {
-			name := strconv.Itoa(id)
+			name := fmt.Sprintf("model %d", id)
 			if i := slices.IndexFunc(u.models, func(m hamlib.Model) bool { return m.ID == id }); i >= 0 {
 				name = u.models[i].Mfg + " " + u.models[i].Name
 			}

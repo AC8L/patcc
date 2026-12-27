@@ -155,7 +155,7 @@ func TestCarriedHamlibsAreUsed(t *testing.T) {
 			Component: "hamlib", Name: "Hamlib", Only: []int{}, OnlyNames: []string{}},
 		{Dir: filepath.Join(dir, "hamlib-tx500mp"), Version: "4.8.0", Build: "tx500mp", Origin: "carried",
 			Component: "hamlib-tx500mp", Name: "Hamlib for the Lab599 TX-500MP", Note: "a build of a test",
-			Only: []int{2060, 2999}, OnlyNames: []string{"Lab599 TX-500MP", "2999"}},
+			Only: []int{2060, 2999}, OnlyNames: []string{"Lab599 TX-500MP", "model 2999"}},
 	} {
 		got := views[i]
 		if got.Dir != want.Dir || got.Version != want.Version || got.Build != want.Build || got.Origin != want.Origin ||

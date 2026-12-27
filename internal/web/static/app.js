@@ -1101,7 +1101,7 @@ async function findHamlib() {
 
 // ---- About ----
 
-let listed = null; // the components that the About box shows
+let listed = null; // the components and their folder that the About box shows
 
 // componentItem is one carried component and, further in, those inside it, as
 // "patcc components" names them. A source is text: the page links to no host.
@@ -1110,7 +1110,10 @@ function componentItem(c, all) {
   const name = document.createElement('strong');
   name.textContent = `${c.name} ${c.version}`;
   item.append(name, c.note ? `, ${c.note}` : '');
-  for (const text of [`built from: ${c.from}`, `licence: ${c.licence}`, `source: ${c.source}`]) {
+  const lines = [`built from: ${c.from}`];
+  if (c.built_by) lines.push(`built by: ${c.built_by}`);
+  lines.push(`licence: ${c.licence}`, `source: ${c.source}`);
+  for (const text of lines) {
     const line = document.createElement('div');
     line.textContent = text;
     item.append(line);
@@ -1126,7 +1129,8 @@ function componentItem(c, all) {
 
 function renderAbout() {
   const all = state.components;
-  const text = JSON.stringify(all);
+  const dir = state.carried_dir;
+  const text = JSON.stringify([all, dir]);
   if (text === listed) return;
   listed = text;
   const list = document.createElement(all.length > 0 ? 'ul' : 'p');
@@ -1137,6 +1141,11 @@ function renderAbout() {
     list.textContent = 'This patcc carries no third-party programs.';
   }
   $('about-components').replaceChildren(list);
+  if (dir) {
+    const line = document.createElement('p');
+    line.textContent = `Unpacked into ${dir}`;
+    $('about-components').append(line);
+  }
 }
 
 // ---- The menu ----

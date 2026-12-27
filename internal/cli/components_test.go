@@ -24,8 +24,9 @@ const (
 )
 
 // packed is a set of stand-ins: two Hamlibs, the second for model 2060 alone,
-// with a library inside the first, and Pat. The stand-ins say the versions
-// given, and mainLists are lines that the first Hamlib lists too.
+// with a library inside the first, and Pat. Who built the library is not said.
+// The stand-ins say the versions given, and mainLists are lines that the first
+// Hamlib lists too.
 type packed struct {
 	set carried.Set
 	pat testkit.PatProgram
@@ -39,13 +40,13 @@ func pack(t *testing.T, mainSays, extraSays, patSays string, mainLists ...string
 	extra.SetVersion(t, extraSays+" 2026-12-26T07:31:58Z SHA=9ac4ff866 64-bit")
 	pat := testkit.NewPatProgram(t, patSays)
 	set := testkit.Carried(t, []carried.Component{
-		{ID: "hamlib", Name: "Hamlib", Version: "4.7.2", From: "release 4.7.2",
+		{ID: "hamlib", Name: "Hamlib", Version: "4.7.2", From: "release 4.7.2", BuiltBy: "patcc's build service",
 			Licence: "LGPL-2.1-or-later", Source: "github.com/Hamlib/Hamlib"},
-		{ID: "hamlib-tx500mp", Name: "Hamlib for the Lab599 TX-500MP", Version: "4.8~git", From: "commit 9ac4ff866",
+		{ID: "hamlib-tx500mp", Name: "Hamlib for the Lab599 TX-500MP", Version: "4.8~git", From: "commit 9ac4ff866", BuiltBy: "patcc's build service",
 			Licence: "LGPL-2.1-or-later", Source: "github.com/Hamlib/Hamlib/pull/2441", Note: "AC8L's build", Models: []int{2060}},
 		{ID: "libusb", Name: "libusb", Version: "1.0.29", From: "release 1.0.29",
 			Licence: "LGPL-2.1-or-later", Source: "github.com/libusb/libusb", Inside: "hamlib"},
-		{ID: "pat", Name: "Pat", Version: "1.1.0", From: "release 1.1.0",
+		{ID: "pat", Name: "Pat", Version: "1.1.0", From: "release 1.1.0", BuiltBy: "patcc's build service",
 			Licence: "MIT", Source: "github.com/la5nta/pat"},
 	}, main.Dir, extra.Dir, "", pat.Dir)
 	return packed{set, pat}
@@ -162,6 +163,7 @@ func TestComponents(t *testing.T) {
 
 Hamlib 4.7.2
   built from: release 4.7.2
+  built by: patcc's build service
   licence: LGPL-2.1-or-later
   source: github.com/Hamlib/Hamlib
   libusb 1.0.29
@@ -170,11 +172,13 @@ Hamlib 4.7.2
     source: github.com/libusb/libusb
 Hamlib for the Lab599 TX-500MP 4.8~git
   built from: commit 9ac4ff866
+  built by: patcc's build service
   licence: LGPL-2.1-or-later
   source: github.com/Hamlib/Hamlib/pull/2441
   note: AC8L's build
 Pat 1.1.0
   built from: release 1.1.0
+  built by: patcc's build service
   licence: MIT
   source: github.com/la5nta/pat
 `
@@ -256,10 +260,10 @@ Pat at 127.0.0.1:1: running, started by patcc (Pat 1.1.0, carried by patcc)`
 
 	answer = `{"hamlibs": [
 		{"origin": "carried", "error": "Hamlib cannot be used: broken", "only": [], "only_names": []},
-		{"origin": "carried", "error": "Hamlib cannot be used: gone", "only": [2060, 2999], "only_names": ["Lab599 TX-500MP", "2999"]}
+		{"origin": "carried", "error": "Hamlib cannot be used: gone", "only": [2060, 2999], "only_names": ["Lab599 TX-500MP", "model 2999"]}
 	], "pat": {"addr": "127.0.0.1:1"}}`
 	want = `Hamlib cannot be used: broken
-For the Lab599 TX-500MP, 2999: Hamlib cannot be used: gone
+For the Lab599 TX-500MP, model 2999: Hamlib cannot be used: gone
 Pat at 127.0.0.1:1: not reachable`
 	if got := status(); got != want {
 		t.Errorf("status with errors:\n%s\nwant:\n%s", got, want)

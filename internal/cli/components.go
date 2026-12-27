@@ -69,8 +69,11 @@ func runComponents(env *Env, args []string) int {
 func printComponent(env *Env, set carried.Set, c carried.Component, indent string) {
 	fmt.Fprintf(env.Stdout, "%s%s %s\n", indent, c.Name, c.Version)
 	indent += "  "
-	fmt.Fprintf(env.Stdout, "%sbuilt from: %s\n%slicence: %s\n%ssource: %s\n",
-		indent, c.From, indent, c.Licence, indent, c.Source)
+	fmt.Fprintf(env.Stdout, "%sbuilt from: %s\n", indent, c.From)
+	if c.BuiltBy != "" {
+		fmt.Fprintf(env.Stdout, "%sbuilt by: %s\n", indent, c.BuiltBy)
+	}
+	fmt.Fprintf(env.Stdout, "%slicence: %s\n%ssource: %s\n", indent, c.Licence, indent, c.Source)
 	if c.Note != "" {
 		fmt.Fprintf(env.Stdout, "%snote: %s\n", indent, c.Note)
 	}

@@ -145,10 +145,12 @@ Third-party components
 
 PROGRAM VERSION
   built from: WHAT IT WAS BUILT FROM
+  built by: WHO BUILT IT
   licence: LICENCE
   source: WHERE THE SOURCE IS
   PART VERSION
     built from: WHAT IT WAS BUILT FROM
+    built by: WHO BUILT IT
     licence: LICENCE
     source: WHERE THE SOURCE IS
 
