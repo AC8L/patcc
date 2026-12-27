@@ -5,12 +5,16 @@
 # Usage: build.sh TARGET OUT
 #
 # It runs inside the build system for TARGET and starts no container itself.
-# For linux/amd64 that is Debian 11, so that the programs need no newer glibc
-# than 2.31. From the top of the repository:
+# For Linux that is Debian 11, so that the programs need no newer glibc than
+# 2.31: on an x86-64 machine for linux/amd64, and on a 64-bit Arm machine for
+# linux/arm64 and for linux/arm, which it compiles for the smaller processor
+# (prepare.sh). From the top of the repository:
 #
-#   docker run --rm --platform linux/amd64 \
+#   docker run --rm --platform linux/arm64 \
 #       -v "$PWD:/patcc:ro" -v "$PWD/dist/carried:/out" debian:11 bash -c \
-#       'cd /patcc/scripts/carried && bash prepare.sh && bash build.sh linux/amd64 /out'
+#       'cd /patcc/scripts/carried && bash prepare.sh linux/arm && bash build.sh linux/arm /out'
+#
+# The workflow names the image by its digest, so that it is always the same.
 #
 # OUT must be absent or an empty folder. It gets each program's files as
 # COMPONENT/NAME, manifest.in.json (the manifest for internal/carried/cmd/pack,
@@ -37,10 +41,7 @@ out=$2
 here=$(cd "$(dirname "$0")" && pwd)
 list=$here/../../third_party/components.json
 
-case $target in
-linux/amd64) ;;
-*) die "cannot build for $target yet" ;;
-esac
+. "$here/target.sh"
 if [ -e "$out" ]; then
 	[ -d "$out" ] && [ -z "$(ls -A "$out")" ] || die "$out is there already and is not an empty folder"
 fi
@@ -58,7 +59,7 @@ programs="$hamlibs pat"
 bash "$here/fetch.sh" libusb "$work/src/libusb"
 (
 	cd "$work/src/libusb"
-	./configure --prefix="$work/libusb" --disable-shared --enable-static --disable-udev
+	./configure ${host:+--host="$host"} --prefix="$work/libusb" --disable-shared --enable-static --disable-udev
 	make -j "$(getconf _NPROCESSORS_ONLN)" install
 )
 

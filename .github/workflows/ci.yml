@@ -158,15 +158,30 @@ jobs:
     needs: changes
     if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
+      # The system is Debian's image of Debian 11 of 2026-08-24, named by its
+      # digest: a tag alone can be moved to another image. The 32-bit programs
+      # are compiled for the first Raspberry Pi (scripts/carried/prepare.sh);
+      # no job runs them before check does.
       matrix:
         include:
           - name: Linux x86-64
             goos: linux
             goarch: amd64
             runner: ubuntu-latest
-            system: debian:11
+            system: &debian11 debian:bullseye-20260824@sha256:6f519a81440354a85eb592c5f32109ab80605f6b892455983a6f618bf87fabe9
+          - name: Raspberry Pi 64-bit
+            goos: linux
+            goarch: arm64
+            runner: ubuntu-24.04-arm
+            system: *debian11
+          - name: Raspberry Pi 32-bit
+            goos: linux
+            goarch: arm
+            runner: ubuntu-24.04-arm
+            system: *debian11
     steps:
       - uses: actions/checkout@v7
 
@@ -186,9 +201,9 @@ jobs:
           TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
         run: |
           mkdir -p out
-          docker run --rm --platform "$TARGET" -e TARGET \
+          docker run --rm -e TARGET \
             -v "$PWD:/patcc:ro" -v "$PWD/out:/out" "$SYSTEM" bash -c \
-            'cd /patcc/scripts/carried && bash prepare.sh && bash build.sh "$TARGET" /out'
+            'cd /patcc/scripts/carried && bash prepare.sh "$TARGET" && bash build.sh "$TARGET" /out'
 
       # An artifact belongs to its run, so build and check get this folder and
       # no other run's.
@@ -211,9 +226,11 @@ jobs:
           - name: Raspberry Pi 64-bit
             goos: linux
             goarch: arm64
+            carries: true
           - name: Raspberry Pi 32-bit
             goos: linux
             goarch: arm
+            carries: true
           - name: Linux x86-64
             goos: linux
             goarch: amd64
@@ -291,12 +308,15 @@ jobs:
           retention-days: 7
 
   # Runs the carried programs from the packed archive, on a system of that
-  # kind as old as the oldest they must start on, with nothing installed.
+  # kind as old as the oldest they must start on, with nothing installed. No
+  # runner has the processor of the first Raspberry Pi, so qemu plays the one
+  # that cpu names; the runner is a fixed one because of its version of qemu.
   check:
     name: check (${{ matrix.name }})
     needs: [changes, build]
     if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -306,6 +326,17 @@ jobs:
             goarch: amd64
             runner: ubuntu-latest
             system: debian:11
+          - name: Raspberry Pi 64-bit
+            goos: linux
+            goarch: arm64
+            runner: ubuntu-24.04-arm
+            system: debian:11
+          - name: Raspberry Pi 32-bit
+            goos: linux
+            goarch: arm
+            runner: ubuntu-24.04
+            system: raspberry-pi-os:11
+            cpu: arm1176
     steps:
       - uses: actions/checkout@v7
 
@@ -319,19 +350,44 @@ jobs:
           name: carried-${{ matrix.goos }}-${{ matrix.goarch }}
           path: out
 
-      - name: Run the carried programs
+      # There is no image of Raspberry Pi OS to take by name, so this makes one
+      # that holds the C library and nothing else.
+      - name: Set up Raspberry Pi OS 11 and the first Pi's processor
+        if: matrix.cpu
         env:
           SYSTEM: ${{ matrix.system }}
           TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
         run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static gcc-arm-linux-gnueabihf
+          bash scripts/carried/raspbian.sh system libc6
+          mkdir -m 1777 system/tmp
+          sudo tar -C system --owner 0 --group 0 -c . | docker import --platform "$TARGET" - "$SYSTEM"
+
+      # qemu reads QEMU_CPU; elsewhere it is empty and nothing does.
+      - name: Run the carried programs
+        env:
+          SYSTEM: ${{ matrix.system }}
+          TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
+          QEMU_CPU: ${{ matrix.cpu }}
+        run: |
           mkdir patcc
           tar -xzf dist/*.tar.gz -C patcc
+          # With --init a program that the processor stops ends; without it,
+          # the first program of a container cannot, and the job would hang.
           inside() {
-            docker run --rm --network none --platform "$TARGET" -v "$PWD/patcc:/patcc:ro" "$SYSTEM" /patcc/patcc "$@"
+            docker run --rm --init --network none --platform "$TARGET" -e QEMU_CPU -v "$PWD/patcc:/patcc:ro" "$SYSTEM" /patcc/patcc "$@"
           }
           inside carried-check
           inside components
           inside components --json > components.json
+
+      - name: Show that no newer processor ran them
+        if: matrix.cpu
+        env:
+          SYSTEM: ${{ matrix.system }}
+          QEMU_CPU: ${{ matrix.cpu }}
+        run: bash scripts/carried/check-armv6.sh "$SYSTEM" patcc components.json
 
       # The files that patcc carries are these files, so what is true of
       # these is true of those.

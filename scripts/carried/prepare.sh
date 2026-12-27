@@ -2,7 +2,7 @@
 # Installs what build.sh needs into a fresh build system. This is the one
 # list of those packages.
 #
-# Usage: prepare.sh
+# Usage: prepare.sh TARGET
 #
 # Run it as root in a throwaway container of debian:11; build.sh says how.
 # Debian 11 is past its end of life: its security updates have left the
@@ -10,7 +10,14 @@
 # every old release and no longer changes this one. apt checks Debian's
 # signature on them. The system's own list of sources is left alone.
 #
-# It fails on another system than Debian 11.
+# For linux/arm it also makes a compiler for the first Raspberry Pi: Debian's
+# own compiler for 32-bit Arm, told to make ARMv6 code, with the C library
+# and the compiler's runtime of Raspberry Pi OS 11 (raspbian.sh) in place of
+# Debian's, which are ARMv7. Its tools are named arm-raspbian-linux-gnueabihf-gcc
+# and so on. For the other targets the system builds for its own processor.
+#
+# It fails on another system than Debian 11, and for a TARGET it cannot
+# prepare for.
 
 set -euo pipefail
 
@@ -19,9 +26,18 @@ die() {
 	exit 1
 }
 
+[ $# -eq 1 ] || die "usage: prepare.sh TARGET"
+here=$(cd "$(dirname "$0")" && pwd)
+target=$1
+
 # Nothing here that Hamlib would pick up and link in when it finds it, such
 # as the -dev packages of readline, libxml2, INDI or libusb.
 packages="autoconf automake binutils bzip2 ca-certificates curl gcc git jq libc6-dev libtool make pkg-config"
+case $target in
+linux/amd64 | linux/arm64) ;;
+linux/arm) packages="$packages gcc-arm-linux-gnueabihf" ;;
+*) die "cannot prepare for $target yet" ;;
+esac
 
 system=$(. /etc/os-release 2>/dev/null && echo "$ID $VERSION_ID") || system="an unknown system"
 [ "$system" = "debian 11" ] || die "knows Debian 11 only, and this is $system"
@@ -44,3 +60,26 @@ apt update
 # The list is several words.
 # shellcheck disable=SC2086
 apt install -y --no-install-recommends $packages
+
+[ "$target" = linux/arm ] || exit 0
+
+root=/opt/raspberry-pi-os-11
+bash "$here/raspbian.sh" "$root" libc6 libc6-dev libgcc-10-dev libgcc-s1 linux-libc-dev
+# A link to a whole path, such as libdl.so, would lead out of the folder.
+find "$root" -type l -lname '/*' | while IFS= read -r link; do
+	ln -sfn "$root$(readlink "$link")" "$link"
+done
+
+theirs=arm-linux-gnueabihf
+ours=arm-raspbian-linux-gnueabihf
+for tool in ar nm objcopy objdump ranlib readelf strip; do
+	ln -s "/usr/bin/$theirs-$tool" "/usr/local/bin/$ours-$tool"
+done
+# The options are those that Raspberry Pi OS's own compiler was set up with.
+# -B puts its runtime before the one that came with Debian's compiler.
+cat >"/usr/local/bin/$ours-gcc" <<EOF
+#!/bin/sh
+exec /usr/bin/$theirs-gcc -march=armv6 -mfpu=vfp -mfloat-abi=hard -marm \\
+	--sysroot=$root -B$root/usr/lib/gcc/$theirs/10 "\$@"
+EOF
+chmod 755 "/usr/local/bin/$ours-gcc"

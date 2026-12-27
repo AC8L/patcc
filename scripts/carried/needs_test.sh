@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests needs.sh with small programs built here. Reading a program needs
-# Linux on x86-64 with a C compiler and objdump; elsewhere those cases are
+# 64-bit Linux with a C compiler and readelf, and the cases for the first
+# Raspberry Pi need a compiler for 32-bit Arm; elsewhere those cases are
 # skipped, and say so.
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -19,13 +20,13 @@ bad() {
 }
 
 # expect STATUS WORDS FILE TARGET WHAT runs needs.sh and wants that exit
-# status and those words in what it prints.
+# status and those words, if any, in what it prints.
 expect() {
 	bash "$script" "$3" "$4" >"$tmp/out" 2>&1
 	status=$?
 	if [ "$status" -ne "$1" ]; then
 		bad "$5: exit status $status, not $1"
-	elif ! grep -qF -- "$2" "$tmp/out"; then
+	elif [ -n "$2" ] && ! grep -qF -- "$2" "$tmp/out"; then
 		bad "$5: it does not say \"$2\""
 	else
 		ok "$5"
@@ -45,12 +46,17 @@ build() {
 expect 2 plan9/mips "$script" plan9/mips "a target it does not know is refused by name"
 
 skip=
-if [ "$(uname -s) $(uname -m)" != "Linux x86_64" ]; then
-	skip="this is not Linux on x86-64"
+case "$(uname -s) $(uname -m)" in
+"Linux x86_64") target=linux/amd64 other=linux/arm64 ;;
+"Linux aarch64") target=linux/arm64 other=linux/amd64 ;;
+*) skip="this is not 64-bit Linux" ;;
+esac
+if [ -n "$skip" ]; then
+	:
 elif ! command -v cc >/dev/null 2>&1; then
 	skip="there is no C compiler"
-elif ! command -v objdump >/dev/null 2>&1; then
-	skip="there is no objdump"
+elif ! command -v readelf >/dev/null 2>&1; then
+	skip="there is no readelf"
 fi
 if [ -n "$skip" ]; then
 	echo "skipped - reading a program: $skip"
@@ -64,7 +70,9 @@ cat >"$tmp/plain.c" <<'C'
 void _start(void) { _exit(0); }
 C
 build plain -nostartfiles
-expect 0 libc.so.6 "$tmp/plain" linux/amd64 "a program that needs only libc passes"
+expect 0 libc.so.6 "$tmp/plain" "$target" "a program that needs only libc passes"
+expect 1 "not a program for $other" "$tmp/plain" "$other" "a program for another 64-bit processor fails"
+expect 1 "not a program for linux/arm" "$tmp/plain" linux/arm "a 64-bit program is not one for 32-bit Arm"
 
 # A stand-in for libz, so that the real one need not be installed.
 echo 'int zlibVersion(void) { return 0; }' >"$tmp/libz.so.c"
@@ -75,10 +83,10 @@ int zlibVersion(void);
 void _start(void) { _exit(zlibVersion()); }
 C
 build zipped -nostartfiles "$tmp/libz.so"
-expect 1 "needs libz.so.1" "$tmp/zipped" linux/amd64 "a program that needs libz fails and names it"
+expect 1 "needs libz.so.1" "$tmp/zipped" "$target" "a program that needs libz fails and names it"
 
 echo text >"$tmp/text"
-expect 1 "not a program for linux/amd64" "$tmp/text" linux/amd64 "a file that is no program fails"
+expect 1 "not a program for $target" "$tmp/text" "$target" "a file that is no program fails"
 
 # From glibc 2.34 on, the usual start of a program needs GLIBC_2.34.
 glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null)
@@ -91,9 +99,38 @@ what="a program that needs a newer glibc fails and names the version"
 if [ "$minor" -ge 34 ]; then
 	echo 'int main(void) { return 0; }' >"$tmp/newer.c"
 	build newer
-	expect 1 "needs GLIBC_2.34" "$tmp/newer" linux/amd64 "$what"
+	expect 1 "needs GLIBC_2.34" "$tmp/newer" "$target" "$what"
 else
 	echo "skipped - $what: this system has glibc ${glibc:-unknown}, and 2.34 is the first that makes one"
 fi
+
+# For 32-bit Arm, either compiler will do. The program loads nothing.
+if command -v arm-linux-gnueabihf-gcc >/dev/null 2>&1; then
+	arm=arm-linux-gnueabihf-gcc
+elif command -v clang >/dev/null 2>&1 && clang -print-prog-name=ld.lld | grep -q /; then
+	arm="clang --target=arm-linux-gnueabihf -fuse-ld=lld"
+else
+	echo "skipped - programs for the first Raspberry Pi: there is no compiler for 32-bit Arm"
+	exit "$failed"
+fi
+echo 'void _start(void) { for (;;); }' >"$tmp/arm.c"
+# build_arm NAME OPTION... compiles it for the processor that the options name.
+build_arm() {
+	name=$1
+	shift
+	# The compiler may be several words.
+	# shellcheck disable=SC2086
+	if ! $arm -static -nostdlib -marm "$@" -o "$tmp/$name" "$tmp/arm.c" >"$tmp/out" 2>&1; then
+		bad "arm.c does not compile as $name"
+		exit 1
+	fi
+}
+build_arm armv6 -march=armv6 -mfpu=vfp -mfloat-abi=hard
+expect 0 "" "$tmp/armv6" linux/arm "a program for ARMv6 with hardware floating point passes"
+build_arm armv7 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=hard
+expect 1 "for the processor \"v7\"" "$tmp/armv7" linux/arm "a program for ARMv7 fails and names the processor"
+build_arm soft -march=armv6 -mfloat-abi=soft
+expect 1 "not built for hardware floating point" "$tmp/soft" linux/arm "a program without hardware floating point fails"
+expect 1 "not a program for $target" "$tmp/armv6" "$target" "a 32-bit Arm program is not one for $target"
 
 exit "$failed"

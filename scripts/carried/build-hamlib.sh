@@ -27,10 +27,7 @@ die() {
 [ $# -eq 3 ] || die "usage: LIBUSB=DIR build-hamlib.sh SRC TARGET OUT"
 here=$(cd "$(dirname "$0")" && pwd)
 target=$2
-case $target in
-linux/amd64) ;;
-*) die "cannot build for $target yet" ;;
-esac
+. "$here/target.sh"
 [ -d "$1" ] || die "no source at $1"
 [ -f "${LIBUSB:-}/lib/pkgconfig/libusb-1.0.pc" ] || die "LIBUSB does not name a folder with libusb in it"
 mkdir -p "$3"
@@ -58,6 +55,7 @@ linux/*)
 	options="$options --disable-winradio"
 	;;
 esac
+options="$options${host:+ --host=$host}"
 # The options are several words.
 # shellcheck disable=SC2086
 ./configure $options
@@ -67,7 +65,7 @@ make -j "$(getconf _NPROCESSORS_ONLN)"
 
 for program in rigctld rigctl; do
 	cp "tests/$program" "$out/$program"
-	strip "$out/$program"
+	"${tools}strip" "$out/$program"
 	# Hamlib's name for each model is a text in the program.
 	case $target in
 	linux/*)

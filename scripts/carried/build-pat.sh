@@ -33,10 +33,7 @@ die() {
 [ $# -eq 3 ] || die "usage: build-pat.sh SRC TARGET OUT"
 here=$(cd "$(dirname "$0")" && pwd)
 target=$2
-case $target in
-linux/amd64) ;;
-*) die "cannot build for $target yet" ;;
-esac
+. "$here/target.sh"
 [ -f "$1/make.bash" ] || die "no source of Pat at $1"
 src=$(cd "$1" && pwd)
 mkdir -p "$3"
@@ -48,18 +45,37 @@ trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
 
 go_list=$here/go.json
 go_version=$(jq -r .version "$go_list" | tr -d '\r')
-bash "$here/fetch.sh" "$target" "$work/go" "$go_list"
+case "$(uname -s) $(uname -m)" in
+"Linux x86_64") machine=linux/amd64 ;;
+"Linux aarch64") machine=linux/arm64 ;;
+*) die "knows no Go for this machine, $(uname -s) $(uname -m)" ;;
+esac
+bash "$here/fetch.sh" "$machine" "$work/go" "$go_list"
+
+# What Go builds for goes into its settings file and not into the
+# environment: make.bash misreads CGO_ENABLED there. Without cgo set, Go
+# would leave it out when it builds for another processor.
+{
+	echo "GOOS=${target%/*}"
+	echo "GOARCH=${target#*/}"
+	echo "CGO_ENABLED=1"
+	echo "CC=${tools}gcc"
+	if [ "$target" = linux/arm ]; then
+		echo "GOARM=6,hardfloat"
+	fi
+} >"$work/goenv"
 
 # Nothing of the builder's own Go settings, no other Go than this one, and
 # nothing kept outside the working folder.
-unset GOOS GOARCH GOROOT CGO_ENABLED TAGS
-export PATH="$work/go/bin:$PATH" GOENV=off GOFLAGS="" GOWORK=off GOTOOLCHAIN=local
+unset GOOS GOARCH GOARM GOROOT CGO_ENABLED CC TAGS
+export PATH="$work/go/bin:$PATH" GOENV="$work/goenv" GOFLAGS="" GOWORK=off GOTOOLCHAIN=local
 export GOPATH="$work/gopath" GOCACHE="$work/gocache" GOMODCACHE="$work/gopath/pkg/mod"
 [ "$(go env GOVERSION)" = "$go_version" ] || die "go.json names $go_version, but its archive holds $(go env GOVERSION)"
 
-# As "make.bash libax25" builds it.
+# As "make.bash libax25" builds it. Its configure finds out about setpgrp by
+# running a program, and stops where it cannot; with glibc the answer is yes.
 bash "$here/fetch.sh" libax25 "$work/libax25"
-(cd "$work/libax25" && ./configure --prefix=/ && make)
+(cd "$work/libax25" && ./configure ${host:+--host="$host" ac_cv_func_setpgrp_void=yes} --prefix=/ && make)
 
 # With CGO_LDFLAGS set, make.bash links that library in and asks for no other.
 (
@@ -75,6 +91,10 @@ has() {
 }
 has "-tags=static,libax25"
 has "CGO_ENABLED=1"
+has "GOARCH=${target#*/}"
+if [ "$target" = linux/arm ]; then
+	has "GOARM=6,hardfloat"
+fi
 has "vcs.revision=$(git -C "$src" rev-parse HEAD)"
 has "vcs.modified=false"
 go tool nm "$program" >"$work/symbols"
