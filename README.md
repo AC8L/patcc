@@ -104,11 +104,18 @@ If that program cannot be started, patcc does not try the next. So a blank "The 
 Pat in a patcc that carries one, and in a patcc that carries none, the `pat` on the PATH. This is about the Pat
 that patcc starts; one that already answers at Pat's address is used as it is.
 
-**To use an installed Hamlib or Pat instead of a carried one**, name it. Enter the folder that holds `rigctl`
-and `rigctld` as "Hamlib's folder" and press **Look for Hamlib again**, or run
-`patcc settings --hamlib-dir DIR` and then `patcc hamlib rescan`. Enter the path of the `pat` program as "The
-`pat` program", or run `patcc settings --pat-bin PATH`; it counts the next time Pat is started. A blank value,
-as in `--pat-bin ""`, goes back to the carried one.
+**To use an installed Hamlib or Pat instead of a carried one**, name it:
+
+- Hamlib: under **Patcc Settings** on the page, enter the folder that holds `rigctl` and `rigctld` as "Hamlib's
+  folder", press **Save settings**, then **Look for Hamlib again**. Or run `patcc settings --hamlib-dir DIR` and
+  then `patcc hamlib rescan`. A radio whose `rigctld` is running stays on the Hamlib it started with until you
+  press **Restart**, or run `patcc restart NAME`.
+- Pat: enter the path of the `pat` program as "The `pat` program" and press **Save settings**, or run
+  `patcc settings --pat-bin PATH`. It counts the next time patcc starts Pat.
+
+To go back to the carried one, blank the setting the same way, as with `--hamlib-dir ""` or `--pat-bin ""`, and
+for Hamlib look for it again. A value from `PATCC_HAMLIB_DIR` or `PATCC_PAT_BIN` goes before the setting for as
+long as patcc runs with that variable.
 
 **A second Hamlib.** A patcc that carries Hamlib may carry a second one for the Lab599 TX-500MP, as model 2060:
 Hamlib's releases have had no model for that radio, and their model 2050 cannot put it into DIG. It is carried
@@ -130,31 +137,22 @@ nothing. `patcc models` without a running service reads the carried Hamlib only 
 after one run of `patcc http`.
 
 `patcc components` names what a patcc carries, and `patcc components --json` gives the same as JSON. It works
-without the service. The page's **About patcc** lists the same components. An example, from the stand-in
-programs of a trial build (your versions and sources differ):
+without the service. The page's **About patcc** lists the same components. An example of its shape only, with
+words in capitals where your patcc prints its own:
 
 ```
 Third-party components
 
-Hamlib 4.7.2
-  built from: release 4.7.2
-  licence: LGPL-2.1-or-later
-  source: https://example.org/source/of/hamlib
-  libusb 1.0.29
-    built from: release 1.0.29
-    licence: LGPL-2.1-or-later
-    source: https://example.org/source/of/libusb
-Hamlib for the Lab599 TX-500MP 4.8~git
-  built from: a stand-in commit
-  licence: LGPL-2.1-or-later
-  source: https://example.org/source/of/hamlib-tx500mp
-  note: AC8L's build
-Pat 1.1.0
-  built from: release 1.1.0
-  licence: MIT
-  source: https://example.org/source/of/pat
+PROGRAM VERSION
+  built from: WHAT IT WAS BUILT FROM
+  licence: LICENCE
+  source: WHERE THE SOURCE IS
+  PART VERSION
+    built from: WHAT IT WAS BUILT FROM
+    licence: LICENCE
+    source: WHERE THE SOURCE IS
 
-Unpacked into /home/you/.local/state/patcc/carried/0123456789ab
+Unpacked into FOLDER
 ```
 
 With carried Hamlibs in use, `patcc status` begins with a line for each, and says after Pat's state when the Pat
