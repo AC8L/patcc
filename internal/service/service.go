@@ -72,18 +72,25 @@ type Service struct {
 	// not mix. It is taken before mu.
 	op sync.Mutex
 
+	// checking is held while carried files are written: by unpacking and by the
+	// check before a start. It is never taken while holding mu.
+	checking sync.Mutex
+
 	// mu guards what follows. It is never held while waiting for a rigctld, a
 	// supervisor or the network.
-	mu       sync.Mutex
-	file     store.File
-	sups     map[string]*supervisor // by radio name
-	ctx      context.Context        // nil until Start
-	closed   bool
-	hamlibs  []hamlibUse // the Hamlibs in use; see findHamlib
-	portsErr string
-	pat      patState
-	patRun   *patRun    // nil unless patcc runs Pat
-	patChild *proc.Proc // the newest Pat that patcc started; kept for its output
+	mu      sync.Mutex
+	file    store.File
+	sups    map[string]*supervisor // by radio name
+	ctx     context.Context        // nil until Start
+	closed  bool
+	hamlibs []hamlibUse // the Hamlibs in use; see findHamlib
+	// saidLacking are the radios, by name, of which the log has said since the
+	// last look at the Hamlibs that theirs does not have their model.
+	saidLacking map[string]bool
+	portsErr    string
+	pat         patState
+	patRun      *patRun    // nil unless patcc runs Pat
+	patChild    *proc.Proc // the newest Pat that patcc started; kept for its output
 
 	// What the service does with Pat in the background ends with bg.
 	bg     context.Context
@@ -148,6 +155,8 @@ func New(o Options) (*Service, error) {
 		file:    file,
 		sups:    map[string]*supervisor{},
 		hamlibs: []hamlibUse{notYet},
+
+		saidLacking: map[string]bool{},
 	}, nil
 }
 

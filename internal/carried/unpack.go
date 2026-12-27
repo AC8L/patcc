@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strings"
 )
 
 // Unpack makes root/ID hold every carried file as carried, with the right to
@@ -51,6 +52,48 @@ func (s Set) Check(root, file string) (rewritten bool, err error) {
 		return false, fmt.Errorf("carried programs: %s is not carried", file)
 	}
 	return s.put(root, f)
+}
+
+// CheckProgram checks every file of the component with this ID and of what is
+// inside it, as a program depends on the files beside it, and puts back what is
+// missing or differs. It returns the paths it wrote, sorted; with an error,
+// those written before it.
+func (s Set) CheckProgram(root, component string) (rewritten []string, err error) {
+	if _, ok := s.Component(component); !ok {
+		return nil, fmt.Errorf("carried programs: %s is not carried", component)
+	}
+	for _, f := range s.manifest.Files {
+		of, _, _ := strings.Cut(f.Path, "/")
+		if !s.partOf(of, component) {
+			continue
+		}
+		var wrote bool
+		wrote, err = s.put(root, f)
+		if wrote {
+			rewritten = append(rewritten, f.Path)
+		}
+		if err != nil {
+			break
+		}
+	}
+	slices.Sort(rewritten)
+	return rewritten, err
+}
+
+// partOf reports whether the component id is whole or is inside it, at any
+// depth. The steps are counted, as nothing stops a manifest from going round.
+func (s Set) partOf(id, whole string) bool {
+	for range s.manifest.Components {
+		if id == whole {
+			return true
+		}
+		c, ok := s.Component(id)
+		if !ok {
+			return false
+		}
+		id = c.Inside
+	}
+	return false
 }
 
 // Unpacked reports whether every carried file is below root/ID with the

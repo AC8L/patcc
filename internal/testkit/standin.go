@@ -45,6 +45,7 @@ type notes struct {
 	Commands string   // file to which rigctld adds each command it gets
 	Version  string   // what rigctld says after "Hamlib"
 	Models   []string // lines that rigctl lists as well
+	Broken   string   // what rigctl says before it fails; "" to list its models
 }
 
 // besideNotes are the notes in the folder of the program that runs.
@@ -78,6 +79,10 @@ func standInAs() {
 	n, _ := besideNotes()
 	switch strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") {
 	case "rigctl":
+		if n.Broken != "" {
+			fmt.Fprintln(os.Stderr, n.Broken)
+			os.Exit(1)
+		}
 		if path := os.Getenv(envHang); path != "" {
 			addLine(path, "hanging")
 			time.Sleep(time.Minute) // never outlive a test run that was killed
@@ -221,6 +226,14 @@ func NewHamlibWith(t testing.TB, mode string, extraModels ...string) Hamlib {
 func (h *Hamlib) SetVersion(t testing.TB, version string) {
 	t.Helper()
 	h.notes.Version = version
+	h.writeNotes(t)
+}
+
+// BreakRigctl has the stand-in for rigctl of this Hamlib alone say message and
+// exit with an error.
+func (h *Hamlib) BreakRigctl(t testing.TB, message string) {
+	t.Helper()
+	h.notes.Broken = message
 	h.writeNotes(t)
 }
 

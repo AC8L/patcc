@@ -48,11 +48,13 @@ func (b *backoff) after(began time.Time) time.Duration {
 // supervisor keeps the rigctld of one radio running. Only its own goroutine
 // starts and stops that rigctld.
 type supervisor struct {
-	s       *Service
-	radio   store.Radio // as it was when the supervisor was started
-	command []string
-	cancel  context.CancelCauseFunc // the cause is the reason given in the log
-	done    chan struct{}           // closed when the rigctld is gone
+	s          *Service
+	radio      store.Radio // as it was when the supervisor was started
+	command    []string
+	hamlibName string                  // its Hamlib's name, as the radio's view gives it
+	carried    string                  // the carried component the rigctld is of, "" for one that is not carried
+	cancel     context.CancelCauseFunc // the cause is the reason given in the log
+	done       chan struct{}           // closed when the rigctld is gone
 
 	tried     chan struct{} // closed once the first try to start has its line in the log
 	triedOnce sync.Once
@@ -107,15 +109,25 @@ func (s *Service) startRadio(r store.Radio, why string) {
 	if err != nil {
 		return
 	}
+	if err := s.listed(r.Model); err != nil {
+		if !s.saidLacking[r.Name] {
+			s.saidLacking[r.Name] = true
+			s.log.Add(r.Name, "rigctld not started: %v", err)
+		}
+		return
+	}
+	u := s.use(r.Model)
 	ctx, cancel := context.WithCancelCause(s.ctx)
 	v := &supervisor{
-		s:       s,
-		radio:   r,
-		command: command(inst, r),
-		cancel:  cancel,
-		done:    make(chan struct{}),
-		tried:   make(chan struct{}),
-		state:   stateStarting,
+		s:          s,
+		radio:      r,
+		command:    command(inst, r),
+		hamlibName: u.name(),
+		carried:    u.view.Component,
+		cancel:     cancel,
+		done:       make(chan struct{}),
+		tried:      make(chan struct{}),
+		state:      stateStarting,
 	}
 	s.sups[r.Name] = v
 	go v.run(ctx, why)
@@ -214,7 +226,10 @@ func (v *supervisor) run(ctx context.Context, why string) {
 		}
 
 		v.publish(stateStarting, "", 0)
-		child, err := proc.Start(proc.Spec{Path: v.command[0], Args: v.command[1:]}, keepLines)
+		child, err := v.start(ctx)
+		if ctx.Err() != nil && child == nil {
+			return // stopped during the check
+		}
 		if err != nil {
 			pause := wait.next()
 			detail := fmt.Sprintf("rigctld could not be started: %v", err)
@@ -256,6 +271,20 @@ func (v *supervisor) run(ctx context.Context, why string) {
 		why = "it had exited"
 		v.sleepPlugged(ctx, pause)
 	}
+}
+
+// start starts the rigctld, after checking the files of a carried one. It
+// starts nothing when ctx has ended by then.
+func (v *supervisor) start(ctx context.Context) (*proc.Proc, error) {
+	if v.carried != "" {
+		if err := v.s.checkCarried(v.radio.Name, v.carried); err != nil {
+			return nil, err
+		}
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return proc.Start(proc.Spec{Path: v.command[0], Args: v.command[1:]}, keepLines)
 }
 
 // stopReason says why a supervisor's context has ended.

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"path/filepath"
@@ -78,12 +79,42 @@ func (s *Service) hamlibFor(model int) (hamlib.Install, error) {
 	return u.inst, u.err
 }
 
+// listed refuses a model that the Hamlib that would run it does not have. It is
+// asked only about a Hamlib that can be used: hamlibFor says why one cannot.
+// The caller holds mu.
+func (s *Service) listed(model int) error {
+	if _, ok := s.model(model); !ok {
+		return refuse("invalid", "the Hamlib in use has no model %d", model)
+	}
+	return nil
+}
+
+// runnable is hamlibFor for a radio that is to run: the Hamlib must have its
+// model too. The caller holds mu.
+func (s *Service) runnable(model int) (hamlib.Install, error) {
+	inst, err := s.hamlibFor(model)
+	if err == nil {
+		err = s.listed(model)
+	}
+	return inst, err
+}
+
 // usable says why no Hamlib can run a model, or nil.
 func (s *Service) usable(model int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.hamlibFor(model)
+	_, err := s.runnable(model)
 	return err
+}
+
+// name is what a radio's view calls a Hamlib: the carried component's name, and
+// for one that is not carried what it calls itself. It is "" before Hamlib has
+// been looked for.
+func (u *hamlibUse) name() string {
+	if u.view.Origin == "" {
+		return ""
+	}
+	return cmp.Or(u.view.Name, hamlib.Name(u.view.Version, u.view.Build))
 }
 
 // general is the Hamlib for every model without one of its own, or nil. Model
@@ -132,19 +163,24 @@ func (s *Service) carriedRoot() string { return filepath.Join(s.o.StateDir, carr
 
 func (s *Service) carriedSetDir() string { return filepath.Join(s.carriedRoot(), s.o.Carried.ID()) }
 
-// Models lists the radio models Hamlib knows, with its own stand-ins only when
-// showTest is set.
+// Models lists the radio models that can be chosen: those of the Hamlib for
+// every other model and, from each Hamlib that serves some alone, those. Its
+// own stand-ins are listed only when showTest is set.
 func (s *Service) Models(showTest bool) []hamlib.Model {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	models := []hamlib.Model{}
-	if u := s.general(); u != nil {
+	for i := range s.hamlibs {
+		u := &s.hamlibs[i]
 		for _, m := range u.models {
-			if showTest || !hamlib.IsTest(m) {
+			// s.use says whose this number is, so that no other Hamlib's name
+			// of it is listed.
+			if s.use(m.ID) == u && (showTest || !hamlib.IsTest(m)) {
 				models = append(models, m)
 			}
 		}
 	}
+	hamlib.SortModels(models)
 	return models
 }
 
@@ -186,6 +222,7 @@ func (s *Service) findHamlib(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.hamlibs = uses
+	clear(s.saidLacking) // what a radio lacks is said once for each look
 	for _, u := range uses {
 		if u.err != nil {
 			return u.err
@@ -215,7 +252,9 @@ func (s *Service) carriedHamlibs() []carried.Component {
 // unpackHamlibs unpacks what patcc carries and reads each Hamlib of it.
 func (s *Service) unpackHamlibs(ctx context.Context, components []carried.Component) []hamlibUse {
 	dir := s.carriedSetDir()
+	s.checking.Lock() // a radio's check writes the same files
 	written, err := s.o.Carried.Unpack(s.carriedRoot())
+	s.checking.Unlock()
 	// Also after a failure: what was written before it is there now, and the
 	// next look finds it as it should be.
 	if len(written) > 0 {
@@ -276,6 +315,20 @@ func (s *Service) readHamlib(ctx context.Context, u hamlibUse, dir string) hamli
 	}
 	s.log.Add("", "using %s in %s%s", inst.Name(), inst.Dir, from)
 	return u
+}
+
+// checkCarried puts back what is missing or differs of a carried Hamlib before
+// a radio's rigctld is started from it, and logs that. One check runs at a
+// time, so that two radios of a Hamlib do not write a file at once. The caller
+// does not hold mu.
+func (s *Service) checkCarried(radio, component string) error {
+	s.checking.Lock()
+	defer s.checking.Unlock()
+	written, err := s.o.Carried.CheckProgram(s.carriedRoot(), component)
+	if len(written) > 0 {
+		s.log.Add(radio, "put back %s in %s", strings.Join(written, ", "), s.carriedSetDir())
+	}
+	return err
 }
 
 // removeOlder removes the carried programs that other patccs unpacked, each

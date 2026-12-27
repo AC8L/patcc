@@ -1,7 +1,9 @@
 package service_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/AC8L/patcc/internal/carried"
 	"github.com/AC8L/patcc/internal/eventlog"
+	"github.com/AC8L/patcc/internal/hamlib"
 	"github.com/AC8L/patcc/internal/service"
 	"github.com/AC8L/patcc/internal/store"
 	"github.com/AC8L/patcc/internal/testkit"
@@ -460,5 +463,327 @@ func TestUnpackFailure(t *testing.T) {
 	}
 	if v := ready(t, s); !below(named.Dir, v.Command[0]) {
 		t.Errorf("the radio runs %s, not from %s", v.Command[0], named.Dir)
+	}
+}
+
+// modelLine is a line of "rigctl -l".
+func modelLine(id int, name string) string {
+	return fmt.Sprintf("%6d  %-23s%-24s20240101.0      Stable      RIG_MODEL_TEST", id, "Acme", name)
+}
+
+func radioOf(t *testing.T, name string, model int) store.Radio {
+	t.Helper()
+	r := dummyRadio(t)
+	r.Name, r.Model = name, model
+	return r
+}
+
+// view is the radio with this name.
+func view(t *testing.T, s *service.Service, name string) service.RadioView {
+	t.Helper()
+	for _, v := range s.Radios() {
+		if v.Name == name {
+			return v
+		}
+	}
+	t.Fatalf("no radio %q", name)
+	return service.RadioView{}
+}
+
+func waitFor(t *testing.T, s *service.Service, name, state string) service.RadioView {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		v := view(t, s, name)
+		if v.State == state {
+			return v
+		}
+		if time.Now().After(end) {
+			t.Fatalf("%s: state %q, detail %q, want %q", name, v.State, v.Detail, state)
+		}
+	}
+}
+
+func TestMergedModelList(t *testing.T) {
+	// 3001 is the trap: the main Hamlib's name counts. 3002 only the extra one
+	// lists and 3003, claimed for it, only the main one.
+	main := testkit.NewHamlibWith(t, testkit.RigOK, modelLine(3001, "Main Name"), modelLine(3003, "Claimed"))
+	extra := testkit.NewHamlibWith(t, testkit.RigOK, tx500Line, modelLine(3001, "Trap Name"), modelLine(3002, "Extra Only"))
+	o := testkit.Options(t, "", "")
+	o.Carried = carrying(t, main, extra, 2060, 3003)
+	s := testkit.Start(t, o)
+
+	for showTest, want := range map[bool][]string{
+		true:  {"3001 Acme Main Name", "1 Hamlib Dummy", "2060 Lab599 TX-500MP", "2057 QRPLabs QMX"},
+		false: {"3001 Acme Main Name", "2060 Lab599 TX-500MP", "2057 QRPLabs QMX"},
+	} {
+		var got []string
+		for _, m := range s.Models(showTest) {
+			got = append(got, fmt.Sprintf("%d %s %s", m.ID, m.Mfg, m.Name))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("Models(%v) = %q, want %q", showTest, got, want)
+		}
+	}
+}
+
+func TestRadioRunsOnItsHamlib(t *testing.T) {
+	main, extra := standIns(t)
+	o := testkit.Options(t, "", "")
+	o.Carried = carrying(t, main, extra, 2060)
+	saveStore(t, o, store.File{Radios: []store.Radio{radioOf(t, "MP", 2060), radioOf(t, "Dummy", 1)}})
+	s := testkit.Start(t, o)
+
+	for _, want := range []struct {
+		radio, component, hamlib string
+		standIn                  testkit.Hamlib
+		model                    string
+	}{
+		{"MP", "hamlib-tx500mp", "Hamlib for the Lab599 TX-500MP", extra, "-m 2060 "},
+		{"Dummy", "hamlib", "Hamlib", main, "-m 1 "},
+	} {
+		v := waitFor(t, s, want.radio, "ready")
+		if dir := filepath.Join(s.CarriedDir(), want.component); !below(dir, v.Command[0]) {
+			t.Errorf("%s runs %s, not from %s", want.radio, v.Command[0], dir)
+		}
+		if v.Hamlib != want.hamlib {
+			t.Errorf("%s: hamlib %q, want %q", want.radio, v.Hamlib, want.hamlib)
+		}
+		if runs := want.standIn.Runs(t); len(runs) != 1 || !strings.Contains(runs[0]+" ", want.model) {
+			t.Errorf("%s: runs of its Hamlib: %q", want.radio, runs)
+		}
+	}
+	data, err := json.Marshal(view(t, s, "MP"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"hamlib":"Hamlib for the Lab599 TX-500MP"`) {
+		t.Errorf("JSON = %s", data)
+	}
+}
+
+func TestOneBrokenHamlibLeavesTheOther(t *testing.T) {
+	for name, test := range map[string]struct {
+		broken         string // the component whose rigctl fails
+		stopped, ready []string
+	}{
+		"the extra one": {"hamlib-tx500mp", []string{"MP"}, []string{"Dummy", "QMX"}},
+		"the main one":  {"hamlib", []string{"Dummy", "QMX"}, []string{"MP"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			main, extra := standIns(t)
+			if test.broken == "hamlib" {
+				main.BreakRigctl(t, "it is broken")
+			} else {
+				extra.BreakRigctl(t, "it is broken")
+			}
+			o := testkit.Options(t, "", "")
+			o.Carried = carrying(t, main, extra, 2060)
+			saveStore(t, o, store.File{Radios: []store.Radio{
+				radioOf(t, "MP", 2060), radioOf(t, "Dummy", 1), radioOf(t, "QMX", 2057),
+			}})
+			s := testkit.Start(t, o)
+
+			var reason, broken string
+			for _, h := range s.Hamlibs() {
+				if h.Component == test.broken {
+					reason, broken = h.Error, h.Name
+				}
+			}
+			if !strings.Contains(reason, "it is broken") {
+				t.Fatalf("Hamlibs() = %+v", s.Hamlibs())
+			}
+			for _, radio := range test.stopped {
+				v := view(t, s, radio)
+				if v.State != "stopped" || v.Detail != reason || v.Hamlib != broken {
+					t.Errorf("%s: state %q, detail %q, hamlib %q", radio, v.State, v.Detail, v.Hamlib)
+				}
+			}
+			for _, radio := range test.ready {
+				waitFor(t, s, radio, "ready")
+			}
+			// The list has the part of the Hamlib that works.
+			has := func(id int) bool {
+				return slices.ContainsFunc(s.Models(true), func(m hamlib.Model) bool { return m.ID == id })
+			}
+			if main := test.broken == "hamlib"; has(1) == main || has(2060) != main {
+				t.Errorf("Models() = %v", s.Models(true))
+			}
+		})
+	}
+}
+
+// replaceFile puts another file at name, as an upgrade by hand would: nothing
+// is written into a program that may be running.
+func replaceFile(t *testing.T, name string) {
+	t.Helper()
+	other := name + ".other"
+	if err := os.WriteFile(other, []byte("not what patcc carries"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(other, name); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// pid is the process of a radio's rigctld, as the run file has it.
+func pid(t *testing.T, o service.Options, radio string) int {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(o.StateDir, "run.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entries []struct {
+		Radio string
+		PID   int
+	}
+	if err := json.Unmarshal(data, &entries); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Radio == radio {
+			return e.PID
+		}
+	}
+	t.Fatalf("no rigctld of %s in %s", radio, data)
+	return 0
+}
+
+func TestChangedRigctldIsPutBack(t *testing.T) {
+	main, extra := standIns(t)
+	o := testkit.Options(t, "", "")
+	o.Carried = carrying(t, main, extra, 2060)
+	first, second := radioOf(t, "First", 1), radioOf(t, "Second", 1)
+	first.On, second.On = false, false
+	saveStore(t, o, store.File{Radios: []store.Radio{first, second}})
+	s := testkit.Start(t, o)
+
+	program := "rigctld"
+	if runtime.GOOS == "windows" {
+		program += ".exe"
+	}
+	rigctld := filepath.Join(s.CarriedDir(), "hamlib", program)
+	carriedBytes, err := os.ReadFile(rigctld)
+	if err != nil {
+		t.Fatal(err)
+	}
+	switchOn := func(radio string, starts int) {
+		t.Helper()
+		replaceFile(t, rigctld)
+		if err := s.SetOn(radio, true, false); err != nil {
+			t.Fatal(err)
+		}
+		v := waitFor(t, s, radio, "ready")
+		if v.Command[0] != rigctld {
+			t.Errorf("%s runs %s", radio, v.Command[0])
+		}
+		if data, err := os.ReadFile(rigctld); err != nil || !bytes.Equal(data, carriedBytes) {
+			t.Errorf("the carried rigctld is not there (%v)", err)
+		}
+		if runs := main.Runs(t); len(runs) != starts {
+			t.Errorf("starts of the stand-in: %q", runs)
+		}
+		put := "put back hamlib/" + program + " in " + s.CarriedDir()
+		got := lines(t, o, "put back ")
+		if len(got) != starts || !strings.HasSuffix(got[starts-1], put) || !strings.Contains(got[starts-1], radio) {
+			t.Errorf("put back lines %q, want %q for %s", got, put, radio)
+		}
+	}
+	switchOn("First", 1)
+
+	// On Windows the file of a running program cannot be replaced at all.
+	if runtime.GOOS == "windows" {
+		return
+	}
+	old := pid(t, o, "First")
+	switchOn("Second", 2)
+	if v := view(t, s, "First"); v.State != "ready" || pid(t, o, "First") != old {
+		t.Errorf("the rigctld that ran is not left running: %q, %q", v.State, v.Detail)
+	}
+}
+
+// A check that fails is a start that fails: the reason, the log and another try.
+func TestFailedCheckIsAFailedStart(t *testing.T) {
+	o := carryingOptions(t)
+	r := radioOf(t, "Dummy", 1)
+	r.On = false
+	saveStore(t, o, store.File{Radios: []store.Radio{r}})
+	s := testkit.Start(t, o)
+
+	exe := ""
+	if runtime.GOOS == "windows" {
+		exe = ".exe"
+	}
+	dir := filepath.Join(s.CarriedDir(), "hamlib")
+	// rigctl is put back before the check comes to rigctld.
+	if err := os.Remove(filepath.Join(dir, "rigctl"+exe)); err != nil {
+		t.Fatal(err)
+	}
+	rigctld := filepath.Join(dir, "rigctld"+exe)
+	if err := os.Remove(rigctld); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(rigctld, "in-the-way"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetOn("Dummy", true, false); err != nil {
+		t.Fatal(err)
+	}
+	v := waitFor(t, s, "Dummy", "stopped")
+	if !strings.Contains(v.Detail, "rigctld could not be started: ") || !strings.Contains(v.Detail, rigctld) {
+		t.Errorf("detail %q", v.Detail)
+	}
+	put := "put back hamlib/rigctl" + exe + " in " + s.CarriedDir()
+	if got := lines(t, o, "put back "); len(got) != 1 || !strings.HasSuffix(got[0], put) {
+		t.Errorf("put back lines %q, want %q", got, put)
+	}
+	if got := lines(t, o, "trying again in"); len(got) == 0 {
+		t.Error("the failure is not logged")
+	}
+	// The next try does it, once nothing is in the way.
+	if err := os.RemoveAll(rigctld); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, s, "Dummy", "ready")
+}
+
+func TestModelTheHamlibLacks(t *testing.T) {
+	h := testkit.NewHamlib(t, testkit.RigOK)
+	o := testkit.Options(t, h.Dir, "")
+	saveStore(t, o, store.File{Radios: []store.Radio{radioOf(t, "MP", 2060)}})
+	file := filepath.Join(o.ConfigDir, store.FileName)
+	before, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := testkit.Start(t, o)
+
+	const lacks = "the Hamlib in use has no model 2060"
+	for range 3 {
+		v := view(t, s, "MP")
+		if v.State != "stopped" || v.Detail != lacks || v.Hamlib != "Hamlib 9.9.9 stub" || v.ModelName != "model 2060" {
+			t.Errorf("state %q, detail %q, hamlib %q, model %q", v.State, v.Detail, v.Hamlib, v.ModelName)
+		}
+	}
+	if got := lines(t, o, lacks); len(got) != 1 {
+		t.Errorf("log after the start: %q", got)
+	}
+	if err := s.RescanHamlib(); err != nil {
+		t.Fatal(err)
+	}
+	if got := lines(t, o, lacks); len(got) != 2 {
+		t.Errorf("log after looking again: %q", got)
+	}
+	if err := s.Restart("MP", true); err == nil || err.Error() != lacks {
+		t.Errorf("Restart() = %v", err)
+	}
+	in := service.RadioInput{Name: "Another", Model: 2060, Keying: "cat", Port: os.DevNull}
+	if _, err := s.AddRadio(in); err == nil || err.Error() != "Hamlib has no radio model 2060" {
+		t.Errorf("AddRadio() = %v", err)
+	}
+	if len(h.Runs(t)) != 0 {
+		t.Errorf("rigctld was run: %q", h.Runs(t))
+	}
+	if after, err := os.ReadFile(file); err != nil || !bytes.Equal(after, before) {
+		t.Errorf("the stored file changed: %s (%v)", after, err)
 	}
 }

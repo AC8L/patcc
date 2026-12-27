@@ -376,3 +376,66 @@ func TestOlder(t *testing.T) {
 		t.Errorf("Older of a folder that is not there = %v, %v", older, err)
 	}
 }
+
+// A program depends on the files beside it and on those of what is inside it.
+func TestCheckProgram(t *testing.T) {
+	m := Manifest{Components: []Component{
+		{ID: "hamlib"},
+		{ID: "libusb", Inside: "hamlib"},
+		{ID: "libudev", Inside: "libusb"}, // inside what is inside it
+		{ID: "pat"},
+	}}
+	files := map[string]string{}
+	source := t.TempDir()
+	for _, path := range []string{"hamlib/rigctld", "libusb/usb", "libudev/udev", "pat/pat"} {
+		component, name, _ := strings.Cut(path, "/")
+		from := filepath.Join(source, component+"-"+name)
+		if err := os.WriteFile(from, []byte("the file "+path), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		m.Files = append(m.Files, File{Path: path})
+		files[path] = from
+	}
+	dir := t.TempDir()
+	if err := Pack(dir, m, files); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(os.DirFS(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(t.TempDir(), "carried")
+	if _, err := s.Unpack(root); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := s.CheckProgram(root, "hamlib"); err != nil || len(got) != 0 {
+		t.Errorf("nothing to do: %v, %v", got, err)
+	}
+
+	if err := os.WriteFile(s.Path(root, "hamlib/rigctld"), []byte("changed"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(s.Path(root, "libudev/udev")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.Path(root, "pat/pat"), []byte("changed"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.CheckProgram(root, "hamlib")
+	if want := []string{"hamlib/rigctld", "libudev/udev"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("CheckProgram = %v, %v, want %v", got, err, want)
+	}
+	for _, path := range got {
+		if data, err := os.ReadFile(s.Path(root, path)); err != nil || string(data) != "the file "+path {
+			t.Errorf("%s holds %q (%v)", path, data, err)
+		}
+	}
+	if data, err := os.ReadFile(s.Path(root, "pat/pat")); err != nil || string(data) != "changed" {
+		t.Errorf("the other program's file holds %q (%v)", data, err)
+	}
+
+	if _, err := s.CheckProgram(root, "flrig"); err == nil || !strings.Contains(err.Error(), "flrig") {
+		t.Errorf("an unknown component: %v", err)
+	}
+}
