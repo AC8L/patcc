@@ -103,8 +103,9 @@ func (s *Service) recorded(err error) {
 // stopLeftovers stops each rigctld that an earlier run started and did not
 // stop. A Pat of that run is left alone. They are dealt with side by side, as a
 // silent rigctld takes seconds. It returns the entries of the earlier run whose
-// program still runs afterwards, a Pat among them.
-func (s *Service) stopLeftovers() []runEntry {
+// program still runs afterwards, a Pat among them, and why they are not known
+// if the run file cannot be read.
+func (s *Service) stopLeftovers() ([]runEntry, error) {
 	entries, err := s.run.load()
 	if err != nil {
 		s.log.Add("", "a rigctld left over from an earlier run cannot be looked for: %v", err)
@@ -118,14 +119,16 @@ func (s *Service) stopLeftovers() []runEntry {
 		})
 	}
 	wg.Wait()
-	return alive(entries)
+	return alive(entries), err
 }
 
-// stopLeftover reports whether the entry is dealt with.
+// stopLeftover reports whether the entry is dealt with, and so leaves the run
+// file.
 func (s *Service) stopLeftover(e runEntry) bool {
 	if e.Radio == "" {
-		s.leavePat(e.PID)
-		return true
+		// A Pat that runs from a carried set stays in the run file, or the
+		// start after this one would remove the set from under it.
+		return !s.leavePat(e.PID) || !below(s.carriedRoot(), e.Program)
 	}
 	if !isOurRigctld(proc.CommandLine(e.PID), e.TCPPort) {
 		s.log.Add(e.Radio, "the rigctld of an earlier run (process %d) is no longer there; nothing stopped", e.PID)
@@ -146,14 +149,16 @@ func (s *Service) stopLeftover(e runEntry) bool {
 	return true
 }
 
-// leavePat logs what became of the Pat of an earlier run. It is not stopped, as
-// it may be in a Winlink session, and from now on it is like any other Pat.
-func (s *Service) leavePat(pid int) {
+// leavePat logs what became of the Pat of an earlier run, and reports whether
+// it still runs. It is not stopped, as it may be in a Winlink session, and from
+// now on it is like any other Pat.
+func (s *Service) leavePat(pid int) (runs bool) {
 	if isPat(proc.CommandLine(pid)) {
 		s.log.Add("", "the Pat of an earlier run (process %d) is still running; patcc will not stop it", pid)
-	} else {
-		s.log.Add("", "the Pat of an earlier run (process %d) is no longer there; nothing stopped", pid)
+		return true
 	}
+	s.log.Add("", "the Pat of an earlier run (process %d) is no longer there; nothing stopped", pid)
+	return false
 }
 
 // isPat reports whether a process with this command line is "pat http".

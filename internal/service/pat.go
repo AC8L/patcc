@@ -35,6 +35,8 @@ type PatView struct {
 	OtherRigs  []patapi.Rig `json:"other_rigs"`  // rigs patcc did not create
 	Started    bool         `json:"started"`     // by patcc, which starts it again if it exits
 	Output     []string     `json:"output"`      // of the newest Pat that patcc started
+	Version    string       `json:"version"`     // of the carried Pat while patcc runs that, "" otherwise
+	Carried    bool         `json:"carried"`     // the Pat that patcc runs is the one it carries
 }
 
 // patState is what patcc knows of Pat. Service.mu guards it.
@@ -130,7 +132,16 @@ func (s *Service) Pat() PatView {
 	if s.patChild != nil {
 		output = append(output, s.patChild.Output()...)
 	}
+	// Between an exit and the next start no Pat of patcc's runs.
+	fromCarried := s.patRun != nil && s.patCarried && !exited(s.patChild, 0)
+	var version string
+	if fromCarried {
+		c, _ := s.o.Carried.Component(patComponent)
+		version = c.Version
+	}
 	return PatView{
+		Version:    version,
+		Carried:    fromCarried,
 		Addr:       addr,
 		Reachable:  s.pat.reachable,
 		Session:    s.pat.session,

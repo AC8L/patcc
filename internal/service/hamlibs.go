@@ -150,14 +150,22 @@ func (s *Service) Hamlibs() []HamlibView {
 	return views
 }
 
-// CarriedDir is the folder the carried programs are unpacked into, "" when
-// this patcc carries none or uses none.
+// CarriedDir is the folder the carried programs are unpacked into. It is ""
+// when this patcc carries none, and while it uses no carried Hamlib and has
+// unpacked nothing, as with a Hamlib folder named and no carried Pat started.
 func (s *Service) CarriedDir() string {
+	if !s.o.Carried.Carries() {
+		return ""
+	}
+	dir := s.carriedSetDir()
+	if info, err := os.Stat(dir); err == nil && info.IsDir() {
+		return dir
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, u := range s.hamlibs {
 		if u.view.Origin == originCarried {
-			return s.carriedSetDir()
+			return dir
 		}
 	}
 	return ""
@@ -338,10 +346,44 @@ func (s *Service) checkCarried(radio, component string) error {
 	return err
 }
 
+// patComponent is the carried component that is Pat.
+const patComponent = "pat"
+
+// carriedPat is where the Pat that patcc carries is once unpacked, "" when it
+// carries none.
+func (s *Service) carriedPat() string {
+	program := "pat"
+	if runtime.GOOS == "windows" {
+		program += ".exe"
+	}
+	return s.o.Carried.Path(s.carriedRoot(), patComponent+"/"+program)
+}
+
+// checkPat is checkCarried for Pat. With a Hamlib folder named, nothing was
+// unpacked at the start of patcc, so this may be what unpacks Pat. The caller
+// does not hold mu.
+func (s *Service) checkPat() error {
+	s.checking.Lock()
+	defer s.checking.Unlock()
+	dir := s.carriedSetDir()
+	_, missing := os.Stat(filepath.Join(dir, patComponent))
+	written, err := s.o.Carried.CheckProgram(s.carriedRoot(), patComponent)
+	if len(written) > 0 {
+		files := strings.Join(written, ", ")
+		if missing != nil {
+			s.log.Add("", "unpacked %s into %s", files, dir)
+		} else {
+			s.log.Add("", "put back %s in %s", files, dir)
+		}
+	}
+	return err
+}
+
 // removeOlder removes the carried programs that other patccs unpacked, each
 // unless a program of running is below it. A patcc that carries nothing leaves
-// them, as it cannot tell which of them are old.
-func (s *Service) removeOlder(running []runEntry) {
+// them, as it cannot tell which of them are old. All stay when unknown says why
+// it is not known what runs.
+func (s *Service) removeOlder(running []runEntry, unknown error) {
 	if !s.o.Carried.Carries() {
 		return
 	}
@@ -352,6 +394,10 @@ func (s *Service) removeOlder(running []runEntry) {
 	older, err := carried.Older(root, s.o.Carried.ID())
 	if err != nil {
 		s.log.Add("", "the carried programs of an older patcc cannot be looked for: %v", err)
+		return
+	}
+	if unknown != nil && len(older) > 0 { // why it cannot be read is logged
+		s.log.Add("", "the carried programs of an older patcc are left, as the list of running programs cannot be read")
 		return
 	}
 	for _, dir := range older {

@@ -223,9 +223,18 @@ func (r *patRun) launch(ctx context.Context, why string) (*proc.Proc, error) {
 		s.log.Add("", "%v", err)
 		return nil, err
 	}
-	bin, err := patBin(s.o.Env("PATCC_PAT_BIN"), s.Settings().PatBin, s.o.LookPath)
+	bin, fromCarried, err := patBin(s.o.Env("PATCC_PAT_BIN"), s.Settings().PatBin, s.carriedPat(), s.o.LookPath)
 	if err != nil {
 		return nil, err
+	}
+	if fromCarried {
+		err := s.checkPat()
+		switch {
+		case ctx.Err() != nil: // the check takes a moment
+			return nil, stopReason(ctx)
+		case err != nil: // there is no falling back to another pat
+			return nil, refuse("invalid", "the program pat could not be started: %v", err)
+		}
 	}
 	args := []string{"http", "-a", listen}
 	child, err := proc.Start(proc.Spec{Path: bin, Args: args}, keepLines)
@@ -233,7 +242,7 @@ func (r *patRun) launch(ctx context.Context, why string) (*proc.Proc, error) {
 		return nil, refuse("invalid", "the program pat could not be started: %v", err)
 	}
 	s.mu.Lock()
-	r.base, s.patChild = c.Base, child
+	r.base, s.patChild, s.patCarried = c.Base, child, fromCarried
 	s.mu.Unlock()
 	s.recorded(s.run.add(runEntry{PID: child.PID(), Program: bin}))
 	s.log.Add("", "Pat started: %s %s (%s)", bin, strings.Join(args, " "), why)
@@ -341,20 +350,23 @@ func listens(ctx context.Context, base string) bool {
 	return true
 }
 
-// patBin is the program for Pat: the first of env and setting that is given, or
-// the pat that lookPath finds.
-func patBin(env, setting string, lookPath func(string) (string, error)) (string, error) {
-	if env != "" {
-		return env, nil
-	}
-	if setting != "" {
-		return setting, nil
+// patBin is the program for Pat: the first of env, setting and carried that is
+// given, or the pat that lookPath finds. fromCarried says that it is the one
+// patcc carries, which has to be checked before it is started.
+func patBin(env, setting, carried string, lookPath func(string) (string, error)) (bin string, fromCarried bool, err error) {
+	switch {
+	case env != "":
+		return env, false, nil
+	case setting != "":
+		return setting, false, nil
+	case carried != "":
+		return carried, true, nil
 	}
 	path, err := lookPath("pat")
 	if err != nil {
-		return "", refuse("invalid", "the program pat was not found: %v", err)
+		return "", false, refuse("invalid", "the program pat was not found: %v", err)
 	}
-	return path, nil
+	return path, false, nil
 }
 
 // endPat stops a Pat that patcc started: an interrupt, another one if it is

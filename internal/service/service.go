@@ -97,6 +97,7 @@ type Service struct {
 	pat         patState
 	patRun      *patRun    // nil unless patcc runs Pat
 	patChild    *proc.Proc // the newest Pat that patcc started; kept for its output
+	patCarried  bool       // patChild is the Pat that patcc carries
 
 	// What the service does with Pat in the background ends with bg.
 	bg     context.Context
@@ -186,9 +187,9 @@ func (s *Service) Start(ctx context.Context) {
 	go s.readPat()
 	s.mu.Unlock()
 
-	running := s.stopLeftovers()
+	running, unknown := s.stopLeftovers()
 	s.findHamlib(s.bg) // ends with ctx, and with Close
-	s.removeOlder(running)
+	s.removeOlder(running, unknown)
 	s.startIdle("patcc started")
 	if s.withPat() {
 		s.radiosTried()
