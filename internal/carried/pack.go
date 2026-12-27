@@ -15,6 +15,7 @@ import (
 )
 
 // Pack writes a payload to dir: manifest.json and files/COMPONENT/NAME.gz.
+// An earlier payload there is removed first; anything else in dir stays.
 // files maps each File.Path to the built file. It fills in SHA256 and Size.
 func Pack(dir string, m Manifest, files map[string]string) error {
 	if err := m.check(); err != nil {
@@ -31,6 +32,14 @@ func Pack(dir string, m Manifest, files map[string]string) error {
 		if !listed[path] {
 			return fmt.Errorf("a file was given for %s but the manifest does not list it", path)
 		}
+	}
+
+	// The manifest first, so that there is none without its files.
+	if err := os.RemoveAll(filepath.Join(dir, manifestName)); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(filepath.Join(dir, filesDir)); err != nil {
+		return err
 	}
 
 	m.Files = slices.Clone(m.Files) // the caller's stays as it was

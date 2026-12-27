@@ -4,7 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,16 +16,23 @@ import (
 	"testing/fstest"
 )
 
-func TestEmbeddedCarriesNothing(t *testing.T) {
+// It holds for a source build, whose payload folder is empty, and in a tree
+// where the build service has filled it.
+func TestEmbeddedMatchesThePayloadFolder(t *testing.T) {
+	_, statErr := os.Stat(filepath.Join("payload", "manifest.json"))
+	if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
+		t.Fatal(statErr)
+	}
+	filled := statErr == nil
 	s, err := Embedded()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Carries() {
-		t.Error("a source build carries something")
+	if s.Carries() != filled {
+		t.Errorf("Carries() = %v, with a manifest in payload/: %v", s.Carries(), filled)
 	}
-	if p := s.Programs(); len(p) != 0 {
-		t.Errorf("Programs() = %v, want none", p)
+	if !filled && (len(s.Programs()) != 0 || s.ID() != "") {
+		t.Errorf("Programs() = %v, ID() = %q, want nothing", s.Programs(), s.ID())
 	}
 }
 
@@ -137,6 +146,34 @@ func TestPackAndOpen(t *testing.T) {
 	}
 }
 
+func TestPackReplacesWhatWasThere(t *testing.T) {
+	m, files, _ := built(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".keep"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.Files = m.Files[:2]
+	delete(files, "libusb/libusb-1.0.so.0")
+	if err := Pack(dir, m, files); err != nil {
+		t.Fatal(err)
+	}
+	m.Files = m.Files[:1]
+	delete(files, "hamlib/libhamlib-4.dll")
+	if err := Pack(dir, m, files); err != nil {
+		t.Fatal(err)
+	}
+	gone := filepath.Join(dir, "files", "hamlib", "libhamlib-4.dll.gz")
+	if _, err := os.Stat(gone); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the file of the earlier set is still there: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".keep")); err != nil {
+		t.Error(err)
+	}
+	if _, err := Open(os.DirFS(dir)); err != nil {
+		t.Error(err)
+	}
+}
+
 // payload is a payload holding manifest m and, for each of packed, a file.
 func payload(t *testing.T, m Manifest, packed ...string) fstest.MapFS {
 	t.Helper()
@@ -187,6 +224,22 @@ func TestOpenRefuses(t *testing.T) {
 			}
 		})
 	}
+	for _, stray := range []string{"files/hamlib/rigctl.gz", "files/hamlib/rigctld", "files/stray"} {
+		t.Run("unlisted "+stray, func(t *testing.T) {
+			fsys := payload(t, one("hamlib/rigctld"), "hamlib/rigctld")
+			fsys[stray] = &fstest.MapFile{}
+			if _, err := Open(fsys); err == nil || !strings.Contains(err.Error(), stray) {
+				t.Errorf("error %v, want one naming %s", err, stray)
+			}
+		})
+	}
+	t.Run("a .keep at the top is no stray", func(t *testing.T) {
+		fsys := payload(t, one("hamlib/rigctld"), "hamlib/rigctld")
+		fsys[".keep"] = &fstest.MapFile{}
+		if _, err := Open(fsys); err != nil {
+			t.Error(err)
+		}
+	})
 	t.Run("not JSON", func(t *testing.T) {
 		if _, err := Open(fstest.MapFS{"manifest.json": {Data: []byte("{")}}); err == nil {
 			t.Error("no error")

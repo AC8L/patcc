@@ -25,7 +25,11 @@ import (
 //go:embed all:payload
 var embedded embed.FS
 
-const manifestName = "manifest.json"
+// What a payload holds.
+const (
+	manifestName = "manifest.json"
+	filesDir     = "files"
+)
 
 // Component is one third-party component that this patcc names.
 type Component struct {
@@ -72,8 +76,9 @@ func Embedded() (Set, error) {
 }
 
 // Open reads a payload's manifest and checks that the payload has what it
-// lists. The files' contents are not read: their sums are for whoever unpacks
-// them. A file system without a manifest gives the zero Set.
+// lists and no other file under files/. The files' contents are not read:
+// their sums are for whoever unpacks them. A file system without a manifest
+// gives the zero Set.
 func Open(fsys fs.FS) (Set, error) {
 	data, err := fs.ReadFile(fsys, manifestName)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -89,13 +94,34 @@ func Open(fsys fs.FS) (Set, error) {
 	if err := m.check(); err != nil {
 		return Set{}, fmt.Errorf("carried programs: %w", err)
 	}
+	listed := map[string]bool{}
 	for _, f := range m.Files {
 		if _, err := fs.Stat(fsys, packed(f.Path)); err != nil {
 			return Set{}, fmt.Errorf("carried programs: %s is not in the payload: %w", f.Path, err)
 		}
+		listed[packed(f.Path)] = true
+	}
+	if err := unlisted(fsys, listed); err != nil {
+		return Set{}, fmt.Errorf("carried programs: %w", err)
 	}
 	sum := sha256.Sum256(data)
 	return Set{manifest: m, fsys: fsys, id: hex.EncodeToString(sum[:])[:12]}, nil
+}
+
+// unlisted refuses a payload with a file under files/ that is not of its
+// manifest: left over or stray, it would be built into patcc unnoticed.
+func unlisted(fsys fs.FS, listed map[string]bool) error {
+	return fs.WalkDir(fsys, filesDir, func(name string, d fs.DirEntry, err error) error {
+		switch {
+		case name == filesDir && errors.Is(err, fs.ErrNotExist):
+			return nil // a payload without files has no such folder
+		case err != nil:
+			return err
+		case !d.IsDir() && !listed[name]:
+			return fmt.Errorf("%s is in the payload, but the manifest does not list it", name)
+		}
+		return nil
+	})
 }
 
 // check refuses a manifest that does not hang together. Every Path it lets
@@ -137,7 +163,7 @@ func plainName(s string) bool {
 
 // packed is where a payload keeps the file of a File.Path.
 func packed(path string) string {
-	return "files/" + path + ".gz"
+	return filesDir + "/" + path + ".gz"
 }
 
 // Carries reports whether there is any carried file.
