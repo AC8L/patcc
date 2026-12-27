@@ -30,8 +30,7 @@ service.
 ## What it does
 
 - It has a web page in Pat's look, and a command line that can do everything with radios that the page can.
-- You choose a radio model from the list of the installed Hamlib, a serial port, the speed and how the radio
-  is keyed.
+- You choose a radio model from Hamlib's list, a serial port, the speed and how the radio is keyed.
 - It starts one `rigctld` per radio on its own local port, restarts it if it stops, and stops it when the
   radio is unplugged or patcc exits. The port is the next free one when the radio is set up and then stays
   the same.
@@ -39,18 +38,21 @@ service.
   config.
 - It runs by itself next to a Pat that is already running, or starts Pat together with itself.
 - It keeps a log of everything it does, and changes no setting by itself.
-- It is one program, with nothing else to install but Hamlib, and is meant to be small enough for a
-  Raspberry Pi Zero 2 W.
+- It is one program, and is meant to be small enough for a Raspberry Pi Zero 2 W. A patcc that carries Hamlib
+  and Pat needs nothing else installed; see [Requirements](#requirements).
 
 ## Requirements
 
 - macOS, Linux or Windows. Linux includes Raspberry Pi OS on a Raspberry Pi, down to the Pi Zero 2 W.
-- [Hamlib](https://hamlib.github.io/), for `rigctl` and `rigctld`. patcc does not bundle it.
-  - macOS: `brew install hamlib`
-  - Debian, Raspberry Pi OS: `sudo apt install libhamlib-utils`
-  - Windows: unpack the Windows build from the Hamlib project's releases, and give its `bin` folder in
-    patcc's settings.
-- Pat, for the rig to be added to.
+- Hamlib and Pat. A patcc may carry them inside itself, and `patcc components` says what yours carries. One
+  that carries Hamlib and Pat needs neither installed. One that carries nothing, as one built from source, needs
+  both installed:
+  - [Hamlib](https://hamlib.github.io/), for `rigctl` and `rigctld`.
+    - macOS: `brew install hamlib`
+    - Debian, Raspberry Pi OS: `sudo apt install libhamlib-utils`
+    - Windows: unpack the Windows build from the Hamlib project's releases, and give its `bin` folder in
+      patcc's settings.
+  - Pat, for the rig to be added to.
 - [Go](https://go.dev/) 1.26 or later, to build patcc.
 
 ## Build and start
@@ -78,6 +80,92 @@ To look around without a radio, tick **Show test models** in the form and choose
 `patcc install` makes patcc start when you log in, and `patcc uninstall` undoes that. On a Raspberry Pi
 where nobody logs in, use `patcc install --boot`.
 
+## Hamlib and Pat
+
+**Which Hamlib is in use.** The first of these that there is:
+
+1. The folder named by the variable `PATCC_HAMLIB_DIR`, else by the setting "Hamlib's folder". That Hamlib is
+   then used for every radio, and the carried ones are not used at all. If it cannot be used, patcc says so and
+   does not fall back to another.
+2. The Hamlibs that patcc carries.
+3. The `rigctld` on the PATH.
+
+So a blank "Hamlib's folder" means the carried Hamlib in a patcc that carries one, and in a patcc that carries
+none, the `rigctld` on the PATH.
+
+**Which Pat patcc starts.** The first of these that there is:
+
+1. The program named by the variable `PATCC_PAT_BIN`.
+2. The setting "The `pat` program".
+3. The Pat that patcc carries.
+4. The `pat` on the PATH.
+
+If that program cannot be started, patcc does not try the next. So a blank "The `pat` program" means the carried
+Pat in a patcc that carries one, and in a patcc that carries none, the `pat` on the PATH. This is about the Pat
+that patcc starts; one that already answers at Pat's address is used as it is.
+
+**To use an installed Hamlib or Pat instead of a carried one**, name it. Enter the folder that holds `rigctl`
+and `rigctld` as "Hamlib's folder" and press **Look for Hamlib again**, or run
+`patcc settings --hamlib-dir DIR` and then `patcc hamlib rescan`. Enter the path of the `pat` program as "The
+`pat` program", or run `patcc settings --pat-bin PATH`; it counts the next time Pat is started. A blank value,
+as in `--pat-bin ""`, goes back to the carried one.
+
+**A second Hamlib.** A patcc that carries Hamlib may carry a second one for the Lab599 TX-500MP, as model 2060:
+Hamlib's releases have had no model for that radio, and their model 2050 cannot put it into DIG. It is carried
+until a Hamlib release has the model. Each radio runs on the Hamlib that has its model: the second one serves
+the models it is carried for and no other. The form says so when such a model is chosen, the row "Hamlib" of a
+radio names the Hamlib that runs it, and `patcc status` names the models of the second one. patcc does not
+change the model of a radio that is stored as 2050.
+
+**A stored radio remembers its model's name**, as Hamlib may give a number to another model. If the Hamlib in
+use lists another name under that number, the radio is not started and says so; edit the radio, choose the
+model that is meant and save. A radio stored by an earlier patcc gets the name recorded at its first start,
+which is logged.
+
+**Unpacking.** patcc unpacks what it carries into `carried/` in its state folder, each carried set in a folder
+of its own. Before it starts a carried program it checks the files against what it carries, puts back one that
+differs, and logs that. At its start, a patcc that carries programs removes the folders of other sets, such as
+an older patcc's, except one that a program still runs from. Commands that only ask the service something unpack
+nothing. `patcc models` without a running service reads the carried Hamlib only if it is unpacked already, as
+after one run of `patcc http`.
+
+`patcc components` names what a patcc carries, and `patcc components --json` gives the same as JSON. It works
+without the service. The page's **About patcc** lists the same components. An example, from the stand-in
+programs of a trial build (your versions and sources differ):
+
+```
+Third-party components
+
+Hamlib 4.7.2
+  built from: release 4.7.2
+  licence: LGPL-2.1-or-later
+  source: https://example.org/source/of/hamlib
+  libusb 1.0.29
+    built from: release 1.0.29
+    licence: LGPL-2.1-or-later
+    source: https://example.org/source/of/libusb
+Hamlib for the Lab599 TX-500MP 4.8~git
+  built from: a stand-in commit
+  licence: LGPL-2.1-or-later
+  source: https://example.org/source/of/hamlib-tx500mp
+  note: AC8L's build
+Pat 1.1.0
+  built from: release 1.1.0
+  licence: MIT
+  source: https://example.org/source/of/pat
+
+Unpacked into /home/you/.local/state/patcc/carried/0123456789ab
+```
+
+With carried Hamlibs in use, `patcc status` begins with a line for each, and says after Pat's state when the Pat
+that patcc started is the carried one. For example:
+
+```
+Hamlib 4.7.2, carried by patcc
+For the Lab599 TX-500MP: Hamlib 4.8~git, AC8L's build, carried by patcc
+Pat at http://localhost:8080: running, started by patcc (Pat 1.1.0, carried by patcc)
+```
+
 ## Releases
 
 A release, once published, is on the repository's [Releases page](https://github.com/AC8L/patcc/releases). It
@@ -94,7 +182,8 @@ has an archive for each system, named `patcc-<version>-<system>-<processor>.tar.
 | `windows-386.zip` | 32-bit Windows |
 
 An archive holds the program (`patcc`, on Windows `patcc.exe`), `LICENSE`, and the manual pages
-`man/patcc.1` and `man/patcc-http.1`. To run it you need no Go, but Hamlib and Pat as above.
+`man/patcc.1` and `man/patcc-http.1`. To run it you need no Go. Whether you need Hamlib and Pat installed
+depends on what it carries; see [Requirements](#requirements).
 
 To check a download, put the release's file `SHA256SUMS` in the folder that holds the downloaded archive, and
 run there:
@@ -111,6 +200,7 @@ run there:
 | `patcc status` | Show the radios, Hamlib and Pat |
 | `patcc models [TEXT]` | List Hamlib's radio models, or those matching the text |
 | `patcc ports` | List the serial ports |
+| `patcc components [--json]` | Name the third-party programs that patcc carries |
 | `patcc add NAME --port DEVICE --model MODEL` | Set up a radio and start it |
 | `patcc edit NAME` | Change a radio |
 | `patcc remove NAME` | Remove a radio, and its rig in Pat |
@@ -128,9 +218,9 @@ run there:
 | `patcc version` | Print the version |
 
 `patcc help COMMAND` tells what a command does, and `patcc COMMAND --help` lists its options too. All but `http`,
-`install`, `uninstall`, `version` and `help` talk to the running service, but `models` and `ports` work
-without it too. They take `--addr ADDRESS` if the service is not at the usual address, and `--json`. The exit
-status is 0 for done, 1 for could not, and 2 for a wrong command line.
+`install`, `uninstall`, `components`, `version` and `help` talk to the running service, but `models` and `ports`
+work without it too. Those that talk to it take `--addr ADDRESS` if the service is not at the usual address, and
+`--json`. The exit status is 0 for done, 1 for could not, and 2 for a wrong command line.
 
 `remove` always asks first. `edit`, `off`, `restart`, `move` and `pat stop` ask while Pat has a Winlink session
 or does not say whether it has one. `--yes` answers yes in advance. Without a terminal to ask at, and without
@@ -147,12 +237,12 @@ does not see the variables of your terminal.
 | --- | --- | --- |
 | `PATCC_ADDR` | Address of patcc's page, for `patcc http` and for the commands that talk to it | `127.0.0.1:8090` |
 | `PATCC_PAT_ADDR` | Pat's address | `http://localhost:8080` |
-| `PATCC_PAT_BIN` | The `pat` program to start | the `pat` on the PATH |
+| `PATCC_PAT_BIN` | The `pat` program to start | the setting, else the carried Pat, else the `pat` on the PATH |
 | `PATCC_WITH_PAT` | `true` starts Pat together with patcc | `false` |
-| `PATCC_HAMLIB_DIR` | The folder with `rigctl` and `rigctld` | wherever `rigctld` is found |
+| `PATCC_HAMLIB_DIR` | The folder with `rigctl` and `rigctld` | the setting, else the carried Hamlib, else wherever `rigctld` is found |
 | `PATCC_FIRST_PORT` | Where the search for a free `rigctld` port begins | `4532` |
 | `PATCC_CONFIG_DIR` | Folder of the stored radios and settings | `patcc` in the system's folder for settings |
-| `PATCC_STATE_DIR` | Folder of the log and the list of running programs | `patcc` in the system's folder for such files |
+| `PATCC_STATE_DIR` | Folder of the log, the list of running programs and the unpacked carried programs | `patcc` in the system's folder for such files |
 
 ## Good to know
 
@@ -257,8 +347,12 @@ The page uses a copy of the stylesheet of **[Pat](https://github.com/la5nta/pat)
 **Bootstrap 3** (`MIT`), and its Glyphicons font (`MIT`). Pat's notice is in
 [`internal/web/static/PAT-LICENSE`](internal/web/static/PAT-LICENSE). The program also contains
 **[pflag](https://github.com/spf13/pflag)** (`BSD-3-Clause`), and on Windows
-**[golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys)** (`BSD-3-Clause`). **Hamlib** (`GPLv2+` /
-`LGPLv2.1+`) and **Pat** itself are not included: you install them yourself, and patcc runs them as separate
-programs.
+**[golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys)** (`BSD-3-Clause`).
+
+patcc itself is under the MIT License. The programs it runs, **Hamlib** (`GPLv2+` / `LGPLv2.1+`), **Pat** and
+what they use, are other projects' work under their own licences, and patcc runs them as separate programs. A
+patcc may carry them: `patcc components` and **About patcc** then name each with its version, what it was built
+from, its licence and where its source is. One that carries none, as one built from source, uses those you
+install. patcc has no button that updates them, and downloads nothing while it runs.
 
 <p align="center"><br><b>73 de AC8L</b></p>

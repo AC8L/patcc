@@ -30,12 +30,35 @@ gofmt -l .            # must print nothing
 go vet ./...
 go test ./...
 scripts/dev-run.sh    # a trial run with a pretend Pat, its own folders and its own ports; Ctrl-C ends it
+scripts/dev-run.sh --carried    # the same with a patcc that carries stand-ins for two Hamlibs and a Pat
 ```
 
 Run the first three before every commit. The tests use the installed Hamlib if there is one.
 
 `TestRealPat` in `internal/service` runs only if `PATCC_TEST_PAT_BIN` names a `pat` program. Build that one
 from Pat's source for the test. It gets its own config, folders, log and port.
+
+## Carried programs
+
+patcc can carry third-party programs inside itself. `internal/carried` embeds the folder
+`internal/carried/payload/`, which holds only `.keep` in the repository, so a source build, a plain `go build`,
+carries nothing and needs no build option. A build that carries programs places them there before `go build`:
+`manifest.json`, which names the components and lists each file with its SHA-256 and size, and for each file
+`files/COMPONENT/NAME.gz`. Git ignores them. The pack command writes that payload:
+
+```
+go run ./internal/carried/cmd/pack -manifest FILE -from DIR -out internal/carried/payload
+```
+
+`-manifest` is the manifest without its `files`; `-from` holds the built files as `COMPONENT/NAME` for the
+manifest's components, and what is in those folders is carried; `-out` receives the payload. Do not leave a
+payload in the working tree: every build from it would carry it. `scripts/dev-run.sh --carried` packs in a copy.
+
+`patcc carried-check` is for the build, and `patcc help` does not list it. It unpacks what the program carries
+into a temporary folder, which it removes again, runs the programs there, and fails if they are not as the
+manifest says: each program has its files; `rigctld --version` and `pat version` hold the manifest's version; each
+Hamlib lists the models it is carried for, and the Hamlib for all other models lists none of those. Run it on a
+built patcc on the system it was built for.
 
 ## Builds and releases
 
@@ -114,6 +137,7 @@ are HTTP clients of it. Under `internal/`:
 - `hamlib`: finds Hamlib, reads its model list, builds the arguments of `rigctld`
 - `rigctl`: asks a running `rigctld` for frequency and transmit state
 - `serialports`: lists and compares names of serial ports; opens none
+- `carried`: the third-party programs placed inside patcc: the manifest, packing, unpacking and checking them
 - `netport`: finds free TCP ports
 - `proc`: runs, interrupts and stops one child process
 - `patapi`: the client of Pat's HTTP API, and changes to Pat's config
