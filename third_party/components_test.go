@@ -48,17 +48,13 @@ var (
 
 // The text of each licence that the list may name, known by words that tell
 // it from the other texts here and from the notices at the tops of files.
-// "only" and "or later" share their text.
 var licenceTexts = map[string]*regexp.Regexp{
 	"BSD-3-Clause":      regexp.MustCompile(`Neither the name of`),
-	"GPL-2.0-only":      gpl2,
-	"GPL-2.0-or-later":  gpl2,
+	"GPL-2.0-or-later":  regexp.MustCompile(`GNU GENERAL PUBLIC LICENSE\s+Version 2, June 1991`),
 	"GPL-3.0-or-later":  regexp.MustCompile(`GNU GENERAL PUBLIC LICENSE\s+Version 3, 29 June 2007`),
 	"LGPL-2.1-or-later": regexp.MustCompile(`GNU LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1, February 1999`),
 	"MIT":               regexp.MustCompile(`Permission is hereby granted, free of charge`),
 }
-
-var gpl2 = regexp.MustCompile(`GNU GENERAL PUBLIC LICENSE\s+Version 2, June 1991`)
 
 // read reads the list. An unknown field is refused, so that a misspelt one
 // does not pass for an absent one.

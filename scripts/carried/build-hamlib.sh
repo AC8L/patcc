@@ -11,10 +11,11 @@
 #
 # Hamlib is built as it was released, with these differences: its library
 # and libusb are linked into each program, and there is no line editing and
-# no C++ binding.
+# no C++ binding. On Linux the WiNRADiO receivers are left out.
 #
-# It fails when Hamlib does not build, when libusb did not get in, and when
-# a program needs something that a fresh system of that kind lacks.
+# It fails when Hamlib does not build, when libusb did not get in, when
+# WiNRADiO did get in on Linux, and when a program needs something that a
+# fresh system of that kind lacks.
 
 set -euo pipefail
 
@@ -48,7 +49,18 @@ fi
 
 # pkg-config looks nowhere else, so that only this libusb can be found.
 export PKG_CONFIG_LIBDIR=$LIBUSB/lib/pkgconfig
-./configure --disable-shared --enable-static --without-readline --without-cxx-binding
+options="--disable-shared --enable-static --without-readline --without-cxx-binding"
+case $target in
+linux/*)
+	# On Linux the WiNRADiO backend compiles in a header under version 2 only of
+	# the GPL, which cannot be combined with the GPL version 3 file in Hamlib's
+	# library.
+	options="$options --disable-winradio"
+	;;
+esac
+# The options are several words.
+# shellcheck disable=SC2086
+./configure $options
 # Without libusb configure only warns.
 grep -q '^#define HAVE_LIBUSB 1' include/hamlib/config.h || die "Hamlib did not take libusb"
 make -j "$(getconf _NPROCESSORS_ONLN)"
@@ -56,5 +68,13 @@ make -j "$(getconf _NPROCESSORS_ONLN)"
 for program in rigctld rigctl; do
 	cp "tests/$program" "$out/$program"
 	strip "$out/$program"
+	# Hamlib's name for each model is a text in the program.
+	case $target in
+	linux/*)
+		if grep -aq -e RIG_MODEL_WR -e initrigs._winradio "$out/$program"; then
+			die "WiNRADiO got into $program"
+		fi
+		;;
+	esac
 	bash "$here/needs.sh" "$out/$program" "$target"
 done
