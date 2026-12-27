@@ -151,6 +151,14 @@ mkdir -p "$dir/sub/dir"
 echo 'something else' >"$dir/sub/dir/COPYRIGHT"
 refused example.org/m v1.0.0 sub/dir/COPYRIGHT "a licence file in a subfolder is refused and named"
 
+for name in MIT-LICENSE.txt foo.LICENSE Third-Party-Notices.md; do
+	module
+	mit >"$dir/LICENSE"
+	mkdir "$dir/sub"
+	echo 'something else' >"$dir/sub/$name"
+	refused example.org/m v1.0.0 "sub/$name" "sub/$name is refused and named"
+done
+
 module
 mit >"$dir/LICENSE"
 mkdir "$dir/testdata"

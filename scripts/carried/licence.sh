@@ -116,10 +116,11 @@ recognise() {
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# find_named OPTION... finds what is named like a licence below DIR.
+# find_named OPTION... finds what is named like a licence below DIR, as also
+# MIT-LICENSE.txt is.
 find_named() {
-	(cd "$dir" && find . "$@" \( -iname 'licen[sc]e*' -o -iname 'unlicen[sc]e*' -o -iname 'copying*' \
-		-o -iname 'copyright*' -o -iname 'notice*' \) -print | sed 's,^\./,,' | LC_ALL=C sort)
+	(cd "$dir" && find . "$@" \( -iname '*licen[sc]e*' -o -iname '*copying*' \
+		-o -iname '*copyright*' -o -iname '*notice*' \) -print | sed 's,^\./,,' | LC_ALL=C sort)
 }
 
 # A folder of that name counts as well. Go leaves out folders named testdata.

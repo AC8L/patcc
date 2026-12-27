@@ -151,7 +151,7 @@ jobs:
       - run: go test ./...
 
   # Builds the third-party programs that patcc carries, or takes them from the
-  # cache while the list of sources and the scripts are unchanged. Each entry
+  # cache while nothing they are made from has changed. Each entry
   # is a platform that carries, and has "carries" in build and one in check.
   carried:
     name: carried (${{ matrix.name }})
@@ -170,12 +170,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Only this exact key: there are no restore-keys.
+      # The key covers all that the folder is made from: the platform, the
+      # system it is built on, the list of sources, the scripts and the licence
+      # texts that build.sh reads. Only this exact key: there are no restore-keys.
       - uses: actions/cache@v6
         id: cache
         with:
           path: out
-          key: carried-${{ matrix.goos }}-${{ matrix.goarch }}-${{ hashFiles('third_party/components.json', 'scripts/carried/**') }}
+          key: carried-${{ matrix.goos }}-${{ matrix.goarch }}-${{ matrix.system }}-${{ hashFiles('third_party/components.json', 'third_party/licenses/**', 'scripts/carried/**') }}
 
       - name: Build the carried programs
         if: steps.cache.outputs.cache-hit != 'true'
