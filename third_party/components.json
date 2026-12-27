@@ -12,7 +12,7 @@
     {
       "id": "hamlib-tx500mp",
       "name": "Hamlib for the Lab599 TX-500MP",
-      "version": "5.0.0~git SHA=7fb4b5791",
+      "version": "5.0.0~git 2026-12-27T07:26:21Z SHA=7fb4b5791",
       "licence": "GPL-2.0-only AND GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later AND MIT",
       "home": "https://github.com/AC8L/Hamlib",
       "git": "https://github.com/AC8L/Hamlib",
