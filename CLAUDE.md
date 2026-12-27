@@ -46,13 +46,13 @@ The workflow `.github/workflows/ci.yml` builds on GitHub. `scripts/ci-mode.sh` c
 | Push to a working branch (any but `v1` and `main`) | Quick check, on Linux: the script tests, `gofmt`, `go vet`, `go test` |
 | Push to `v1` | Full draft build; nothing if what `v1` adds to `main` is documentation only |
 | Push to `main`, as by a merge | Release if the push changes `VERSION`; otherwise nothing |
-| Pull request to `main` from `v1` | Nothing: the push to `v1` has built the commit |
+| Pull request to `main` from `v1` | Nothing: the push to `v1` has decided about the commit |
 | Pull request to `main` from another branch, or from a fork | Full draft build; nothing if it is documentation only |
 | Run by hand (`workflow_dispatch`) | Full draft build |
 
 The full build tests on macOS, Linux and Windows and packs an archive for each of seven systems. A draft
 build's archives stay with the run for 7 days. Its program says `<VERSION>-draft.<run number>`, a release's
-says `<VERSION>`, and one built by hand says `<VERSION>-dev`.
+says `<VERSION>`, and one built with `go build` on your own computer says `<VERSION>-dev`.
 
 **Documentation only** is this list and nothing else: `README.md`, `CHECKLIST.md`, `CLAUDE.md` and
 `.gitignore` at the top of the repository, and everything under `docs/`. These files reach no build and no
@@ -60,18 +60,18 @@ archive. Anything that ends up in the program or in the archives is never on the
 `man/`, `LICENSE` and the page's files under `internal/web/static/`. When the answer is not clear, the build
 runs.
 
-**A release** is made only by a merge to `main` that changes `VERSION`, so raise it. The build does not check
-that the new number is higher. The tag is `v<VERSION>` and must not exist yet; if it does, the release fails and
-the tag is not moved. A version that holds `alpha`, `beta` or `rc` is marked as a pre-release. To try the
-release step, run the workflow by hand with `trial_release` ticked: it makes a draft release with the tag
-`trial-<run number>`.
+**A release** is made only by a push to `main`, as by a merge, that changes `VERSION`, so raise it. The build
+does not check that the new number is higher. The tag is `v<VERSION>` and must not exist yet; if it does, the
+release fails and the tag is not moved. A version that holds `alpha`, `beta` or `rc` is marked as a pre-release.
+To try the release step, run the workflow by hand with `trial_release` ticked: it makes a draft release with the
+tag `trial-<run number>`.
 
 **`gate` is the one check that `main` requires.** It passes when each of the other jobs, the release
 apart, succeeded or was skipped. The job carries the name `gate` only in the run that decides about the commit for
 `main`: the push to `v1`, or a pull request to `main` from any other branch, a fork's `v1` included.
 Elsewhere it is named `gate (not for main)`.
 
-Two steps are the owner's, on GitHub, and not a session's: create the branch `v1` from `main`, and require the
+Two steps are the owner's, on GitHub: create the branch `v1` from `main`, and require the
 check `gate` in the protection of `main`. Until then the rules run but nothing enforces them.
 
 The scripts of these rules, each with its test:
