@@ -9,15 +9,27 @@
 # program needs a newer glibc than 2.31 (the one of Debian 11 and Raspberry
 # Pi OS 11), when a program for linux/arm is not for ARMv6 with hardware
 # floating point, when a macOS program needs a newer macOS than 12, when a
-# program for windows/amd64 needs a newer Windows than 10 or cannot be loaded
-# at an address that Windows chooses, and when FILE is not a program for
-# TARGET. A file for several processors is not one.
+# program for windows/amd64 needs a newer Windows than 10 and one for
+# windows/386 a newer one than 7, when a Windows program cannot be loaded at an
+# address that Windows chooses, and when FILE is not a program for TARGET. A
+# file for several processors is not one.
 # It exits 2 for a TARGET that it does not know.
 #
 # For Windows a library that lies beside FILE is allowed as well, since
 # Windows looks there first. FILE may be such a library, so that it can be
 # checked like the programs. A library that a program asks for only while it
 # runs is not seen here.
+#
+# For windows/386 it also compares each function that FILE names in its table of
+# imports with those that Windows 7 with Service Pack 1 has. The lists are in
+# windows7/, one for each library that a program may need, and each says where
+# it is from. They are of the 32-bit Windows 7; the 32-bit libraries of the
+# 64-bit one were not looked at.
+# That a function is there does not say that it does the same as in a newer
+# Windows, and a function that a program looks up while it runs is not seen. A
+# program made by Go looks up most of them so. For such a one the table says
+# little, and it starts on Windows 7 because of the Go that built it: here it
+# must be go-legacy-win7. Only a start on Windows 7 proves any of it.
 #
 # For Linux it needs readelf, of binutils; that of any system reads the
 # programs of every Linux target. For macOS it needs lipo and otool, of Xcode's
@@ -94,10 +106,11 @@ check_mac() {
 	exit "$failed"
 }
 
-# check_windows PROCESSOR FORMAT MAJOR MINOR does all of it for Windows and ends
-# the script. The first two are the numbers that a program for TARGET has for
+# check_windows PROCESSOR FORMAT MAJOR MINOR [LISTS] does all of it for Windows
+# and ends the script. The first two are the numbers that a program for TARGET has for
 # its processor and for its form, 32-bit or 64-bit; the others are the version
-# of the oldest Windows that it must start on. The places of all that is read
+# of the oldest Windows that it must start on. LISTS is the folder with what
+# that Windows has, for a 32-bit program only. The places of all that is read
 # here are in Microsoft's "PE Format".
 check_windows() {
 	# Each is a part of every Windows 10. For the first three, the page of each
@@ -106,6 +119,15 @@ check_windows() {
 	# library that comes with every Windows (msys2.org/docs/environments).
 	# In small letters: Windows does not tell them from capital ones.
 	allowed="kernel32.dll ws2_32.dll iphlpapi.dll msvcrt.dll"
+	lists=${5-}
+	if [ -n "$lists" ]; then
+		allowed=
+		for list in "$lists"/*.txt; do
+			[ -s "$list" ] || die 1 "no lists of what Windows has in $lists"
+			list=${list##*/}
+			allowed="$allowed ${list%.txt}"
+		done
+	fi
 
 	# numbers BYTES COUNT PLACE prints that many numbers of so many bytes each.
 	numbers() {
@@ -138,18 +160,23 @@ check_windows() {
 	# shellcheck disable=SC2206
 	sections=($sections)
 
-	# bash forgets "set -e" inside $(...), where the next two are run.
-	# place ADDRESS prints where in the file that address in memory is.
-	place() {
-		set -e
+	# bash forgets "set -e" inside $(...), where the next four are run.
+	# section ADDRESS prints which section holds that address in memory.
+	section() {
 		for ((i = 0; i < count; i++)); do
 			start=${sections[i * 10 + 3]}
 			if [ "$1" -ge "$start" ] && [ "$1" -lt $((start + sections[i * 10 + 4])) ]; then
-				echo $(($1 - start + sections[i * 10 + 5]))
+				echo "$i"
 				return
 			fi
 		done
-		die 1 "$file has a table of libraries that cannot be found"
+		die 1 "$file has a table that cannot be found"
+	}
+	# place ADDRESS prints where in the file that address in memory is.
+	place() {
+		set -e
+		in=$(section "$1")
+		echo $(($1 - sections[in * 10 + 3] + sections[in * 10 + 5]))
 	}
 	# names TABLE STEP NAME prints the libraries of that table of tables' entry.
 	# A line of it is STEP bytes long, and the address of the name is at NAME.
@@ -165,6 +192,40 @@ check_windows() {
 			dd if="$file" bs=1 skip="$name" count=260 2>/dev/null | LC_ALL=C tr '\0' '\n' | LC_ALL=C sed -n 1p
 			line=$((line + $2))
 		done
+	}
+	# functions TABLE STEP NAME LIST prints each function of a 32-bit program's
+	# table, after its library in small letters. The first three are as for
+	# names; the address of the list of functions is at LIST. A function that is
+	# asked for by its number gets "number" for a name, which no list has. The
+	# section is read once and as a whole, since a start of od for each function
+	# takes long on Windows. All of the table must be in it.
+	functions() {
+		set -e
+		address=$(numbers 4 1 $((tables + $1 * 8)))
+		[ "$address" -ne 0 ] || return 0
+		in=$(section "$address")
+		start=${sections[in * 10 + 3]}
+		numbers 1 "${sections[in * 10 + 4]}" "${sections[in * 10 + 5]}" | tr ' ' '\n' |
+			LC_ALL=C awk -v start="$start" -v line="$address" -v step="$2" -v name="$3" -v list="$4" '
+				function byte(address) {
+					if (address < start || address >= start + NR) exit 1
+					return bytes[address - start]
+				}
+				function number(address) {
+					return byte(address) + 256 * (byte(address + 1) + 256 * (byte(address + 2) + 256 * byte(address + 3)))
+				}
+				function text(address,    all, one) {
+					while ((one = byte(address++)) != 0) all = all sprintf("%c", one)
+					return all
+				}
+				{ bytes[NR - 1] = $1 + 0 }
+				END {
+					for (; number(line + name) != 0; line += step) {
+						library = tolower(text(number(line + name)))
+						for (at = number(line + list); (wanted = number(at)) != 0; at += 4)
+							print library, (wanted >= 2147483648 ? "number" : text(wanted + 2))
+					}
+				}' || die 1 "$file has a table of functions that cannot be read"
 	}
 
 	failed=0
@@ -185,6 +246,35 @@ check_windows() {
 			failed=1
 		fi
 	done <<<"$libraries"
+
+	if [ -n "$lists" ]; then
+		wanted=$(functions 1 20 12 0)
+		[ -n "$wanted" ] || die 1 "$file names no function, and every Windows program needs one"
+		late=$(functions 13 32 4 16)
+		wanted=$wanted${late:+$'\n'$late}
+		for small in $allowed; do
+			lacks=$(sed -n "s/^$small //p" <<<"$wanted" | grep -vxF -f "$lists/$small.txt") || continue
+			for function in $lacks; do
+				echo "needs.sh: $file needs $function of $small, which Windows $3.$4 lacks" >&2
+			done
+			failed=1
+		done
+		# The C library of newer systems, also when it lies beside the program.
+		small=$(tr '[:upper:]' '[:lower:]' <<<"$libraries" | grep -E '^(ucrtbase|api-ms-win-crt-.*)\.dll$') || small=
+		if [ -n "$small" ]; then
+			echo "needs.sh: $file needs" $small "of the C library that Windows $3.$4 does not come with" >&2
+			failed=1
+		fi
+		# Go writes the first text into every program. The version of Go that it
+		# writes is the same for both Gos. The second is in the runtime of
+		# go-legacy-win7 only, in the part that starts a program on Windows 7,
+		# where the usual one stops.
+		if LC_ALL=C grep -aqF ' Go buildinf:' "$file" &&
+			! LC_ALL=C grep -aqF 'neither ProcessPrng nor RtlGenRandom found' "$file"; then
+			echo "needs.sh: $file was not built with go-legacy-win7, and the usual Go makes no programs for Windows 7" >&2
+			failed=1
+		fi
+	fi
 
 	if [ "$major" -gt "$3" ] || { [ "$major" -eq "$3" ] && [ "$minor" -gt "$4" ]; }; then
 		echo "needs.sh: $file needs Windows $major.$minor, and the oldest one that this program is for is $3.$4" >&2
@@ -249,6 +339,7 @@ linux/arm)
 darwin/arm64) check_mac arm64 ;;
 darwin/amd64) check_mac x86_64 ;;
 windows/amd64) check_windows 34404 523 10 0 ;;
+windows/386) check_windows 332 267 6 1 "$(dirname "$0")/windows7" ;;
 *) die 2 "does not know the target $target" ;;
 esac
 

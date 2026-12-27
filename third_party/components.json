@@ -62,7 +62,8 @@
       "sha256": "bdcc665766f3a53ab436b415bbdd4e07c968cf5d69235a7abf3618188761e702",
       "inside": ["pat"],
       "platforms": ["windows/386"],
-      "toolchain": true
+      "toolchain": true,
+      "note": "the Go toolchain that built the 32-bit Windows programs"
     }
   ]
 }

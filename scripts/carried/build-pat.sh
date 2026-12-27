@@ -9,16 +9,21 @@
 #
 #   pat           the program, pat.exe for Windows
 #   modules.txt   what is inside it besides libax25, which only the programs
-#                 for Linux have: Go's standard library and each Go module,
-#                 one on each line, with tabs between id, name, version,
-#                 licence, from, source and note
+#                 for Linux have: Go's standard library, except for
+#                 windows/386, and each Go module, one on each line, with tabs
+#                 between id, name, version, licence, from, source and note
 #   licenses/     the licence text of each of these, as ID.txt; a module's id
 #                 is its path, so its text lies in folders
 #
 # Pat is built by its own make.bash, without its tests. libax25 and Go come
 # from fetch.sh: libax25 as third_party/components.json has it, Go as go.json
-# has it. Go gets Pat's modules from the network and checks them against
-# Pat's go.sum. What is inside is read from the built program.
+# has it. Go gets Pat's modules from the network and checks them against Pat's
+# go.sum. What is inside is read from the built program.
+#
+# The program for windows/386 must start on Windows 7, which Go no longer
+# makes programs for. So it is built by go-legacy-win7, a changed Go of the
+# same version. That one is in third_party/components.json, since its library
+# becomes a part of Pat, and the list has it for x86-64 Linux only.
 #
 # For Windows Pat is built without cgo, as the Pat project's own release for
 # Windows is. None of its packages has C code there, so nothing of a C
@@ -53,15 +58,19 @@ case $target in
 windows/*) cgo=0 ;;
 esac
 
-go_list=$here/go.json
-go_version=$(jq -r .version "$go_list" | tr -d '\r')
 case "$(uname -s) $(uname -m)" in
 "Linux x86_64") machine=linux/amd64 ;;
 "Linux aarch64") machine=linux/arm64 ;;
 "Darwin arm64") machine=darwin/arm64 ;;
 *) die "knows no Go for this machine, $(uname -s) $(uname -m)" ;;
 esac
-bash "$here/fetch.sh" "$machine" "$work/go" "$go_list"
+go_version=$(jq -r .version "$here/go.json" | tr -d '\r')
+if [ "$target" = windows/386 ]; then
+	[ "$machine" = linux/amd64 ] || die "go-legacy-win7 is here for x86-64 Linux only, and this is $machine"
+	bash "$here/fetch.sh" go-legacy-win7 "$work/go"
+else
+	bash "$here/fetch.sh" "$machine" "$work/go" "$here/go.json"
+fi
 
 # What Go builds for goes into its settings file and not into the
 # environment: make.bash misreads CGO_ENABLED there. Without cgo set, Go
@@ -77,11 +86,12 @@ bash "$here/fetch.sh" "$machine" "$work/go" "$go_list"
 } >"$work/goenv"
 
 # Nothing of the builder's own Go settings, no other Go than this one, and
-# nothing kept outside the working folder.
+# nothing kept outside the working folder. With GOTOOLCHAIN=local the go
+# command never fetches another Go or changes to one, whatever a go.mod says.
 unset GOOS GOARCH GOARM GOROOT CGO_ENABLED CC TAGS
 export PATH="$work/go/bin:$PATH" GOENV="$work/goenv" GOFLAGS="" GOWORK=off GOTOOLCHAIN=local
 export GOPATH="$work/gopath" GOCACHE="$work/gocache" GOMODCACHE="$work/gopath/pkg/mod"
-[ "$(go env GOVERSION)" = "$go_version" ] || die "go.json names $go_version, but its archive holds $(go env GOVERSION)"
+[ "$(go env GOVERSION)" = "$go_version" ] || die "go.json names $go_version, but the Go that was fetched is $(go env GOVERSION)"
 
 case $target in
 linux/*)
@@ -135,11 +145,14 @@ inside() {
 # The first line is "FILE: VERSION".
 version=$(sed -n '1s/.*: //p' "$work/built")
 [ "$version" = "$go_version" ] || die "the program says it was built with $version, not $go_version"
-# Only this one file: the toolchain holds more than the library.
-mkdir "$work/library"
-cp "$work/go/LICENSE" "$work/library/LICENSE"
-inside go-standard-library "$version" "$work/library" "the Go toolchain $version, which built Pat" \
-	"https://go.dev/dl/$version.src.tar.gz"
+# go-legacy-win7 is in the list, so build.sh names it.
+if [ "$target" != windows/386 ]; then
+	# Only this one file: the toolchain holds more than the library.
+	mkdir "$work/library"
+	cp "$work/go/LICENSE" "$work/library/LICENSE"
+	inside go-standard-library "$version" "$work/library" "the Go toolchain $version, which built Pat" \
+		"https://go.dev/dl/$version.src.tar.gz"
+fi
 
 # A module that is replaced by another would be named wrongly here.
 if grep -q "$(printf '^\t=>')" "$work/built"; then

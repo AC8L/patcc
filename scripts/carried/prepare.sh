@@ -65,6 +65,7 @@ case $target in
 linux/amd64 | linux/arm64) ;;
 linux/arm) packages="$packages gcc-arm-linux-gnueabihf" ;;
 windows/amd64) packages="$packages gcc-mingw-w64-x86-64" ;;
+windows/386) packages="$packages gcc-mingw-w64-i686" ;;
 *) die "cannot prepare for $target yet" ;;
 esac
 

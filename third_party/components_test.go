@@ -98,6 +98,67 @@ func TestEveryNamedLicenceHasItsText(t *testing.T) {
 	}
 }
 
+// Go is named in three places: for patcc in the workflow, for the carried Pat
+// in go.json, and for the 32-bit Windows programs as go-legacy-win7, which
+// adds a number of its own to Go's version.
+func TestOneGoVersionEverywhere(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "scripts", "carried", "go.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list struct {
+		Version string `json:"version"`
+		Sources []struct {
+			ID      string `json:"id"`
+			Archive string `json:"archive"`
+		} `json:"sources"`
+	}
+	if err := json.Unmarshal(data, &list); err != nil {
+		t.Fatalf("go.json: %v", err)
+	}
+	want, ok := strings.CutPrefix(list.Version, "go")
+	if !ok || !regexp.MustCompile(`^\d+\.\d+\.\d+$`).MatchString(want) {
+		t.Fatalf("go.json: the version %q is not a whole Go version", list.Version)
+	}
+	for _, s := range list.Sources {
+		if !strings.Contains(s.Archive, "/"+list.Version+".") {
+			t.Errorf("go.json: the archive for %s is not %s: %s", s.ID, list.Version, s.Archive)
+		}
+	}
+
+	workflow, err := os.ReadFile(filepath.Join("..", ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := regexp.MustCompile(`(?m)^\s*go-version: "([^"]*)"$`).FindAllSubmatch(workflow, -1)
+	if uses := bytes.Count(workflow, []byte("uses: actions/setup-go@")); uses == 0 || len(set) != uses {
+		t.Errorf("the workflow uses actions/setup-go %d times and sets go-version %d times", uses, len(set))
+	}
+	for _, m := range set {
+		if string(m[1]) != want {
+			t.Errorf("the workflow sets Go %s, go.json has %s", m[1], want)
+		}
+	}
+
+	found := false
+	for _, s := range read(t) {
+		if s.ID != "go-legacy-win7" {
+			continue
+		}
+		found = true
+		version, _, _ := strings.Cut(s.Version, "-")
+		if version != want {
+			t.Errorf("go-legacy-win7 %s is Go %s, go.json has %s", s.Version, version, want)
+		}
+		if !strings.Contains(s.Archive, "/v"+s.Version+"/go-legacy-win7-"+s.Version+".") {
+			t.Errorf("the archive of go-legacy-win7 is not version %s: %s", s.Version, s.Archive)
+		}
+	}
+	if !found {
+		t.Error("components.json has no go-legacy-win7")
+	}
+}
+
 func TestEverySourceIsPinned(t *testing.T) {
 	sources := read(t)
 	ids := map[string]bool{}

@@ -63,7 +63,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.26"
+          go-version: "1.26.12"
 
       - name: Install Hamlib
         run: |
@@ -108,7 +108,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.26"
+          go-version: "1.26.12"
 
       - name: Install Hamlib (macOS)
         if: runner.os == 'macOS'
@@ -164,12 +164,12 @@ jobs:
       fail-fast: false
       # The system of Linux is Debian's image of Debian 11 of 2026-08-24, named
       # by its digest: a tag alone can be moved to another image. The 32-bit
-      # programs are compiled for the first Raspberry Pi
+      # programs for the Raspberry Pi are compiled for the first one
       # (scripts/carried/prepare.sh); no job runs them before check does. Nor
-      # those for Windows, which the same Debian's MinGW-w64 compiles. The
-      # system of macOS is the runner itself, by the name that stays with one
-      # macOS. Apple's compiler builds for both processors, so both are built
-      # on Apple silicon.
+      # those for Windows, which the same Debian's MinGW-w64 compiles, the
+      # 32-bit ones for Windows 7. The system of macOS is the runner itself, by
+      # the name that stays with one macOS. Apple's compiler builds for both
+      # processors, so both are built on Apple silicon.
       matrix:
         include:
           - name: Linux x86-64
@@ -200,6 +200,11 @@ jobs:
           - name: Windows x86-64
             goos: windows
             goarch: amd64
+            runner: ubuntu-latest
+            system: *debian11
+          - name: Windows 32-bit
+            goos: windows
+            goarch: "386"
             runner: ubuntu-latest
             system: *debian11
     steps:
@@ -247,8 +252,14 @@ jobs:
     needs: [changes, carried]
     if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
     runs-on: ubuntu-latest
+    # The go command must not fetch another Go or change to one, whatever a
+    # go.mod says.
+    env:
+      GOTOOLCHAIN: local
     strategy:
       fail-fast: false
+      # toolchain names the Go of third_party/components.json that builds patcc
+      # in place of the usual one, which makes no programs for Windows 7.
       matrix:
         include:
           - name: Raspberry Pi 64-bit
@@ -278,12 +289,23 @@ jobs:
           - name: Windows 32-bit
             goos: windows
             goarch: "386"
+            carries: true
+            toolchain: go-legacy-win7
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-go@v7
+        if: "!matrix.toolchain"
         with:
-          go-version: "1.26"
+          go-version: "1.26.12"
+
+      - name: Set up the Go for Windows 7
+        if: matrix.toolchain
+        env:
+          TOOLCHAIN: ${{ matrix.toolchain }}
+        run: |
+          bash scripts/carried/fetch.sh "$TOOLCHAIN" "$RUNNER_TEMP/$TOOLCHAIN"
+          echo "$RUNNER_TEMP/$TOOLCHAIN/bin" >> "$GITHUB_PATH"
 
       - uses: actions/download-artifact@v8
         if: matrix.carries
@@ -319,7 +341,12 @@ jobs:
           if [ "$GOOS" = windows ]; then program=patcc.exe; fi
 
           mkdir -p staging/man dist
+          echo "patcc is built by $(command -v go), of $(go env GOROOT)"
           go build -ldflags "-X github.com/AC8L/patcc/internal/cli.Build=$BUILD" -o "staging/$program" .
+          go version "staging/$program"
+          if [ "$GOOS" = windows ]; then
+            bash scripts/carried/needs.sh "staging/$program" "$GOOS/$GOARCH"
+          fi
           cp LICENSE staging/
           cp man/patcc.1 man/patcc-http.1 staging/man/
 
@@ -345,7 +372,9 @@ jobs:
   # There is no runner with macOS 12, so on macOS the programs run on the
   # runner's own macOS, and that they start on 12 rests on what needs.sh reads
   # in them. Those for Intel run under Rosetta. There is no runner with
-  # Windows 10 either: Windows Server 2022 is the nearest to it.
+  # Windows 10 either: Windows Server 2022 is the nearest to it. The 32-bit
+  # programs run there too. That they start on Windows 7 rests on what needs.sh
+  # reads in them, and on a person who tries it (CHECKLIST.md).
   check:
     name: check (${{ matrix.name }})
     needs: [changes, build]
@@ -383,6 +412,10 @@ jobs:
           - name: Windows x86-64
             goos: windows
             goarch: amd64
+            runner: windows-2022
+          - name: Windows 32-bit
+            goos: windows
+            goarch: "386"
             runner: windows-2022
     defaults:
       run:

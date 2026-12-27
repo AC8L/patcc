@@ -16,9 +16,10 @@
 #
 # The workflow names the image by its digest, so that it is always the same.
 #
-# For Windows it is the same Debian, on either machine: its MinGW-w64
-# compiler builds the Hamlibs, and Go builds Pat. The Hamlib project builds
-# its own releases for Windows in the same way, with a newer Debian.
+# For Windows it is the same Debian, on either machine, but for windows/386 on
+# an x86-64 one only (build-pat.sh): its MinGW-w64 compiler builds the Hamlibs,
+# and Go builds Pat. The Hamlib project builds its own releases for Windows with
+# the same kind of compiler, of a newer Debian.
 #
 # For macOS that is a Mac with Apple silicon, for both targets: Apple's
 # compiler builds for the other processor as well. prepare.sh installs the
@@ -148,7 +149,8 @@ jq --rawfile modules "$work/pat/modules.txt" --arg target "$target" --arg progra
 		id: $id,
 		name,
 		version,
-		from: (if .archive then "the source archive of release \(.version)"
+		from: (if .toolchain then "release \(.version), the archive for x86-64 Linux"
+			elif .archive then "the source archive of release \(.version)"
 			else "commit \(.commit[:10]) (\(.ref)) of \(.git)" end),
 		licence,
 		source: (.archive // "\(.git)/tree/\(.commit)"),

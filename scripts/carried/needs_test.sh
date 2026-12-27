@@ -188,8 +188,53 @@ if [ -n "$windows" ]; then
 	for ((place = 8; place < size; place += 2)); do put "$tmp/padded.exe" $((first + place)) 0; done
 	expect 1 "cannot be loaded at another address" "$tmp/padded.exe" windows/amd64 "a program whose table names no address fails"
 
-	build_windows "$windows32" small.exe 'int start(void) { return 0; }' -Wl,-e,_start
+	# The 32-bit program is for Windows 7, so the functions that it asks for
+	# count too.
+	# build_small NAME LIBRARY FUNCTION ARGUMENT... compiles a program that asks
+	# for that function of that library.
+	build_small() {
+		program=$1
+		small=$2
+		wanted=$3
+		shift 3
+		mkdir -p "$tmp/lib32"
+		build_windows "$windows32" "lib32/$small" "__declspec(dllexport) int $wanted(void) { return 0; }" \
+			-shared -Wl,-e,"_$wanted" -Wl,--out-implib,"$tmp/lib32/$small.a"
+		build_windows "$windows32" "$program" "__declspec(dllimport) int $wanted(void); int start(void);
+			int (*volatile address)(void) = start; int start(void) { return address != start || $wanted(); }" \
+			$movable -Wl,-e,_start "$tmp/lib32/$small.a" "$@"
+	}
+	seven="-Wl,--major-subsystem-version=6 -Wl,--minor-subsystem-version=1"
+	# The options are several words.
+	# shellcheck disable=SC2086
+	{
+		build_small small.exe KERNEL32.dll GetTickCount64 $seven
+		build_small eight.exe KERNEL32.dll GetSystemTimePreciseAsFileTime $seven
+		build_small unknown.exe winmm.dll timeGetTime $seven
+		build_small runtime.exe ucrtbase.dll malloc $seven
+		build_small sets.exe api-ms-win-crt-heap-l1-1-0.dll malloc $seven
+	}
+	build_small later.exe KERNEL32.dll GetTickCount64 -Wl,--major-subsystem-version=6 -Wl,--minor-subsystem-version=2
 	expect 1 "not a program for windows/amd64" "$tmp/small.exe" windows/amd64 "a 32-bit program for Windows is not a 64-bit one"
+	expect 1 "not a program for windows/386" "$tmp/plain.exe" windows/386 "a 64-bit program for Windows is not a 32-bit one"
+	expect 0 KERNEL32.dll "$tmp/small.exe" windows/386 "a program that needs only what Windows 7 has passes"
+	expect 1 "GetSystemTimePreciseAsFileTime of kernel32.dll" "$tmp/eight.exe" windows/386 "a program that needs a function of Windows 8 fails and names it"
+	expect 1 "needs winmm.dll" "$tmp/unknown.exe" windows/386 "a library whose functions are not listed fails and is named"
+	expect 1 "needs Windows 6.2" "$tmp/later.exe" windows/386 "a program for Windows 8 fails and names it"
+	# Beside the program, where another library would pass.
+	mkdir "$tmp/runtimes"
+	cp "$tmp/runtime.exe" "$tmp/sets.exe" "$tmp/lib32/ucrtbase.dll" "$tmp/lib32/api-ms-win-crt-heap-l1-1-0.dll" "$tmp/runtimes"
+	expect 1 "needs ucrtbase.dll" "$tmp/runtimes/runtime.exe" windows/386 "a program that needs the newer C library fails and names it"
+	expect 1 "needs api-ms-win-crt-heap-l1-1-0.dll" "$tmp/runtimes/sets.exe" windows/386 "a program that needs a part of the newer C library fails too"
+	header=$(number "$tmp/small.exe" 4 60)
+	cp "$tmp/small.exe" "$tmp/fixed32.exe"
+	put "$tmp/fixed32.exe" $((header + 24 + 70)) $(($(number "$tmp/small.exe" 2 $((header + 24 + 70))) & ~64))
+	expect 1 "does not let Windows choose its address" "$tmp/fixed32.exe" windows/386 "a 32-bit program without address randomisation fails"
+	# Texts that Go and its version for Windows 7 leave in every program.
+	{ cat "$tmp/small.exe" && printf ' Go buildinf:'; } >"$tmp/go.exe"
+	expect 1 "was not built with go-legacy-win7" "$tmp/go.exe" windows/386 "a program of the usual Go fails"
+	{ cat "$tmp/go.exe" && printf 'neither ProcessPrng nor RtlGenRandom found'; } >"$tmp/legacy.exe"
+	expect 0 KERNEL32.dll "$tmp/legacy.exe" windows/386 "a program of the Go for Windows 7 passes"
 	head -c 600 "$tmp/plain.exe" >"$tmp/cut.exe"
 	expect 1 "cut.exe" "$tmp/cut.exe" windows/amd64 "a program for Windows that ends too early fails"
 	build_windows "$windows" object.o 'int start(void) { return 0; }' -c

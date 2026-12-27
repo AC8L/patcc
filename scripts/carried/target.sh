@@ -17,6 +17,7 @@ linux/arm) host=arm-raspbian-linux-gnueabihf ;;
 darwin/arm64) host="" ;;
 darwin/amd64) host=x86_64-apple-darwin ;;
 windows/amd64) host=x86_64-w64-mingw32 ;;
+windows/386) host=i686-w64-mingw32 ;;
 *) die "cannot build for $target yet" ;;
 esac
 exe=""
@@ -36,12 +37,13 @@ darwin/*)
 	cc="clang -arch $([ "$target" = darwin/amd64 ] && echo x86_64 || echo arm64) -isysroot $sdk"
 	cc="$cc -mmacosx-version-min=12.0 -Werror=unguarded-availability-new"
 	;;
-windows/amd64)
+windows/*)
 	exe=.exe
 	tools=$host-
-	# The oldest Windows that the program is for, here Windows 10. Debian 11's
-	# MinGW-w64 would take that of 2003, and its headers would hide what came
-	# later, which the Hamlib for the TX-500MP needs.
-	cc="${tools}gcc -D_WIN32_WINNT=0x0A00"
+	# The oldest Windows that the program is for, Windows 10 for a 64-bit one
+	# and Windows 7 for a 32-bit one. Debian 11's MinGW-w64 would take that of
+	# 2003, and its headers would hide what came later, which the Hamlib for the
+	# TX-500MP needs. Its C library is msvcrt.dll, which every Windows has.
+	cc="${tools}gcc -D_WIN32_WINNT=$([ "$target" = windows/386 ] && echo 0x0601 || echo 0x0A00)"
 	;;
 esac
