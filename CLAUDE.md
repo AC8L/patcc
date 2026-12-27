@@ -37,6 +37,54 @@ Run the first three before every commit. The tests use the installed Hamlib if t
 `TestRealPat` in `internal/service` runs only if `PATCC_TEST_PAT_BIN` names a `pat` program. Build that one
 from Pat's source for the test. It gets its own config, folders, log and port.
 
+## Builds and releases
+
+The workflow `.github/workflows/ci.yml` builds on GitHub. `scripts/ci-mode.sh` chooses the build of each run.
+
+| What runs it | Build |
+| --- | --- |
+| Push to a working branch (any but `v1` and `main`) | Quick check, on Linux: the script tests, `gofmt`, `go vet`, `go test` |
+| Push to `v1` | Full draft build; nothing if what `v1` adds to `main` is documentation only |
+| Push to `main`, as by a merge | Release if the push changes `VERSION`; otherwise nothing |
+| Pull request to `main` from `v1` | Nothing: the push to `v1` has built the commit |
+| Pull request to `main` from another branch, or from a fork | Full draft build; nothing if it is documentation only |
+| Run by hand (`workflow_dispatch`) | Full draft build |
+
+The full build tests on macOS, Linux and Windows and packs an archive for each of seven systems. A draft
+build's archives stay with the run for 7 days. Its program says `<VERSION>-draft.<run number>`, a release's
+says `<VERSION>`, and one built by hand says `<VERSION>-dev`.
+
+**Documentation only** is this list and nothing else: `README.md`, `CHECKLIST.md`, `CLAUDE.md` and
+`.gitignore` at the top of the repository, and everything under `docs/`. A change to anything that ends up in
+the program or in the archives is not documentation only, and that takes in `README.md`, the pages in `man/`
+and `LICENSE`. `README.md` is both: it is packed into the archives, but a change to it alone starts no build,
+and it reaches the archives with the next build. When the answer is not clear, the build runs.
+
+**A release** is made only by a merge to `main` that changes `VERSION`, so raise it. The tag is `v<VERSION>`
+and must not exist yet; if it does, the release fails and the tag is not moved. A version that holds `alpha`,
+`beta` or `rc` is marked as a pre-release. To try the release step, run the workflow by hand with
+`trial_release` ticked: it makes a draft release with the tag `trial-<run number>`.
+
+**`gate` is the one check that `main` requires.** It passes when each of the other jobs, the release
+apart, succeeded or was skipped. The job carries the name `gate` only in the run that decides about the commit for
+`main`: the push to `v1`, or a pull request to `main` from any other branch, a fork's `v1` included.
+Elsewhere it is named `gate (not for main)`.
+
+Two steps are the owner's, on GitHub, and not a session's: create the branch `v1` from `main`, and require the
+check `gate` in the protection of `main`. Until then the rules run but nothing enforces them.
+
+The scripts of these rules, each with its test:
+
+| Script | What it does | Test |
+| --- | --- | --- |
+| `scripts/ci-mode.sh` | Chooses the build | `scripts/ci-mode_test.sh` |
+| `scripts/docs-only.sh` | Says whether changed paths are documentation only | `scripts/docs-only_test.sh` |
+| `scripts/release-tag.sh` | Gives a release's tag, and fails if it exists | `scripts/release-tag_test.sh` |
+| `scripts/release-notes.sh` | Writes a release's notes | `scripts/release-notes_test.sh` |
+
+Run a test with `bash`, as `bash scripts/ci-mode_test.sh`. The quick check and the Linux tests of the full
+build run all of them.
+
 ## Layout
 
 `main.go` only calls `internal/cli`. `patcc http` runs the service; the commands that work with radios and Pat
