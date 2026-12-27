@@ -58,14 +58,23 @@ func newHamlibUse(origin, dir string) hamlibUse {
 // the one for every other model. It is nil when there is neither. The caller
 // holds mu.
 func (s *Service) use(model int) *hamlibUse {
-	var general *hamlibUse
-	for i := range s.hamlibs {
-		u := &s.hamlibs[i]
+	i := serving(len(s.hamlibs), func(i int) []int { return s.hamlibs[i].view.Only }, model)
+	if i < 0 {
+		return nil
+	}
+	return &s.hamlibs[i]
+}
+
+// serving is which of n Hamlibs runs a model, only(i) being the models that the
+// i-th alone serves, and -1 when none does.
+func serving(n int, only func(int) []int, model int) int {
+	general := -1
+	for i := range n {
 		switch {
-		case slices.Contains(u.view.Only, model):
-			return u
-		case len(u.view.Only) == 0:
-			general = u
+		case slices.Contains(only(i), model):
+			return i
+		case len(only(i)) == 0:
+			general = i
 		}
 	}
 	return general
@@ -171,29 +180,53 @@ func (s *Service) CarriedDir() string {
 	return ""
 }
 
-func (s *Service) carriedRoot() string { return filepath.Join(s.o.StateDir, carriedName) }
+// CarriedRoot is the folder below patcc's state folder that the carried programs
+// are unpacked into, each set in a folder named by its ID.
+func CarriedRoot(stateDir string) string { return filepath.Join(stateDir, carriedName) }
+
+func (s *Service) carriedRoot() string { return CarriedRoot(s.o.StateDir) }
 
 func (s *Service) carriedSetDir() string { return filepath.Join(s.carriedRoot(), s.o.Carried.ID()) }
 
-// Models lists the radio models that can be chosen: those of the Hamlib for
-// every other model and, from each Hamlib that serves some alone, those. Its
-// own stand-ins are listed only when showTest is set.
-func (s *Service) Models(showTest bool) []hamlib.Model {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// ModelList is what one Hamlib lists, and the models that it alone serves;
+// with none, it serves every other model.
+type ModelList struct {
+	Only   []int
+	Models []hamlib.Model
+}
+
+// MergeModels is the one list of several Hamlibs: each model as the Hamlib that
+// runs it lists it, and not at all when that one does not. Hamlib's own
+// stand-ins are listed only when showTest is set.
+func MergeModels(lists []ModelList, showTest bool) []hamlib.Model {
 	models := []hamlib.Model{}
-	for i := range s.hamlibs {
-		u := &s.hamlibs[i]
-		for _, m := range u.models {
-			// s.use says whose this number is, so that no other Hamlib's name
-			// of it is listed.
-			if s.use(m.ID) == u && (showTest || !hamlib.IsTest(m)) {
+	only := func(i int) []int { return lists[i].Only }
+	for i, list := range lists {
+		for _, m := range list.Models {
+			if serving(len(lists), only, m.ID) == i && (showTest || !hamlib.IsTest(m)) {
 				models = append(models, m)
 			}
 		}
 	}
 	hamlib.SortModels(models)
 	return models
+}
+
+// Models lists the radio models that can be chosen, merged by MergeModels from
+// the Hamlibs in use.
+func (s *Service) Models(showTest bool) []hamlib.Model {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	lists := make([]ModelList, len(s.hamlibs))
+	for i, u := range s.hamlibs {
+		lists[i] = ModelList{Only: u.view.Only, Models: u.models}
+	}
+	return MergeModels(lists, showTest)
+}
+
+// Components are the third-party components that patcc carries. It is never nil.
+func (s *Service) Components() []carried.Component {
+	return append([]carried.Component{}, s.o.Carried.Manifest().Components...)
 }
 
 // RescanHamlib looks for Hamlib again and starts the radios that were waiting
@@ -223,7 +256,7 @@ func (s *Service) findHamlib(ctx context.Context) error {
 	}
 
 	var uses []hamlibUse
-	switch components := s.carriedHamlibs(); {
+	switch components := CarriedHamlibs(s.o.Carried); {
 	case dir != "": // whether or not it can be used: there is no falling back
 		uses = []hamlibUse{s.readHamlib(ctx, newHamlibUse(originFolder, dir), dir)}
 	case len(components) > 0:
@@ -246,17 +279,18 @@ func (s *Service) findHamlib(ctx context.Context) error {
 	return nil
 }
 
-// carriedHamlibs are the carried components that are a Hamlib: those with both
+// CarriedHamlibs are the carried components that are a Hamlib: those with both
 // of its programs.
-func (s *Service) carriedHamlibs() []carried.Component {
+func CarriedHamlibs(set carried.Set) []carried.Component {
 	has := func(component, program string) bool {
 		if runtime.GOOS == "windows" {
 			program += ".exe"
 		}
-		return s.o.Carried.Path(s.carriedRoot(), component+"/"+program) != ""
+		// Path is "" for a file that is not carried, whatever the root.
+		return set.Path("", component+"/"+program) != ""
 	}
 	var hamlibs []carried.Component
-	for _, c := range s.o.Carried.Manifest().Components {
+	for _, c := range set.Manifest().Components {
 		if has(c.ID, "rigctld") && has(c.ID, "rigctl") {
 			hamlibs = append(hamlibs, c)
 		}

@@ -57,6 +57,13 @@ whether it is ready, whether it is a rig in Pat, and its frequency.`,
 those whose maker or name contains it. "patcc add --model" takes the number,
 or text from the name. It works without the service too.`,
 
+	"components": `Names the third-party programs that are inside this patcc: the version of
+each, what it was built from, its licence and where its source is, what is
+part of it, and the folder they are unpacked into. It works without the
+service and unpacks nothing. --json prints the list as JSON.
+
+A patcc built from source carries none.`,
+
 	"ports": `Lists the serial ports of this machine by name. It opens none of them. It
 works without the service too.`,
 

@@ -41,31 +41,10 @@ func standIns(t *testing.T) (main, extra testkit.Hamlib) {
 // "hamlib-tx500mp", the second serving models alone.
 func carrying(t *testing.T, main, extra testkit.Hamlib, models ...int) carried.Set {
 	t.Helper()
-	m := carried.Manifest{Components: []carried.Component{
+	return testkit.Carried(t, []carried.Component{
 		{ID: "hamlib", Name: "Hamlib"},
 		{ID: "hamlib-tx500mp", Name: "Hamlib for the Lab599 TX-500MP", Note: "a build of a test", Models: models},
-	}}
-	files := map[string]string{}
-	for i, h := range []testkit.Hamlib{main, extra} {
-		entries, err := os.ReadDir(h.Dir) // the programs and what they need
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, e := range entries {
-			path := m.Components[i].ID + "/" + e.Name()
-			m.Files = append(m.Files, carried.File{Path: path})
-			files[path] = filepath.Join(h.Dir, e.Name())
-		}
-	}
-	dir := t.TempDir()
-	if err := carried.Pack(dir, m, files); err != nil {
-		t.Fatal(err)
-	}
-	set, err := carried.Open(os.DirFS(dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return set
+	}, main.Dir, extra.Dir)
 }
 
 // carryingOptions are the options of a service that carries the stand-ins and

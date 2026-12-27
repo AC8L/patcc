@@ -1,6 +1,7 @@
 // Package testkit holds the stand-ins that tests of several packages share: a
-// pretend Hamlib, a pretend Pat and the options of a Service that reaches only
-// these. It is imported by tests only.
+// pretend Hamlib, a pretend Pat (as a server and as a program), a set of them
+// packed as patcc carries programs, and the options of a Service that reaches
+// only these. It is imported by tests only.
 //
 // The pretend Hamlib is the test binary itself, run under the names of Hamlib's
 // programs, so a package that uses it calls Main from its TestMain, or StandIn
@@ -21,6 +22,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AC8L/patcc/internal/carried"
 )
 
 // The ways in which the stand-in rigctld behaves.
@@ -41,9 +44,9 @@ const (
 const notesName = "testkit.json"
 
 type notes struct {
-	Runs     string   // file to which rigctld adds its arguments when run
+	Runs     string   // file to which rigctld adds its arguments when run, and pat its XDG variables
 	Commands string   // file to which rigctld adds each command it gets
-	Version  string   // what rigctld says after "Hamlib"
+	Version  string   // what rigctld says after "Hamlib", and pat after "Pat v"
 	Models   []string // lines that rigctl lists as well
 	Broken   string   // what rigctl says before it fails; "" to list its models
 }
@@ -101,8 +104,21 @@ func standInAs() {
 	case "rigctld":
 		rigctld(n)
 		os.Exit(0)
+	case "pat":
+		if !slices.Equal(os.Args[1:], []string{"version"}) {
+			fmt.Fprintln(os.Stderr, "the stand-in for pat only knows \"version\"")
+			os.Exit(2)
+		}
+		for _, name := range xdgVariables {
+			addLine(n.Runs, name+"="+os.Getenv(name))
+		}
+		fmt.Printf("Pat v%s (stub)\n", n.Version)
+		os.Exit(0)
 	}
 }
+
+// xdgVariables say where Pat keeps its files.
+var xdgVariables = []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"}
 
 func rigctld(n notes) {
 	args := os.Args[1:]
@@ -254,6 +270,57 @@ func (h Hamlib) Runs(t testing.TB) []string { return readLines(t, h.notes.Runs) 
 
 // Commands are the commands the stand-ins for rigctld have got.
 func (h Hamlib) Commands(t testing.TB) []string { return readLines(t, h.notes.Commands) }
+
+// PatProgram is a folder with a stand-in for the program pat that answers
+// "pat version" and nothing else.
+type PatProgram struct {
+	Dir   string
+	notes notes
+}
+
+// NewPatProgram makes a pat that names itself "Pat v" and then version.
+func NewPatProgram(t testing.TB, version string) PatProgram {
+	t.Helper()
+	p := PatProgram{Dir: t.TempDir(), notes: notes{Runs: filepath.Join(t.TempDir(), "runs"), Version: version}}
+	standIn(t, p.Dir, "pat")
+	Hamlib{Dir: p.Dir, notes: p.notes}.writeNotes(t)
+	return p
+}
+
+// Env is what each "pat version" was given of the XDG variables, a line
+// "NAME=value" for each.
+func (p PatProgram) Env(t testing.TB) []string { return readLines(t, p.notes.Runs) }
+
+// Carried packs a set of carried programs and opens it: the files of dirs[i],
+// all of them, are those of components[i], and "" gives a component none.
+func Carried(t testing.TB, components []carried.Component, dirs ...string) carried.Set {
+	t.Helper()
+	m := carried.Manifest{Components: components}
+	files := map[string]string{}
+	for i, dir := range dirs {
+		if dir == "" {
+			continue
+		}
+		entries, err := os.ReadDir(dir) // the programs and what they need
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			path := components[i].ID + "/" + e.Name()
+			m.Files = append(m.Files, carried.File{Path: path})
+			files[path] = filepath.Join(dir, e.Name())
+		}
+	}
+	payload := t.TempDir()
+	if err := carried.Pack(payload, m, files); err != nil {
+		t.Fatal(err)
+	}
+	set, err := carried.Open(os.DirFS(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set
+}
 
 // standIn puts the test binary into dir under the name of the program that it
 // stands in for.

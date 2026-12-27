@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AC8L/patcc/internal/carried"
 	"github.com/AC8L/patcc/internal/fakepat"
 	"github.com/AC8L/patcc/internal/httpapi"
 	"github.com/AC8L/patcc/internal/patapi"
@@ -157,7 +158,8 @@ func TestStateShape(t *testing.T) {
 	a := newAPI(t, testkit.RigOK, `{}`, nil)
 	eventually(t, func() bool { return a.state().Pat.Reachable })
 	data := a.into(200, "GET", "/api/state", "", nil)
-	if got, want := keys(t, data), []string{"hamlib", "log_error", "open_to_network", "pat", "radios", "version"}; !slices.Equal(got, want) {
+	if got, want := keys(t, data), []string{"carried_dir", "components", "hamlib", "hamlibs", "log_error",
+		"open_to_network", "pat", "radios", "version"}; !slices.Equal(got, want) {
 		t.Errorf("keys %v, want %v", got, want)
 	}
 	for _, want := range []string{`"version":"test"`, `"radios":[]`, `"other_rigs":[]`, `"output":[]`, `"log_error":""`} {
@@ -576,4 +578,53 @@ func TestStop(t *testing.T) {
 		t.Fatal("not asked to stop")
 	}
 	a.refused(404, "not_found", "GET", "/api/stop", "")
+}
+
+func TestStateNamesHamlibsAndComponents(t *testing.T) {
+	type full struct {
+		Hamlibs    []service.HamlibView
+		Components []carried.Component
+		CarriedDir string `json:"carried_dir"`
+		Radios     []service.RadioView
+	}
+
+	// A source build: one Hamlib, and nothing carried.
+	a := newAPI(t, testkit.RigOK, "{}", nil)
+	var s full
+	data := a.into(200, "GET", "/api/state", "", &s)
+	if len(s.Hamlibs) != 1 || s.Hamlibs[0].Origin != "folder" || s.Hamlibs[0].Dir != a.hamlib.Dir ||
+		!strings.Contains(data, `"components":[]`) || !strings.Contains(data, `"carried_dir":""`) {
+		t.Errorf("state = %s", data)
+	}
+
+	main := testkit.NewHamlib(t, testkit.RigOK)
+	set := testkit.Carried(t, []carried.Component{
+		{ID: "hamlib", Name: "Hamlib", Version: "9.9.9"},
+		{ID: "lib", Name: "libusb", Inside: "hamlib"},
+	}, main.Dir)
+	a = newAPI(t, testkit.RigOK, "{}", func(o *service.Options) {
+		env := o.Env
+		o.Env = func(name string) string {
+			if name == "PATCC_HAMLIB_DIR" {
+				return ""
+			}
+			return env(name)
+		}
+		o.Carried = set
+	})
+	a.into(201, "POST", "/api/radios", dummy("D"), nil)
+	a.into(200, "GET", "/api/state", "", &s)
+	dir := filepath.Join(a.o.StateDir, "carried", set.ID())
+	if len(s.Hamlibs) != 1 || s.Hamlibs[0].Origin != "carried" || s.Hamlibs[0].Dir != filepath.Join(dir, "hamlib") {
+		t.Errorf("hamlibs = %+v", s.Hamlibs)
+	}
+	if len(s.Components) != 2 || s.Components[0].Version != "9.9.9" || s.Components[1].Inside != "hamlib" {
+		t.Errorf("components = %+v", s.Components)
+	}
+	if s.CarriedDir != dir {
+		t.Errorf("carried_dir = %q, want %q", s.CarriedDir, dir)
+	}
+	if len(s.Radios) != 1 || s.Radios[0].Hamlib != "Hamlib" {
+		t.Errorf("radios = %+v", s.Radios)
+	}
 }

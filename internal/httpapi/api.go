@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/AC8L/patcc/internal/carried"
 	"github.com/AC8L/patcc/internal/eventlog"
 	"github.com/AC8L/patcc/internal/service"
 	"github.com/AC8L/patcc/internal/store"
@@ -34,12 +35,15 @@ type server struct {
 }
 
 type state struct {
-	Version       string              `json:"version"`
-	Hamlib        hamlibState         `json:"hamlib"`
-	Pat           service.PatView     `json:"pat"`
-	Radios        []service.RadioView `json:"radios"`
-	OpenToNetwork bool                `json:"open_to_network"`
-	LogError      string              `json:"log_error"`
+	Version       string               `json:"version"`
+	Hamlib        hamlibState          `json:"hamlib"`
+	Hamlibs       []service.HamlibView `json:"hamlibs"`
+	Components    []carried.Component  `json:"components"`
+	CarriedDir    string               `json:"carried_dir"`
+	Pat           service.PatView      `json:"pat"`
+	Radios        []service.RadioView  `json:"radios"`
+	OpenToNetwork bool                 `json:"open_to_network"`
+	LogError      string               `json:"log_error"`
 }
 
 type hamlibState struct {
@@ -162,6 +166,9 @@ func (s server) state(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, state{
 		Version:       s.version,
 		Hamlib:        s.hamlib(),
+		Hamlibs:       s.svc.Hamlibs(),
+		Components:    s.svc.Components(),
+		CarriedDir:    s.svc.CarriedDir(),
 		Pat:           s.svc.Pat(),
 		Radios:        s.svc.Radios(),
 		OpenToNetwork: openToNetwork(s.svc.ListenAddr()),
