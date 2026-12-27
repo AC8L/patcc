@@ -288,6 +288,19 @@ func eventually(t *testing.T, limit time.Duration, ok func() bool) {
 	}
 }
 
+// listening waits until a program takes connections at the address.
+func listening(t *testing.T, addr string) {
+	t.Helper()
+	eventually(t, 5*time.Second, func() bool {
+		conn, err := net.DialTimeout("tcp", addr, time.Second)
+		if err != nil {
+			return false
+		}
+		conn.Close()
+		return true
+	})
+}
+
 func get(t *testing.T, s *Service, name string) RadioView {
 	t.Helper()
 	for _, r := range s.Radios() {

@@ -1041,9 +1041,13 @@ func TestCloseDuringStop(t *testing.T) {
 	s := newSvc(t, dir)
 	add(t, s, dummy("QMX+"))
 	eventually(t, 5*time.Second, func() bool { return logged(s, "QMX+", "rigctld started") == 1 })
+	// The stop is slow only once the rigctld takes connections: until then
+	// the question about keying is refused at once and the stop is over
+	// before Close is called.
+	listening(t, get(t, s, "QMX+").Address)
 	off := make(chan struct{})
 	go func() { s.SetOn("QMX+", false, true); close(off) }()
-	eventually(t, 5*time.Second, func() bool { return logged(s, "QMX+", "switched off") == 1 })
+	eventually(t, 5*time.Second, func() bool { return logged(s, "QMX+", "switched off") >= 1 })
 	closed := make(chan struct{})
 	go func() { s.Close(); s.Close(); close(closed) }()
 	select {
