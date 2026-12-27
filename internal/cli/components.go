@@ -88,7 +88,7 @@ func printComponent(env *Env, set carried.Set, c carried.Component, indent strin
 const checkTimeout = 10 * time.Second
 
 // runCarriedCheck is for the build service: it runs what this patcc carries and
-// says where that is not what the manifest says.
+// says where that is not what the manifest says. Carrying nothing is a failure.
 func runCarriedCheck(env *Env, args []string) int {
 	if len(args) != 0 {
 		fmt.Fprintln(env.Stderr, "usage: patcc carried-check")
@@ -99,10 +99,11 @@ func runCarriedCheck(env *Env, args []string) int {
 		fmt.Fprintln(env.Stderr, err)
 		return exitFailed
 	}
-	// Components without any file are not nothing: their programs are missing.
+	// The build service checks only a patcc that should carry programs. Components
+	// without any file are not nothing: their programs are missing.
 	if len(set.Manifest().Components) == 0 {
-		fmt.Fprintln(env.Stdout, carriesNothing)
-		return exitDone
+		fmt.Fprintln(env.Stderr, carriesNothing)
+		return exitFailed
 	}
 	problems := checkCarried(set)
 	for _, problem := range problems {

@@ -30,7 +30,8 @@ target=$2
 case $target in
 linux/amd64)
 	format=elf64-x86-64
-	allowed="libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 librt.so.1 ld-linux-x86-64.so.2"
+	# All of them are glibc itself, so no system has one without the others.
+	allowed="libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 libresolv.so.2 librt.so.1 ld-linux-x86-64.so.2"
 	;;
 *) die 2 "does not know the target $target" ;;
 esac

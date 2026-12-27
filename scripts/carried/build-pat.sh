@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Builds pat from its source for one platform, as Pat's own make.bash does.
+#
+# Usage: build-pat.sh SRC TARGET OUT
+#
+# SRC is a checkout of Pat, as fetch.sh leaves it. Pat is built inside it: no
+# file of the source is changed, but the build adds the program. TARGET is
+# the platform, and this must run on the build system for it. OUT gets
+#
+#   pat           the program
+#   modules.txt   what is inside it besides libax25: Go's standard library
+#                 and each Go module, one on each line, with tabs between id,
+#                 name, version, licence, from, source and note
+#   licenses/     the licence text of each of these, as ID.txt; a module's id
+#                 is its path, so its text lies in folders
+#
+# Pat is built by its own make.bash, without its tests. libax25 and Go come
+# from fetch.sh: libax25 as third_party/components.json has it, Go as go.json
+# has it. Go gets Pat's modules from the network and checks them against
+# Pat's go.sum. What is inside is read from the built program.
+#
+# It fails when Pat does not build, when the program is not the one that was
+# asked for, when it needs something that a fresh system of that kind lacks,
+# and when the licence of a module is not known (licence.sh).
+
+set -euo pipefail
+
+die() {
+	echo "build-pat.sh: $*" >&2
+	exit 1
+}
+
+[ $# -eq 3 ] || die "usage: build-pat.sh SRC TARGET OUT"
+here=$(cd "$(dirname "$0")" && pwd)
+target=$2
+case $target in
+linux/amd64) ;;
+*) die "cannot build for $target yet" ;;
+esac
+[ -f "$1/make.bash" ] || die "no source of Pat at $1"
+src=$(cd "$1" && pwd)
+mkdir -p "$3"
+out=$(cd "$3" && pwd)
+
+work=$(mktemp -d)
+# Go makes its module folders read-only.
+trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
+
+go_list=$here/go.json
+go_version=$(jq -r .version "$go_list" | tr -d '\r')
+bash "$here/fetch.sh" "$target" "$work/go" "$go_list"
+
+# Nothing of the builder's own Go settings, no other Go than this one, and
+# nothing kept outside the working folder.
+unset GOOS GOARCH GOROOT CGO_ENABLED TAGS
+export PATH="$work/go/bin:$PATH" GOENV=off GOFLAGS="" GOWORK=off GOTOOLCHAIN=local
+export GOPATH="$work/gopath" GOCACHE="$work/gocache" GOMODCACHE="$work/gopath/pkg/mod"
+[ "$(go env GOVERSION)" = "$go_version" ] || die "go.json names $go_version, but its archive holds $(go env GOVERSION)"
+
+# As "make.bash libax25" builds it.
+bash "$here/fetch.sh" libax25 "$work/libax25"
+(cd "$work/libax25" && ./configure --prefix=/ && make)
+
+# With CGO_LDFLAGS set, make.bash links that library in and asks for no other.
+(
+	cd "$src"
+	SKIP_TESTS=1 CGO_CFLAGS="-I$work/libax25" CGO_LDFLAGS="$work/libax25/.libs/libax25.a" bash make.bash
+)
+program=$src/pat
+
+# make.bash goes on without libax25 when something is missing.
+go version -m "$program" | tr -d '\r' >"$work/built"
+has() {
+	grep -qxF "$(printf '\tbuild\t%s' "$1")" "$work/built" || die "the program was not built with $1"
+}
+has "-tags=static,libax25"
+has "CGO_ENABLED=1"
+has "vcs.revision=$(git -C "$src" rev-parse HEAD)"
+has "vcs.modified=false"
+go tool nm "$program" >"$work/symbols"
+grep -q ' T ax25_aton$' "$work/symbols" || die "libax25 did not get into the program"
+bash "$here/needs.sh" "$program" "$target"
+
+# inside ID VERSION LICENCE_FILES FROM SOURCE writes the line and the text.
+: >"$work/modules.txt"
+inside() {
+	line=$(bash "$here/licence.sh" "$1" "$2" "$3" "$work/licenses/$1.txt")
+	# The licence, a note, and where the text is from; the last two may be empty.
+	licence=$(cut -f 1 <<<"$line")
+	note=$(cut -f 2 <<<"$line")
+	text_from=$(cut -f 3 <<<"$line")
+	from=$4${text_from:+"; its licence text is from $text_from"}
+	name=$1
+	[ "$1" != go-standard-library ] || name="Go standard library"
+	printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$name" "$2" "$licence" "$from" "$5" "$note" >>"$work/modules.txt"
+}
+
+# The first line is "FILE: VERSION".
+version=$(sed -n '1s/.*: //p' "$work/built")
+[ "$version" = "$go_version" ] || die "the program says it was built with $version, not $go_version"
+# Only this one file: the toolchain holds more than the library.
+mkdir "$work/library"
+cp "$work/go/LICENSE" "$work/library/LICENSE"
+inside go-standard-library "$version" "$work/library" "the Go toolchain $version, which built Pat" \
+	"https://go.dev/dl/$version.src.tar.gz"
+
+# A module that is replaced by another would be named wrongly here.
+if grep -q "$(printf '^\t=>')" "$work/built"; then
+	die "a module of the program is replaced by another one"
+fi
+awk -F '\t' '$2 == "dep" { print $3, $4, $5 }' "$work/built" >"$work/deps"
+[ -s "$work/deps" ] || die "the program names no modules"
+while read -r path version sum; do
+	grep -qxF "$path $version $sum" "$src/go.sum" || die "$path $version is not as Pat's go.sum has it"
+	dir=$(cd "$src" && go list -m -f '{{.Dir}}' "$path")
+	# The proxy writes a capital letter as "!" and the small one.
+	address=$(sed 's/[A-Z]/!&/g' <<<"$path/@v/$version.zip" | tr '[:upper:]' '[:lower:]')
+	inside "$path" "$version" "$dir" "the Go module at version $version, as Pat's go.sum pins it" \
+		"https://proxy.golang.org/$address"
+done <"$work/deps"
+
+cp "$program" "$out/pat"
+cp "$work/modules.txt" "$out/modules.txt"
+cp -R "$work/licenses" "$out/licenses"

@@ -14,7 +14,11 @@
 #
 # OUT must be absent or an empty folder. It gets each program's files as
 # COMPONENT/NAME, manifest.in.json (the manifest for internal/carried/cmd/pack,
-# without files) and components.json (a copy of the list it was built from).
+# without files), components.json (a copy of the list it was built from) and
+# licenses/. That folder holds licenses/ID.txt for the ID of each component of
+# the manifest that has no third_party/licenses/ID.txt: a text is in the one
+# place or the other. The ID of a Go module is its path, so the text of
+# github.com/adrg/xdg is licenses/github.com/adrg/xdg.txt.
 # All else happens in a temporary folder, which is removed.
 #
 # It fails on a TARGET it cannot build for and when any step fails; nothing
@@ -46,7 +50,8 @@ trap 'rm -rf "$work"' EXIT
 mkdir "$work/src" "$work/out"
 
 # The programs of the list that this script builds.
-programs="hamlib hamlib-tx500mp"
+hamlibs="hamlib hamlib-tx500mp"
+programs="$hamlibs pat"
 
 # libusb without udev, which would be one more library to load: it then
 # hears of USB devices from the kernel itself.
@@ -57,14 +62,23 @@ bash "$here/fetch.sh" libusb "$work/src/libusb"
 	make -j "$(getconf _NPROCESSORS_ONLN)" install
 )
 
-for id in $programs; do
+for id in $hamlibs; do
 	bash "$here/fetch.sh" "$id" "$work/src/$id"
 	LIBUSB=$work/libusb bash "$here/build-hamlib.sh" "$work/src/$id" "$target" "$work/out/$id"
 done
 
+bash "$here/fetch.sh" pat "$work/src/pat"
+# Go reads the version of Pat's own module from the tag, as in any clone.
+git -C "$work/src/pat" tag "$(jq -r '.sources[] | select(.id == "pat") | .ref' "$list" | tr -d '\r')"
+bash "$here/build-pat.sh" "$work/src/pat" "$target" "$work/pat"
+mkdir "$work/out/pat"
+cp "$work/pat/pat" "$work/out/pat/pat"
+cp -R "$work/pat/licenses" "$work/out/licenses"
+
 # The manifest names the programs and what is inside them. A source inside
-# several programs becomes one component for each.
-jq --arg target "$target" --arg programs "$programs" '
+# several programs becomes one component for each. What is inside pat besides
+# the sources of the list is in modules.txt.
+jq --rawfile modules "$work/pat/modules.txt" --arg target "$target" --arg programs "$programs" '
 	($programs | split(" ")) as $programs
 	| def component($id; $inside): {
 		id: $id,
@@ -81,7 +95,7 @@ jq --arg target "$target" --arg programs "$programs" '
 	} | with_entries(select(.value != null));
 	{
 		platform: $target,
-		components: [
+		components: ([
 			.sources[]
 			| select(.platforms == null or (.platforms | index($target)))
 			| if .inside == null then
@@ -92,8 +106,35 @@ jq --arg target "$target" --arg programs "$programs" '
 				| select($programs | index($program))
 				| component(if $several then "\(.id)-in-\($program)" else .id end; $program)
 			end
-		]
+		] + [
+			$modules | rtrimstr("\n") | split("\n")[] | split("\t") | {
+				id: .[0],
+				name: .[1],
+				version: .[2],
+				from: .[4],
+				licence: .[3],
+				source: .[5],
+				inside: "pat",
+				built_by: "patcc\u0027s build service",
+				note: .[6]
+			} | with_entries(select(.value != ""))
+		])
 	}' "$list" >"$work/out/manifest.in.json"
+
+# Each component has its licence text, in one of the two places.
+texts=$here/../../third_party/licenses
+jq -r '.components[].id' "$work/out/manifest.in.json" | tr -d '\r' >"$work/ids"
+while IFS= read -r id; do
+	source=${id%%-in-*}
+	if [ "$source" != "$id" ] && [ -f "$texts/$source.txt" ]; then
+		cp "$texts/$source.txt" "$work/out/licenses/$id.txt"
+	fi
+	if [ -f "$texts/$id.txt" ]; then
+		[ ! -e "$work/out/licenses/$id.txt" ] || die "$id has two licence texts"
+	else
+		[ -s "$work/out/licenses/$id.txt" ] || die "$id has no licence text"
+	fi
+done <"$work/ids"
 cp "$list" "$work/out/components.json"
 
 mkdir -p "$out"

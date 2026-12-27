@@ -150,9 +150,56 @@ jobs:
 
       - run: go test ./...
 
+  # Builds the third-party programs that patcc carries, or takes them from the
+  # cache while the list of sources and the scripts are unchanged. Each entry
+  # is a platform that carries, and has "carries" in build and one in check.
+  carried:
+    name: carried (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86-64
+            goos: linux
+            goarch: amd64
+            runner: ubuntu-latest
+            system: debian:11
+    steps:
+      - uses: actions/checkout@v7
+
+      # Only this exact key: there are no restore-keys.
+      - uses: actions/cache@v6
+        id: cache
+        with:
+          path: out
+          key: carried-${{ matrix.goos }}-${{ matrix.goarch }}-${{ hashFiles('third_party/components.json', 'scripts/carried/**') }}
+
+      - name: Build the carried programs
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          SYSTEM: ${{ matrix.system }}
+          TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
+        run: |
+          mkdir -p out
+          docker run --rm --platform "$TARGET" -e TARGET \
+            -v "$PWD:/patcc:ro" -v "$PWD/out:/out" "$SYSTEM" bash -c \
+            'cd /patcc/scripts/carried && bash prepare.sh && bash build.sh "$TARGET" /out'
+
+      # An artifact belongs to its run, so build and check get this folder and
+      # no other run's.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: carried-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+
   build:
     name: build (${{ matrix.name }})
-    needs: changes
+    needs: [changes, carried]
     if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
     runs-on: ubuntu-latest
     strategy:
@@ -168,6 +215,7 @@ jobs:
           - name: Linux x86-64
             goos: linux
             goarch: amd64
+            carries: true
           - name: macOS Apple silicon
             goos: darwin
             goarch: arm64
@@ -186,6 +234,19 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: "1.26"
+
+      - uses: actions/download-artifact@v8
+        if: matrix.carries
+        with:
+          name: carried-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: out
+
+      # No go test after this in the job: the tests would run the programs.
+      - name: Place the carried programs inside patcc
+        if: matrix.carries
+        run: |
+          cmp out/components.json third_party/components.json
+          go run ./internal/carried/cmd/pack -manifest out/manifest.in.json -from out -out internal/carried/payload
 
       # The program's version text is put together here too, because a
       # program built for another system cannot be run to ask it.
@@ -227,10 +288,66 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Runs the carried programs from the packed archive, on a system of that
+  # kind as old as the oldest they must start on, with nothing installed.
+  check:
+    name: check (${{ matrix.name }})
+    needs: [changes, build]
+    if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86-64
+            goos: linux
+            goarch: amd64
+            runner: ubuntu-latest
+            system: debian:11
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: patcc-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: carried-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: out
+
+      - name: Run the carried programs
+        env:
+          SYSTEM: ${{ matrix.system }}
+          TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
+        run: |
+          mkdir patcc
+          tar -xzf dist/*.tar.gz -C patcc
+          inside() {
+            docker run --rm --network none --platform "$TARGET" -v "$PWD/patcc:/patcc:ro" "$SYSTEM" /patcc/patcc "$@"
+          }
+          inside carried-check
+          inside components
+          inside components --json > components.json
+
+      # The files that patcc carries are these files, so what is true of
+      # these is true of those.
+      - name: Check what the carried programs need
+        env:
+          TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
+        run: |
+          jq -r '.files[] | "\(.sha256)  \(.path)"' components.json > files.txt
+          (cd out && sha256sum -c ../files.txt)
+          while read -r _ path; do
+            echo "$path"
+            bash scripts/carried/needs.sh "out/$path" "$TARGET"
+          done < files.txt
+
   # Publishes the archives of the build job: a release when VERSION was
   # raised on main, a draft release when a run by hand asks for a trial.
   release:
-    needs: [changes, test, build]
+    needs: [changes, test, build, check]
     if: needs.changes.outputs.mode == 'release' || (github.event_name == 'workflow_dispatch' && inputs.trial_release)
     runs-on: ubuntu-latest
     permissions:
@@ -286,7 +403,7 @@ jobs:
   # scripts/ci-mode.sh says which run that is.
   gate:
     name: ${{ needs.changes.outputs.gate || 'gate (not for main)' }}
-    needs: [changes, quick, test, build]
+    needs: [changes, quick, test, carried, build, check]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -296,15 +413,18 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           QUICK: ${{ needs.quick.result }}
           TEST: ${{ needs.test.result }}
+          CARRIED: ${{ needs.carried.result }}
           BUILD: ${{ needs.build.result }}
+          CHECK: ${{ needs.check.result }}
         run: |
-          echo "mode=$MODE changes=$CHANGES quick=$QUICK test=$TEST build=$BUILD"
+          echo "mode=$MODE changes=$CHANGES quick=$QUICK test=$TEST carried=$CARRIED build=$BUILD check=$CHECK"
           [ "$CHANGES" = success ] || exit 1
           case $MODE in
             none) ;;
             quick) [ "$QUICK" = success ] || exit 1 ;;
             draft | release)
-              [ "$TEST" = success ] && [ "$BUILD" = success ] || exit 1
+              [ "$TEST" = success ] && [ "$CARRIED" = success ] &&
+                [ "$BUILD" = success ] && [ "$CHECK" = success ] || exit 1
               ;;
             *) exit 1 ;;
           esac

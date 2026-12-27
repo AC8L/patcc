@@ -448,9 +448,10 @@ func TestCarriedCheck(t *testing.T) {
 		})
 	}
 
-	t.Run("a source build", func(t *testing.T) {
+	// The build service must not take a build that lost its programs for a good one.
+	t.Run("a patcc that carries nothing", func(t *testing.T) {
 		code, out, errOut := newSurroundings(t, carried.Set{}).run("carried-check")
-		if code != 0 || out != "This patcc carries no third-party programs.\n" || errOut != "" {
+		if code != 1 || out != "" || errOut != "This patcc carries no third-party programs.\n" {
 			t.Errorf("code %d, out %q, err %q", code, out, errOut)
 		}
 	})

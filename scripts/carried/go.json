@@ -1,0 +1,11 @@
+{
+  "about": "The Go that builds the carried programs, in one version for every platform. build-pat.sh gives this file to fetch.sh, with the platform it builds on as the id. The sums are those of go.dev/dl.",
+  "version": "go1.26.12",
+  "sources": [
+    {
+      "id": "linux/amd64",
+      "archive": "https://go.dev/dl/go1.26.12.linux-amd64.tar.gz",
+      "sha256": "625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f"
+    }
+  ]
+}
