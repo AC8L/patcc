@@ -9,8 +9,9 @@
 # program needs a newer glibc than 2.31 (the one of Debian 11 and Raspberry
 # Pi OS 11), when a program for linux/arm is not for ARMv6 with hardware
 # floating point, when a macOS program needs a newer macOS than 12, when a
-# program for windows/amd64 needs a newer Windows than 10, and when FILE is not
-# a program for TARGET. A file for several processors is not one.
+# program for windows/amd64 needs a newer Windows than 10 or cannot be loaded
+# at an address that Windows chooses, and when FILE is not a program for
+# TARGET. A file for several processors is not one.
 # It exits 2 for a TARGET that it does not know.
 #
 # For Windows a library that lies beside FILE is allowed as well, since
@@ -121,11 +122,13 @@ check_windows() {
 	processor=$(numbers 2 1 $((head + 4)))
 	count=$(numbers 2 1 $((head + 6)))
 	size=$(numbers 2 1 $((head + 20)))
+	about=$(numbers 2 1 $((head + 22)))
 	head=$((head + 24))
 	format=$(numbers 2 1 "$head")
 	[ "$processor $format" = "$1 $2" ] || die 1 "$file is not a program for $target"
 	major=$(numbers 2 1 $((head + 48)))
 	minor=$(numbers 2 1 $((head + 50)))
+	flags=$(numbers 2 1 $((head + 70)))
 	# The table of tables; the addresses before it are longer in 64-bit programs.
 	tables=$((head + 96))
 	[ "$format" != 523 ] || tables=$((head + 112))
@@ -185,6 +188,42 @@ check_windows() {
 
 	if [ "$major" -gt "$3" ] || { [ "$major" -eq "$3" ] && [ "$minor" -gt "$4" ]; }; then
 		echo "needs.sh: $file needs Windows $major.$minor, and the oldest one that this program is for is $3.$4" >&2
+		failed=1
+	fi
+
+	# Windows chooses another address for the program at each start of the
+	# system, which makes a fault in it harder to use, only when the program
+	# allows it (DYNAMIC_BASE).
+	if [ $((flags & 64)) -eq 0 ]; then
+		echo "needs.sh: $file does not let Windows choose its address in memory" >&2
+		failed=1
+	fi
+	# A program can allow it and still not be movable. Windows must correct each
+	# address that is written in the program, and finds them in a table, which a
+	# linker may leave out. Then the program says so (RELOCS_STRIPPED), or the
+	# table is absent or empty. That the table is complete is not seen here.
+	corrections=0
+	address=$(numbers 4 1 $((tables + 5 * 8)))
+	size=$(numbers 4 1 $((tables + 5 * 8 + 4)))
+	if [ $((about & 1)) -eq 0 ] && [ "$address" -ne 0 ] && [ "$size" -ge 8 ]; then
+		table=$(place "$address")
+		# It is made of blocks: an address and the block's length, of four bytes
+		# each, then two bytes for each correction. Their highest four bits are
+		# its kind: 3 in a 32-bit program, 10 in a 64-bit one, and 0 for none.
+		corrections=$(numbers 2 $((size / 2)) "$table" | awk -v kind="$([ "$format" = 523 ] && echo 10 || echo 3)" '{
+			for (i = 1; i + 3 <= NF; i += length_ / 2) {
+				length_ = $(i + 2) + 65536 * $(i + 3)
+				if (length_ < 8 || length_ % 2 || i + length_ / 2 > NF + 1) { count = 0; exit }
+				for (j = i + 4; j < i + length_ / 2; j++) {
+					is = int($j / 4096)
+					if (is == kind) count++
+					else if (is != 0) { count = 0; exit }
+				}
+			}
+		} END { print count + 0 }')
+	fi
+	if [ "$corrections" -eq 0 ]; then
+		echo "needs.sh: $file cannot be loaded at another address: it has no table of what to correct then" >&2
 		failed=1
 	fi
 	exit "$failed"

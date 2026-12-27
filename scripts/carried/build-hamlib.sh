@@ -12,7 +12,8 @@
 # Hamlib is built as it was released, with these differences: its library
 # and libusb are linked into each program, and there is no line editing and
 # no C++ binding. On Linux the WiNRADiO receivers are left out. For Windows
-# the compiler's runtime is linked in too, so that each program is one file.
+# the compiler's runtime is linked in too, so that each program is one file,
+# and Windows may choose the address that a program is loaded at.
 #
 # It fails when Hamlib does not build, when libusb did not get in, when
 # WiNRADiO did get in on Linux, and when a program needs something that a
@@ -65,8 +66,9 @@ darwin/*)
 windows/*)
 	# libtool's word for linking everything in, the thread library of MinGW-w64
 	# too. It is for make only: configure would hand it to the compiler, which
-	# does not know it.
-	link=LDFLAGS=-all-static
+	# does not know it. The linker of Debian 11 leaves out address space
+	# randomisation unless it is asked for, and rigctld listens on a port.
+	link="LDFLAGS=-all-static -Wl,--dynamicbase"
 	;;
 esac
 options="$options${host:+ --host=$host}"

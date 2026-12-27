@@ -134,19 +134,60 @@ if [ -n "$windows" ]; then
 	}
 	library KERNEL32.dll system_call
 	library libwinpthread-1.dll thread_call
-	system='__declspec(dllimport) int system_call(void); int start(void) { return system_call(); }'
-	thread='__declspec(dllimport) int thread_call(void); int start(void) { return thread_call(); }'
+	# Each holds the address of a function, so that it has something to correct
+	# when it is loaded at another address than the one it was linked for.
+	system='__declspec(dllimport) int system_call(void); int start(void);
+		int (*volatile address)(void) = start; int start(void) { return address != start || system_call(); }'
+	thread='__declspec(dllimport) int thread_call(void); int start(void);
+		int (*volatile address)(void) = start; int start(void) { return address != start || thread_call(); }'
+	movable=-Wl,--dynamicbase
 
-	build_windows "$windows" plain.exe "$system" -Wl,-e,start "$tmp/lib/KERNEL32.dll.a"
+	# number FILE BYTES PLACE prints the number of so many bytes there.
+	number() {
+		LC_ALL=C od -An -t "u$2" -j "$3" -N "$2" "$1" | tr -d ' \n'
+	}
+	# put FILE PLACE NUMBER writes the number there, in two bytes.
+	put() {
+		# The format is the two bytes.
+		# shellcheck disable=SC2059
+		printf "$(printf '\\%03o\\%03o' $(($3 % 256)) $(($3 / 256)))" |
+			dd of="$1" bs=1 seek="$2" conv=notrunc 2>/dev/null
+	}
+
+	build_windows "$windows" plain.exe "$system" $movable -Wl,-e,start "$tmp/lib/KERNEL32.dll.a"
 	expect 0 KERNEL32.dll "$tmp/plain.exe" windows/amd64 "a program that needs only Windows passes"
-	build_windows "$windows" apart/threads.exe "$thread" -Wl,-e,start "$tmp/lib/libwinpthread-1.dll.a"
+	build_windows "$windows" apart/threads.exe "$thread" $movable -Wl,-e,start "$tmp/lib/libwinpthread-1.dll.a"
 	expect 1 "needs libwinpthread-1.dll" "$tmp/apart/threads.exe" windows/amd64 "a program that needs a library of the compiler fails and names it"
 	cp "$tmp/apart/threads.exe" "$tmp/together/threads.exe"
 	cp "$tmp/lib/libwinpthread-1.dll" "$tmp/together/LibWinPthread-1.dll"
 	expect 0 libwinpthread-1.dll "$tmp/together/threads.exe" windows/amd64 "the same program passes with that library beside it"
-	build_windows "$windows" newer.exe "$system" -Wl,-e,start "$tmp/lib/KERNEL32.dll.a" \
+	build_windows "$windows" newer.exe "$system" $movable -Wl,-e,start "$tmp/lib/KERNEL32.dll.a" \
 		-Wl,--major-subsystem-version=10 -Wl,--minor-subsystem-version=1
 	expect 1 "needs Windows 10.1" "$tmp/newer.exe" windows/amd64 "a program for a newer Windows fails and names it"
+
+	# Each of these is the program that passes, with one thing about loading it
+	# at another address changed in the file.
+	header=$(number "$tmp/plain.exe" 4 60)
+	flags=$((header + 24 + 70))
+	table=$((header + 24 + 112 + 5 * 8))
+	cp "$tmp/plain.exe" "$tmp/fixed.exe"
+	put "$tmp/fixed.exe" $flags $(($(number "$tmp/plain.exe" 2 $flags) & ~64))
+	expect 1 "does not let Windows choose its address" "$tmp/fixed.exe" windows/amd64 "a program without address randomisation fails"
+	cp "$tmp/plain.exe" "$tmp/stripped.exe"
+	put "$tmp/stripped.exe" $((header + 22)) $(($(number "$tmp/plain.exe" 2 $((header + 22))) | 1))
+	expect 1 "cannot be loaded at another address" "$tmp/stripped.exe" windows/amd64 "a program that only says it can be moved fails"
+	cp "$tmp/plain.exe" "$tmp/tableless.exe"
+	for place in 0 2 4 6; do put "$tmp/tableless.exe" $((table + place)) 0; done
+	expect 1 "cannot be loaded at another address" "$tmp/tableless.exe" windows/amd64 "a program without its table of addresses fails"
+	# The table is a section of its own, named .reloc. After the name come the
+	# length and address in memory, then those in the file.
+	section=$(LC_ALL=C grep -abo '\.reloc' "$tmp/plain.exe" | sed -n '1s/:.*//p')
+	first=$(number "$tmp/plain.exe" 4 $((section + 20)))
+	cp "$tmp/plain.exe" "$tmp/padded.exe"
+	size=$(number "$tmp/plain.exe" 4 $((table + 4)))
+	for ((place = 8; place < size; place += 2)); do put "$tmp/padded.exe" $((first + place)) 0; done
+	expect 1 "cannot be loaded at another address" "$tmp/padded.exe" windows/amd64 "a program whose table names no address fails"
+
 	build_windows "$windows32" small.exe 'int start(void) { return 0; }' -Wl,-e,_start
 	expect 1 "not a program for windows/amd64" "$tmp/small.exe" windows/amd64 "a 32-bit program for Windows is not a 64-bit one"
 	head -c 600 "$tmp/plain.exe" >"$tmp/cut.exe"

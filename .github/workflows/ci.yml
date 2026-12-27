@@ -463,7 +463,7 @@ jobs:
           export TMP TEMP="$TMP"
           patcc/patcc.exe carried-check | tee said.txt
           grep -qF 'a folder with spaces\patcc-carried-check-' said.txt
-          [ ! -e "$LOCALAPPDATA/pat" ]
+          [ ! -e "${LOCALAPPDATA:?}/pat" ]
           patcc/patcc.exe components
           patcc/patcc.exe components --json > components.json
 
