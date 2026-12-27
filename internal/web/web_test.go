@@ -172,7 +172,7 @@ func TestPageNamesCarriedPrograms(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"Blank: the Hamlib carried by patcc", "Blank: the Pat carried by patcc",
-		"built by: ${c.built_by}", "Unpacked into ${dir}"} {
+		"built by: ${c.built_by}", "patcc unpacks them into ${dir}"} {
 		if !strings.Contains(script, want) {
 			t.Errorf("app.js lacks %s", want)
 		}

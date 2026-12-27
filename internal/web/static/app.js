@@ -1143,7 +1143,7 @@ function renderAbout() {
   $('about-components').replaceChildren(list);
   if (dir) {
     const line = document.createElement('p');
-    line.textContent = `Unpacked into ${dir}`;
+    line.textContent = `patcc unpacks them into ${dir}`;
     $('about-components').append(line);
   }
 }
