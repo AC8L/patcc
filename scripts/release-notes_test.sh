@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Tests release-notes.sh in a throwaway repository with three commits and
+# a tag on the first.
+
+here=$(cd "$(dirname "$0")" && pwd)
+script=$here/release-notes.sh
+n=0
+failed=0
+
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+
+# The repository must not depend on, or reach, anything outside it.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+
+git init -q "$tmp/work" && cd "$tmp/work" || exit 1
+for subject in 'First change' 'Second change' 'Third change'; do
+	git -c user.name=test -c user.email=test@example.invalid commit -q --allow-empty -m "$subject" || exit 1
+	if [ "$subject" = 'First change' ]; then git tag v0.1.0; fi
+done
+
+# ok WHAT COMMAND... passes when COMMAND succeeds.
+ok() {
+	what=$1
+	shift
+	n=$((n + 1))
+	if "$@"; then
+		echo "ok $n - $what"
+	else
+		echo "not ok $n - $what (notes: $out)"
+		failed=1
+	fi
+}
+
+holds() { [[ $out == *"$1"* ]]; }
+lacks() { holds 'Third change' && [[ $out != *"$1"* ]]; }
+
+out=$(bash "$script" 0.2.0 v0.1.0 2>&1)
+ok 'since a tag: the script succeeds' [ $? -eq 0 ]
+ok 'the first line names the version' [ "${out%%$'\n'*}" = 'patcc 0.2.0' ]
+ok 'the second commit is there' holds 'Second change'
+ok 'the third commit is there' holds 'Third change'
+ok 'the tagged commit is not' lacks 'First change'
+ok 'how to check a download' holds 'SHA256SUMS'
+
+out=$(bash "$script" 0.2.0 '' 2>&1)
+ok 'no previous tag: the script succeeds' [ $? -eq 0 ]
+ok 'the first commit is there' holds 'First change'
+ok 'the second commit is there' holds 'Second change'
+ok 'the third commit is there' holds 'Third change'
+
+out=$(bash "$script" 0.2.0 v9.9.9 2>&1)
+ok 'a previous tag that does not exist fails' [ $? -ne 0 ]
+
+exit "$failed"

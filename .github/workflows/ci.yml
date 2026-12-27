@@ -1,20 +1,29 @@
 name: CI
 
 # The changes job decides which build a run gets (scripts/ci-mode.sh);
-# every other job runs or is skipped by that answer.
+# every other job runs or is skipped by that answer. A run started by hand
+# with trial_release set also runs the release job, as a trial.
 on:
   push:
+    branches: ['**']
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      trial_release:
+        description: "Try the release: make a draft release with a trial tag"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-# A newer push cancels an older run on any branch but main. Every push to
-# main gets its own run, so a push that raises VERSION is never dropped.
+# A newer run cancels an older one of the same event on any branch but main,
+# so a run started by hand and a push run do not cancel each other. Every
+# push to main gets its own run, so a push that raises VERSION is never
+# dropped.
 concurrency:
-  group: ci-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || '' }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -216,6 +225,55 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 7
+
+  # Publishes the archives of the build job: a release when VERSION was
+  # raised on main, a draft release when a run by hand asks for a trial.
+  release:
+    needs: [changes, test, build]
+    if: needs.changes.outputs.mode == 'release' || (github.event_name == 'workflow_dispatch' && inputs.trial_release)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # The notes and the previous tag need the whole history.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: patcc-*
+          merge-multiple: true
+          path: dist
+
+      # Only the file names go into the list, so that it can be checked
+      # next to the downloads.
+      - name: List the checksums
+        working-directory: dist
+        run: sha256sum *.tar.gz *.zip | LC_ALL=C sort -k 2 > SHA256SUMS
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAL: ${{ github.event_name == 'workflow_dispatch' && inputs.trial_release }}
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          flags=()
+          if [ "$TRIAL" = true ]; then
+            tag=trial-$GITHUB_RUN_NUMBER
+            flags+=(--draft)
+          else
+            tag=$(bash scripts/release-tag.sh "$version")
+          fi
+          case "$version" in
+            *[Aa][Ll][Pp][Hh][Aa]* | *[Bb][Ee][Tt][Aa]* | *[Rr][Cc]*) flags+=(--prerelease) ;;
+          esac
+
+          previous=$(git describe --tags --abbrev=0 --match 'v*' 2> /dev/null || true)
+          bash scripts/release-notes.sh "$version" "$previous" > notes.md
+
+          gh release create "$tag" dist/*.tar.gz dist/*.zip dist/SHA256SUMS \
+            --target "$GITHUB_SHA" --title "patcc $version" --notes-file notes.md "${flags[@]}"
 
   # The one check that main requires. It runs whatever was skipped, so a
   # run that had nothing to build still reports success.
