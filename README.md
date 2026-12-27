@@ -93,7 +93,7 @@ has an archive for each system, named `patcc-<version>-<system>-<processor>.tar.
 | `windows-amd64.zip` | 64-bit Windows on an x86-64 computer |
 | `windows-386.zip` | 32-bit Windows |
 
-An archive holds the program (`patcc`, on Windows `patcc.exe`), `LICENSE`, `README.md`, and the manual pages
+An archive holds the program (`patcc`, on Windows `patcc.exe`), `LICENSE`, and the manual pages
 `man/patcc.1` and `man/patcc-http.1`. To run it you need no Go, but Hamlib and Pat as above.
 
 To check a download, put the release's file `SHA256SUMS` in the folder that holds the downloaded archive, and

@@ -55,15 +55,16 @@ build's archives stay with the run for 7 days. Its program says `<VERSION>-draft
 says `<VERSION>`, and one built by hand says `<VERSION>-dev`.
 
 **Documentation only** is this list and nothing else: `README.md`, `CHECKLIST.md`, `CLAUDE.md` and
-`.gitignore` at the top of the repository, and everything under `docs/`. A change to anything that ends up in
-the program or in the archives is not documentation only, and that takes in `README.md`, the pages in `man/`
-and `LICENSE`. `README.md` is both: it is packed into the archives, but a change to it alone starts no build,
-and it reaches the archives with the next build. When the answer is not clear, the build runs.
+`.gitignore` at the top of the repository, and everything under `docs/`. These files reach no build and no
+archive. Anything that ends up in the program or in the archives is never on the list, such as the pages in
+`man/`, `LICENSE` and the page's files under `internal/web/static/`. When the answer is not clear, the build
+runs.
 
-**A release** is made only by a merge to `main` that changes `VERSION`, so raise it. The tag is `v<VERSION>`
-and must not exist yet; if it does, the release fails and the tag is not moved. A version that holds `alpha`,
-`beta` or `rc` is marked as a pre-release. To try the release step, run the workflow by hand with
-`trial_release` ticked: it makes a draft release with the tag `trial-<run number>`.
+**A release** is made only by a merge to `main` that changes `VERSION`, so raise it. The build does not check
+that the new number is higher. The tag is `v<VERSION>` and must not exist yet; if it does, the release fails and
+the tag is not moved. A version that holds `alpha`, `beta` or `rc` is marked as a pre-release. To try the
+release step, run the workflow by hand with `trial_release` ticked: it makes a draft release with the tag
+`trial-<run number>`.
 
 **`gate` is the one check that `main` requires.** It passes when each of the other jobs, the release
 apart, succeeded or was skipped. The job carries the name `gate` only in the run that decides about the commit for

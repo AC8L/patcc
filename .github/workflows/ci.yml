@@ -208,15 +208,15 @@ jobs:
 
           mkdir -p staging/man dist
           go build -ldflags "-X github.com/AC8L/patcc/internal/cli.Build=$BUILD" -o "staging/$program" .
-          cp LICENSE README.md staging/
+          cp LICENSE staging/
           cp man/patcc.1 man/patcc-http.1 staging/man/
 
           archive=$PWD/dist/patcc-$version-$GOOS-$GOARCH
           cd staging
           if [ "$GOOS" = windows ]; then
-            zip -r "$archive.zip" "$program" LICENSE README.md man
+            zip -r "$archive.zip" "$program" LICENSE man
           else
-            tar -czf "$archive.tar.gz" "$program" LICENSE README.md man
+            tar -czf "$archive.tar.gz" "$program" LICENSE man
           fi
 
       - uses: actions/upload-artifact@v7
