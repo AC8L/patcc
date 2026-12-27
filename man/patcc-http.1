@@ -229,11 +229,20 @@ The first of these that there is: the program of the variable PATCC_PAT_BIN;
 that of the setting \fIThe pat program\fP; the Pat that patcc carries; the pat
 on the PATH. If it cannot be started, patcc does not try the next.
 .PP
-To use an installed Hamlib or Pat instead of a carried one, name it in these
+A patcc that carries Pat works with any other Pat as well, such as a build of
+your own. Name its program, and patcc starts and stops that Pat in place of the
+carried one. Or start it yourself: patcc uses the Pat that answers at Pat's
+address as it is, and starts none.
+.PP
+To use another Hamlib or Pat instead of a carried one, an installed one or one
+that you built yourself, name it in these
 settings and press \fISave settings\fP. For Hamlib then press \fILook for Hamlib
 again\fP; a radio whose rigctld is running stays on the Hamlib it started with
 until \fIRestart\fP. A new program for Pat counts the next time patcc starts
-Pat. On the command line, these are \fBpatcc settings \-\-hamlib\-dir\fP DIR
+Pat; to change over at once, stop Pat and start it again (\fIStop Pat\fP and
+\fIStart Pat\fP in the \fIAction\fP menu, or \fBpatcc pat stop\fP and \fBpatcc pat
+start\fP).
+On the command line, these are \fBpatcc settings \-\-hamlib\-dir\fP DIR
 followed by \fBpatcc hamlib rescan\fP, and \fBpatcc settings \-\-pat\-bin\fP
 PATH.
 .PP

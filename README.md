@@ -104,18 +104,25 @@ If that program cannot be started, patcc does not try the next. So a blank "The 
 Pat in a patcc that carries one, and in a patcc that carries none, the `pat` on the PATH. This is about the Pat
 that patcc starts; one that already answers at Pat's address is used as it is.
 
-**To use an installed Hamlib or Pat instead of a carried one**, name it:
+**To use another Hamlib or Pat instead of a carried one**, an installed one or one that you built yourself, name
+it:
 
 - Hamlib: under **Patcc Settings** on the page, enter the folder that holds `rigctl` and `rigctld` as "Hamlib's
   folder", press **Save settings**, then **Look for Hamlib again**. Or run `patcc settings --hamlib-dir DIR` and
   then `patcc hamlib rescan`. A radio whose `rigctld` is running stays on the Hamlib it started with until you
   press **Restart**, or run `patcc restart NAME`.
 - Pat: enter the path of the `pat` program as "The `pat` program" and press **Save settings**, or run
-  `patcc settings --pat-bin PATH`. It counts the next time patcc starts Pat.
+  `patcc settings --pat-bin PATH`. It counts the next time patcc starts Pat. To change over now, choose **Stop
+  Pat** and then **Start Pat** in the **Action** menu, or run `patcc pat stop` and `patcc pat start`.
 
 To go back to the carried one, blank the setting the same way, as with `--hamlib-dir ""` or `--pat-bin ""`, and
 for Hamlib look for it again. A value from `PATCC_HAMLIB_DIR` or `PATCC_PAT_BIN` goes before the setting for as
 long as patcc runs with that variable.
+
+**Your own Pat.** A patcc that carries Pat works with any other Pat as well, such as a build of your own. There are
+two ways. Name its program as above, and patcc starts and stops that Pat in place of the carried one. Or start it
+yourself: patcc uses the Pat that answers at Pat's address as it is, and starts none. `patcc status` and the box
+under the bar say whether patcc started the Pat it works with, and whether that is the carried one.
 
 **A second Hamlib.** A patcc that carries Hamlib may carry a second one for the Lab599 TX-500MP, as model 2060:
 Hamlib's releases have had no model for that radio, and their model 2050 cannot put it into DIG. It is carried
