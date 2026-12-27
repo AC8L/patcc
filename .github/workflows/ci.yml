@@ -32,6 +32,7 @@ jobs:
     outputs:
       mode: ${{ steps.mode.outputs.mode }}
       why: ${{ steps.mode.outputs.why }}
+      gate: ${{ steps.mode.outputs.gate }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -250,6 +251,7 @@ jobs:
       # next to the downloads.
       - name: List the checksums
         working-directory: dist
+        shell: bash
         run: sha256sum *.tar.gz *.zip | LC_ALL=C sort -k 2 > SHA256SUMS
 
       - name: Publish the release
@@ -276,24 +278,33 @@ jobs:
             --target "$GITHUB_SHA" --title "patcc $version" --notes-file notes.md "${flags[@]}"
 
   # The one check that main requires. It runs whatever was skipped, so a
-  # run that had nothing to build still reports success.
+  # run that had nothing to build still reports success, and it passes only
+  # if the jobs that the mode asks for succeeded.
   # Two runs can land on one commit: the push to v1 and the pull request
   # from v1. Only the run that proves the commit for main (the one that
-  # builds it) may carry the required name, "gate".
+  # decides about it) may carry the required name, "gate";
+  # scripts/ci-mode.sh says which run that is.
   gate:
-    name: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/v1') || (github.event_name == 'pull_request' && !(github.head_ref == 'v1' && github.event.pull_request.head.repo.full_name == github.repository))) && 'gate' || 'gate (not for main)' }}
+    name: ${{ needs.changes.outputs.gate || 'gate (not for main)' }}
     needs: [changes, quick, test, build]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Check the other jobs
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          MODE: ${{ needs.changes.outputs.mode }}
+          CHANGES: ${{ needs.changes.result }}
+          QUICK: ${{ needs.quick.result }}
+          TEST: ${{ needs.test.result }}
+          BUILD: ${{ needs.build.result }}
         run: |
-          echo "$RESULTS"
-          for result in $RESULTS; do
-            case $result in
-              success | skipped) ;;
-              *) exit 1 ;;
-            esac
-          done
+          echo "mode=$MODE changes=$CHANGES quick=$QUICK test=$TEST build=$BUILD"
+          [ "$CHANGES" = success ] || exit 1
+          case $MODE in
+            none) ;;
+            quick) [ "$QUICK" = success ] || exit 1 ;;
+            draft | release)
+              [ "$TEST" = success ] && [ "$BUILD" = success ] || exit 1
+              ;;
+            *) exit 1 ;;
+          esac

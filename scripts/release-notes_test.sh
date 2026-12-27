@@ -50,6 +50,18 @@ ok 'the first commit is there' holds 'First change'
 ok 'the second commit is there' holds 'Second change'
 ok 'the third commit is there' holds 'Third change'
 
+# A pull request merged on GitHub leaves a merge commit behind.
+g() { git -c user.name=test -c user.email=test@example.invalid "$@"; }
+git checkout -q -b topic &&
+	g commit -q --allow-empty -m 'Third change on a branch' &&
+	git checkout -q - &&
+	g merge -q --no-ff -m 'Merge pull request #7 from x/topic' topic || exit 1
+
+out=$(bash "$script" 0.2.0 v0.1.0 2>&1)
+ok 'after a merge: the script succeeds' [ $? -eq 0 ]
+ok 'the merged commit is there' holds 'Third change on a branch'
+ok 'the merge commit is not' lacks 'Merge pull request'
+
 out=$(bash "$script" 0.2.0 v9.9.9 2>&1)
 ok 'a previous tag that does not exist fails' [ $? -ne 0 ]
 

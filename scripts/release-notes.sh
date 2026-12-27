@@ -9,7 +9,7 @@
 version=$1
 previous=$2
 
-changes=$(git log --format='- %s' "${previous:+$previous..}HEAD") || exit 1
+changes=$(git log --no-merges --format='- %s' "${previous:+$previous..}HEAD") || exit 1
 
 cat <<NOTES
 patcc $version
