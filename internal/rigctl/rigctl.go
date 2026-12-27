@@ -1,9 +1,10 @@
 // Package rigctl talks to a running rigctld in its text protocol, over one short
-// connection per call.
+// connection per call, or another one if rigctld drops it.
 package rigctl
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -78,35 +79,78 @@ func (c Client) SetPTT(on bool) error {
 	return nil
 }
 
+// tries is how often a command is sent before a rigctld that keeps dropping
+// the connection is given up.
+const tries = 3
+
+// retryPause is the wait before the second try; the third waits four times
+// as long.
+const retryPause = 25 * time.Millisecond
+
 // ask sends one command and returns the first line of the answer. An answer
 // reporting a failure is an error.
+//
+// The rigctld of Hamlib 4.6.5 closes the socket of a client that leaves more
+// than once, and so now and then closes the connection of another client that
+// has just come. That one sees its connection end before any answer. The
+// command is then sent again on a new connection, within the same time limit.
 func (c Client) ask(cmd string) (string, error) {
 	timeout := c.Timeout
 	if timeout == 0 {
 		timeout = 2 * time.Second
 	}
 	deadline := time.Now().Add(timeout)
+	var (
+		answer  string
+		dropped bool
+		err     error
+	)
+	for i := 0; i < tries; i++ {
+		// The dropped connection is closed by rigctld in the same faulty way,
+		// so a new one made at once can be dropped by that. A pause lets
+		// rigctld finish.
+		if pause := time.Duration(i*i) * retryPause; pause > 0 {
+			if time.Until(deadline) <= pause {
+				break
+			}
+			time.Sleep(pause)
+		}
+		if answer, dropped, err = c.once(cmd, deadline); !dropped {
+			break
+		}
+	}
+	return answer, err
+}
+
+// once is one try of ask. dropped says that rigctld took the connection and
+// ended it without a byte of an answer, and not because the time ran out.
+func (c Client) once(cmd string, deadline time.Time) (answer string, dropped bool, err error) {
 	conn, err := (&net.Dialer{Deadline: deadline}).Dial("tcp", c.Addr)
 	if err != nil {
-		return "", fmt.Errorf("rigctld: %w", err)
+		return "", false, fmt.Errorf("rigctld: %w", err)
 	}
 	defer conn.Close()
 	if err := conn.SetDeadline(deadline); err != nil {
-		return "", fmt.Errorf("rigctld: %w", err)
+		return "", false, fmt.Errorf("rigctld: %w", err)
 	}
 	if _, err := io.WriteString(conn, cmd+"\n"); err != nil {
-		return "", fmt.Errorf("rigctld: %w", err)
+		return "", !timedOut(err), fmt.Errorf("rigctld: %w", err)
 	}
 	// The limit is far above any answer to these commands.
 	line, err := bufio.NewReader(io.LimitReader(conn, 256)).ReadString('\n')
 	if err != nil {
-		return "", fmt.Errorf("rigctld: no answer to %q: %w", cmd, err)
+		return "", line == "" && !timedOut(err), fmt.Errorf("rigctld: no answer to %q: %w", cmd, err)
 	}
-	answer := strings.TrimSpace(line)
+	answer = strings.TrimSpace(line)
 	if strings.HasPrefix(answer, "RPRT") && answer != "RPRT 0" {
-		return "", unexpected(cmd, answer)
+		return "", false, unexpected(cmd, answer)
 	}
-	return answer, nil
+	return answer, false, nil
+}
+
+func timedOut(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
 }
 
 func unexpected(cmd, answer string) error {
