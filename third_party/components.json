@@ -4,7 +4,7 @@
       "id": "hamlib",
       "name": "Hamlib",
       "version": "4.7.2",
-      "licence": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later AND MIT",
+      "licence": "GPL-2.0-only AND GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later AND MIT",
       "home": "https://github.com/Hamlib/Hamlib",
       "archive": "https://github.com/Hamlib/Hamlib/releases/download/4.7.2/hamlib-4.7.2.tar.gz",
       "sha256": "ae1fcf2dbc80ea0786ea8f047b09399c3f7737d1930442f61a031708ed33e88f"
@@ -13,7 +13,7 @@
       "id": "hamlib-tx500mp",
       "name": "Hamlib for the Lab599 TX-500MP",
       "version": "5.0.0~git SHA=7fb4b5791",
-      "licence": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later AND MIT",
+      "licence": "GPL-2.0-only AND GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later AND MIT",
       "home": "https://github.com/AC8L/Hamlib",
       "git": "https://github.com/AC8L/Hamlib",
       "ref": "patcc-tx500mp-2",
