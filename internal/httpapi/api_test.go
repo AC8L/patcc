@@ -102,7 +102,7 @@ func (a *api) refused(status int, code, method, path, body string) {
 
 type state struct {
 	Version string
-	Hamlib  struct{ Dir, Version, Error string }
+	Hamlib  struct{ Dir, Version, Build, Error string }
 	Pat     service.PatView
 	Radios  []service.RadioView
 	Open    bool   `json:"open_to_network"`
@@ -166,7 +166,7 @@ func TestStateShape(t *testing.T) {
 		}
 	}
 	s := a.state()
-	if s.Hamlib.Dir != a.hamlib.Dir || s.Hamlib.Version != "9.9.9" || s.Hamlib.Error != "" {
+	if s.Hamlib.Dir != a.hamlib.Dir || s.Hamlib.Version != "9.9.9" || s.Hamlib.Build != "stub" || s.Hamlib.Error != "" {
 		t.Errorf("hamlib %+v", s.Hamlib)
 	}
 }
@@ -388,7 +388,7 @@ func TestModelsAndLogAreListsWithoutHamlib(t *testing.T) {
 func TestRescan(t *testing.T) {
 	a := newAPI(t, testkit.RigOK, `{}`, nil)
 	data := a.into(200, "POST", "/api/hamlib/rescan", "", nil)
-	if got := keys(t, data); !slices.Equal(got, []string{"dir", "error", "version"}) {
+	if got := keys(t, data); !slices.Equal(got, []string{"build", "dir", "error", "version"}) {
 		t.Errorf("keys %v", got)
 	}
 }
@@ -550,4 +550,30 @@ func TestStaticIndexServed(t *testing.T) {
 		t.Errorf("POST /: %d", status)
 	}
 	a.refused(404, "not_found", "GET", "/api/nothing", "")
+}
+
+// The page's "Stop patcc": asked first, then the answer says how to start
+// patcc again, and the service is asked to stop.
+func TestStop(t *testing.T) {
+	a := newAPI(t, testkit.RigOK, `{}`, func(o *service.Options) { o.StartCommand = "/opt/patcc http" })
+	a.refused(409, "needs_confirm", "POST", "/api/stop", "")
+	select {
+	case <-a.svc.StopRequested():
+		t.Fatal("asked to stop before the confirmation")
+	default:
+	}
+	var answer struct{ Start string }
+	data := a.into(200, "POST", "/api/stop?confirm=1", "", &answer)
+	if got := keys(t, data); !slices.Equal(got, []string{"start"}) {
+		t.Errorf("keys %v", got)
+	}
+	if answer.Start != "/opt/patcc http" {
+		t.Errorf("start %q", answer.Start)
+	}
+	select {
+	case <-a.svc.StopRequested():
+	default:
+		t.Fatal("not asked to stop")
+	}
+	a.refused(404, "not_found", "GET", "/api/stop", "")
 }

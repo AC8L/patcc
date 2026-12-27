@@ -16,24 +16,40 @@ import (
 type Client struct {
 	Addr    string
 	Timeout time.Duration // for connecting and answering together; 0 means 2 s
+
+	// VFOMode says that the rigctld was started with --vfo. It then takes a VFO
+	// with every command, and answers none without. The client names the VFO
+	// that the radio is on, so that asking never makes a radio change its VFO.
+	VFOMode bool
+}
+
+// with puts the VFO into a command for a rigctld in VFO mode.
+func (c Client) with(cmd string) string {
+	if !c.VFOMode {
+		return cmd
+	}
+	name, rest, _ := strings.Cut(cmd, " ")
+	return strings.TrimSpace(name + " currVFO " + rest)
 }
 
 // Freq is the radio's frequency in Hz.
 func (c Client) Freq() (int64, error) {
-	answer, err := c.ask("f")
+	cmd := c.with("f")
+	answer, err := c.ask(cmd)
 	if err != nil {
 		return 0, err
 	}
 	freq, err := strconv.ParseInt(answer, 10, 64)
 	if err != nil {
-		return 0, unexpected("f", answer)
+		return 0, unexpected(cmd, answer)
 	}
 	return freq, nil
 }
 
 // PTT reports whether the radio transmits.
 func (c Client) PTT() (bool, error) {
-	answer, err := c.ask("t")
+	cmd := c.with("t")
+	answer, err := c.ask(cmd)
 	if err != nil {
 		return false, err
 	}
@@ -43,14 +59,14 @@ func (c Client) PTT() (bool, error) {
 	case "1", "2", "3": // on; on from the microphone; on from data
 		return true, nil
 	}
-	return false, unexpected("t", answer)
+	return false, unexpected(cmd, answer)
 }
 
 // SetPTT starts or stops transmitting.
 func (c Client) SetPTT(on bool) error {
-	cmd := "T 0"
+	cmd := c.with("T 0")
 	if on {
-		cmd = "T 1"
+		cmd = c.with("T 1")
 	}
 	answer, err := c.ask(cmd)
 	if err != nil {

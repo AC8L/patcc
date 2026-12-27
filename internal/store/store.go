@@ -29,7 +29,13 @@ type Radio struct {
 	LeaveLines bool   `json:"leave_lines"`
 	On         bool   `json:"on"`
 	TCPPort    int    `json:"tcp_port"`
+	VFO        string `json:"vfo"`    // "A", "B", or "" for the one the radio is on, as in Pat
 	InPat      bool   `json:"in_pat"` // patcc created this rig in Pat
+
+	// PatSeen is how the rig was in Pat, its address and VFO, when patcc last
+	// set it or saw it there. A rig that is otherwise now was edited in Pat
+	// since.
+	PatSeen string `json:"pat_seen,omitempty"`
 }
 
 // Settings are the settings of patcc itself.

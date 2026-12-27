@@ -52,13 +52,17 @@ func (c Config) Rig(name string) (Rig, bool) {
 }
 
 // SetRig adds or replaces the rig called name, reached over TCP at address.
-func (c Config) SetRig(name, address string) {
+func (c Config) SetRig(name, address string) { c.SetRigVFO(name, address, "") }
+
+// SetRigVFO is SetRig for a rig with that VFO: "A", "B", or "" for the one the
+// radio is on.
+func (c Config) SetRigVFO(name, address, vfo string) {
 	rigs := c.rigs()
 	if rigs == nil {
 		rigs = map[string]any{}
 		c["hamlib_rigs"] = rigs
 	}
-	rigs[name] = map[string]any{"network": "tcp", "address": address, "VFO": ""}
+	rigs[name] = map[string]any{"network": "tcp", "address": address, "VFO": vfo}
 }
 
 // RemoveRig removes the rig called name and returns the transports that used

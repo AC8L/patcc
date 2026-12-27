@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -91,6 +92,9 @@ func stubRigctld() {
 	case "refused": // as rigctld does when it could not open the radio
 		answers = map[string]string{"f": "RPRT -6\n", "t": "RPRT -6\n", "T 0": "RPRT -6\n"}
 	}
+	if slices.Contains(args, "--vfo") {
+		answers = inVFOModeAnswers(answers)
+	}
 	for {
 		conn, err := l.Accept()
 		if err != nil {
@@ -111,6 +115,17 @@ func stubRigctld() {
 			}
 		}()
 	}
+}
+
+// inVFOModeAnswers are the answers of a rigctld in VFO mode: it takes the VFO
+// after the command's letter, and gives no answer to a command without one.
+func inVFOModeAnswers(answers map[string]string) map[string]string {
+	with := map[string]string{}
+	for cmd, answer := range answers {
+		letter, rest, _ := strings.Cut(cmd, " ")
+		with[strings.TrimSpace(letter+" currVFO "+rest)] = answer
+	}
+	return with
 }
 
 // standIn puts the test binary into dir under the name of the program that it
@@ -544,7 +559,7 @@ func TestLeftoverIsStopped(t *testing.T) {
 	pid, exited := startByHand(t, filepath.Join(dir, "rigctld"), "-m", "1", "-T", "127.0.0.1", "-t", strconv.Itoa(port))
 	c := rigctl.Client{Addr: address(port)}
 	eventually(t, 5*time.Second, func() bool { _, err := c.Freq(); return err == nil })
-	writeRunFile(t, o.StateDir, runEntry{"QMX", pid, port})
+	writeRunFile(t, o.StateDir, runEntry{Radio: "QMX", PID: pid, TCPPort: port})
 
 	s := startSvc(t, o)
 	select {
@@ -567,7 +582,7 @@ func TestLeftoverIsUnkeyed(t *testing.T) {
 	pid, exited := startByHand(t, filepath.Join(dir, "rigctld"), "-t", strconv.Itoa(port), "-m", "1")
 	c := rigctl.Client{Addr: address(port)}
 	eventually(t, 5*time.Second, func() bool { _, err := c.Freq(); return err == nil })
-	writeRunFile(t, o.StateDir, runEntry{"QMX", pid, port})
+	writeRunFile(t, o.StateDir, runEntry{Radio: "QMX", PID: pid, TCPPort: port})
 
 	startSvc(t, o)
 	<-exited
@@ -582,7 +597,7 @@ func TestLeftoverPidOfAnotherProgramIsLeft(t *testing.T) {
 	}
 	o := testOptions(t, "")
 	pid, exited := startByHand(t, "sleep", "60")
-	writeRunFile(t, o.StateDir, runEntry{"QMX", pid, testPort(t)})
+	writeRunFile(t, o.StateDir, runEntry{Radio: "QMX", PID: pid, TCPPort: testPort(t)})
 	s := startSvc(t, o)
 	select {
 	case <-exited:
@@ -679,7 +694,7 @@ func TestRescanStartsRadios(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitState(t, s, "QMX", stateReady)
-	if inst, err := s.Hamlib(); err != nil || inst.Version != "9.9.9" {
+	if inst, err := s.Hamlib(); err != nil || inst.Version != "9.9.9" || inst.Build != "stub" {
 		t.Errorf("Hamlib() = %v, %v", inst, err)
 	}
 }
@@ -748,5 +763,46 @@ func TestListenAddr(t *testing.T) {
 	o.ListenAddr = "127.0.0.1:1"
 	if got := startSvc(t, o).ListenAddr(); got != o.ListenAddr {
 		t.Errorf("ListenAddr %q", got)
+	}
+}
+
+// Stopping patcc from its page: asked first, and before anything stops the log
+// says how to start it again.
+func TestStop(t *testing.T) {
+	dir, _ := stubHamlib(t, "ok")
+	o := testOptions(t, dir)
+	o.StartCommand = "/opt/patcc http --with-pat"
+	s := startSvc(t, o)
+
+	command, err := s.Stop(false)
+	wantCode(t, err, "needs_confirm")
+	if command != "" {
+		t.Errorf("command %q before the confirmation", command)
+	}
+	select {
+	case <-s.StopRequested():
+		t.Fatal("asked to stop before the confirmation")
+	default:
+	}
+
+	for range 2 { // a second click does no harm
+		command, err = s.Stop(true)
+		if err != nil || command != o.StartCommand {
+			t.Fatalf("Stop(true) = %q, %v", command, err)
+		}
+	}
+	select {
+	case <-s.StopRequested():
+	default:
+		t.Fatal("not asked to stop")
+	}
+	said := 0
+	for _, e := range s.Log("", 100) {
+		if strings.Contains(e.Text, "stopped by the operator") && strings.Contains(e.Text, "to start it again: "+o.StartCommand) {
+			said++
+		}
+	}
+	if said != 1 {
+		t.Errorf("%d lines of the log say how to start patcc again, want 1", said)
 	}
 }

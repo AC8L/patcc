@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/AC8L/patcc/internal/hamlib"
 	"github.com/AC8L/patcc/internal/store"
 )
 
@@ -107,8 +108,8 @@ func runHamlib(env *Env, args []string) int {
 		return code
 	}
 	data, err := cl.do(http.MethodPost, "/api/hamlib/rescan", nil)
-	var found struct{ Dir, Version string }
+	var found struct{ Dir, Version, Build string }
 	return c.show(cl, data, err, &found, func() {
-		fmt.Fprintf(env.Stdout, "using Hamlib %s in %s\n", found.Version, found.Dir)
+		fmt.Fprintf(env.Stdout, "using %s in %s\n", hamlib.Name(found.Version, found.Build), found.Dir)
 	})
 }

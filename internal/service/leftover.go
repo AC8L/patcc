@@ -26,7 +26,8 @@ const runFileName = "run.json"
 type runEntry struct {
 	Radio   string `json:"radio"` // "" for Pat, as in the log
 	PID     int    `json:"pid"`
-	TCPPort int    `json:"tcp_port"` // 0 for Pat
+	TCPPort int    `json:"tcp_port"`           // 0 for Pat
+	VFOMode bool   `json:"vfo_mode,omitempty"` // the rigctld takes a VFO with every command
 }
 
 // runFile records the running programs, so that the next patcc knows of them if
@@ -127,8 +128,13 @@ func (s *Service) stopLeftover(e runEntry) bool {
 		s.log.Add(e.Radio, "the rigctld of an earlier run (process %d) is no longer there; nothing stopped", e.PID)
 		return true
 	}
-	r, _ := s.lookup(e.Radio) // no keying is known of a radio that is gone
-	s.unkey(e.Radio, e.TCPPort, r.Keying)
+	// The radio may be gone or changed since: only its keying is taken from it.
+	r, _ := s.lookup(e.Radio)
+	r.Name, r.TCPPort, r.VFO = e.Radio, e.TCPPort, ""
+	if e.VFOMode {
+		r.VFO = "A" // either says VFO mode
+	}
+	s.unkey(r)
 	if err := stopPID(e.PID, s.o.Timings.StopGrace); err != nil {
 		s.log.Add(e.Radio, "leftover rigctld of an earlier run (process %d) could not be stopped: %v", e.PID, err)
 		return false

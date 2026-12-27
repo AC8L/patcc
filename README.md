@@ -68,8 +68,9 @@ On Windows the program is `patcc.exe`. In the commands below, `patcc` stands for
 Leave `patcc http` running and open <http://127.0.0.1:8090/>. Press **Add a radio**, choose the serial port
 and the model, and press **Save and start**. When the radio answers, its frequency appears and the rig is
 added to Pat. Then choose the rig for VARA HF, or for another transport, on Pat's Configure page. Ctrl-C stops
-patcc and every `rigctld` it started. Starting and stopping Pat, and **About**, are in the **Action** menu at the
-top of the page.
+patcc and every `rigctld` it started; so do `patcc stop` and **Stop patcc** in the **Action** menu at the top of
+the page, which first write to the log how to start patcc again. Starting and stopping Pat, and **About**, are in
+that menu too.
 
 To look around without a radio, tick **Show test models** in the form and choose Hamlib's Dummy, or run
 `patcc add Test --model 1`. This also adds a rig named Test to Pat; removing the radio takes it out again.
@@ -98,6 +99,7 @@ where nobody logs in, use `patcc install --boot`.
 | `patcc hamlib rescan` | Look for Hamlib again, as after installing it or changing its folder |
 | `patcc install [--with-pat] [--boot] [-a ADDRESS]` | Start the service at login |
 | `patcc uninstall` | No longer start the service at login |
+| `patcc stop [--yes]` | Stop the service, with its radios and the Pat it started; the log then says how to start it again |
 | `patcc version` | Print the version |
 
 `patcc help COMMAND` tells what a command does, and `patcc COMMAND --help` lists its options too. All but `http`,
@@ -148,6 +150,22 @@ does not see the variables of your terminal.
   press **Add to Pat**. The same can happen when Pat needs more than 10 seconds to return after a reload; the
   log says so, and **Add to Pat** repairs it.
 - Rigs in Pat that patcc did not create are listed and never changed.
+- A radio in patcc is always a serial port of this machine behind `127.0.0.1` and a port number. Only the
+  port number can be changed. A rig in Pat can be much else, such as a radio on the network that runs its
+  own `rigctld`.
+- "Default VFO" of a radio (`--vfo A` or `--vfo B`) is the field of that name of a rig in Pat, and patcc
+  writes it there. Left at "Default", Pat uses the VFO the radio is on. For VFO A or B patcc starts `rigctld`
+  in VFO mode, which Pat needs for them. Set it in patcc, not in Pat.
+- So a rig that patcc created and that you then edit in Pat (another address or port, a serial device, a
+  VFO) is Pat's from then on. patcc logs that, lists the rig under "Other rigs in Pat" and never changes it
+  again. The radio keeps running in patcc and says "not in Pat". To have it in Pat again, give the radio
+  another name in patcc, or remove that rig in Pat, and press **Add to Pat**.
+- A rig that you rename or remove in Pat leaves its radio "not in Pat" as well. The renamed rig is listed
+  under "Other rigs in Pat". **Add to Pat again** adds a rig for the radio anew.
+- A change you made in patcc that Pat did not take, for example because Pat was not running, is not an edit
+  in Pat: the row says "other address in Pat", and **Add to Pat again** gives Pat the new address.
+- A radio cannot get the name of a rig that Pat already has, whoever set it up, nor the name of another
+  radio. Upper and lower case make no difference.
 - Only one patcc can run with the same config or state folder. A second one ends with a message.
 - If another program takes a radio's port, the page shows the conflict. patcc does not choose another port by
   itself: free the port, or give the radio a new one. A modem that keys through the old address needs the new
@@ -161,6 +179,7 @@ does not see the variables of your terminal.
 - "Extra arguments" go to `rigctld` as they are, but these are refused:
   - the model, the device and the speed;
   - the listening address and port, and `--bind-all`;
+  - `--vfo`, which patcc gives when the radio has a "Default VFO";
   - the devices and types for keying and carrier detect;
   - the RTS and DTR state and the handshake, unless "Leave RTS and DTR as Hamlib sets them" is ticked;
   - the multicast settings, and the program that controls a tuner;

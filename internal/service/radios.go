@@ -31,6 +31,7 @@ type RadioInput struct {
 	Extra      string `json:"extra"`
 	LeaveLines bool   `json:"leave_lines"`
 	TCPPort    int    `json:"tcp_port"` // 0 = next free (add) or unchanged (edit)
+	VFO        string `json:"vfo"`      // "A", "B" or "", as in Pat
 }
 
 // AddRadio sets up a radio, switched on, and starts its rigctld. When that is
@@ -157,6 +158,7 @@ func (s *Service) change(old, r store.Radio) (RadioView, error) {
 		{"keying", r.Keying != old.Keying},
 		{"extra arguments", r.Extra != old.Extra},
 		{"RTS and DTR", r.LeaveLines != old.LeaveLines},
+		{"VFO", r.VFO != old.VFO},
 	} {
 		if f.changed {
 			fields = append(fields, f.what)
@@ -169,7 +171,12 @@ func (s *Service) change(old, r store.Radio) (RadioView, error) {
 
 	renamed := r.Name != old.Name
 	if renamed {
-		r.InPat = false // until Pat has a rig of that name from patcc
+		r.InPat, r.PatSeen = false, "" // until Pat has a rig of that name from patcc
+	}
+	retold := moved || r.VFO != old.VFO // what Pat has to be told about a rig it has
+	if retold && r.InPat && r.PatSeen == "" {
+		// Pat still has the rig as it was, and that is no edit made in Pat.
+		r.PatSeen = asSeen(asWritten(old))
 	}
 	if err := s.replace(old.Name, func(stored *store.Radio) { *stored = r }); err != nil {
 		return RadioView{}, err
@@ -190,7 +197,7 @@ func (s *Service) change(old, r store.Radio) (RadioView, error) {
 	}
 	s.stopRadio(old.Name, "settings changed")
 	s.start(r.Name, "settings changed")
-	if old.InPat && (renamed || moved) {
+	if old.InPat && (renamed || retold) {
 		s.changeRig(old, r)
 	}
 	return s.viewOf(r.Name)
@@ -309,7 +316,7 @@ func (s *Service) Output(name string) ([]string, error) {
 func (in RadioInput) apply(r store.Radio) store.Radio {
 	r.Name, r.Port, r.Model, r.Speed = in.Name, in.Port, in.Model, in.Speed
 	r.Keying, r.Extra, r.LeaveLines = in.Keying, in.Extra, in.LeaveLines
-	r.TCPPort = in.TCPPort
+	r.TCPPort, r.VFO = in.TCPPort, in.VFO
 	return r
 }
 
@@ -363,6 +370,7 @@ func (s *Service) check(in RadioInput, self string) (RadioInput, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Port = strings.TrimSpace(in.Port)
 	in.Extra = strings.TrimSpace(in.Extra)
+	in.VFO = strings.ToUpper(strings.TrimSpace(in.VFO))
 
 	s.mu.Lock()
 	model, known := s.model(in.Model)
@@ -392,6 +400,8 @@ func (s *Service) check(in RadioInput, self string) (RadioInput, error) {
 		return in, refuse("invalid", "keying must be cat, rts, dtr or none, not %q", in.Keying)
 	case in.Port == "" && (in.Keying == "rts" || in.Keying == "dtr"):
 		return in, refuse("invalid", "keying by %s needs a serial port", strings.ToUpper(in.Keying))
+	case !slices.Contains([]string{"", "A", "B"}, in.VFO):
+		return in, refuse("invalid", "the VFO must be A or B, or empty for the one the radio is on, not %q", in.VFO)
 	}
 	if err := hamlib.CheckExtra(in.Extra, in.LeaveLines); err != nil {
 		return in, refuse("invalid", "%v", err)

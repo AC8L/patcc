@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -81,6 +82,9 @@ func rigctld() {
 	answers := map[string]string{"f": "7074000\n", "t": "0\n", "T 0": "RPRT 0\n"}
 	if os.Getenv(envMode) == RigSilent {
 		answers = nil
+	}
+	if slices.Contains(args, "--vfo") { // then every command names the VFO
+		answers = map[string]string{"f currVFO": "7074000\n", "t currVFO": "0\n", "T currVFO 0": "RPRT 0\n"}
 	}
 	fmt.Println("stub: serving")
 	for {

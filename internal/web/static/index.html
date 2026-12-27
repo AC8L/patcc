@@ -40,6 +40,9 @@
               <li><a id="pat-stop" href="#"><span class="glyphicon glyphicon-stop" aria-hidden="true"></span> Stop Pat</a></li>
               <li><a id="pat-apply" href="#"><span class="glyphicon glyphicon-refresh" aria-hidden="true"></span> Apply to Pat</a></li>
               <li class="divider" role="separator"></li>
+              <li class="dropdown-header">patcc</li>
+              <li><a id="menu-stop" href="#"><span class="glyphicon glyphicon-off" aria-hidden="true"></span> Stop patcc</a></li>
+              <li class="divider" role="separator"></li>
               <li class="dropdown-header">Other stuff</li>
               <li><a id="menu-settings" href="#">Patcc Settings</a></li>
               <li><a id="menu-about" href="#">About patcc</a></li>
@@ -53,12 +56,16 @@
   <div class="container">
     <noscript><div class="alert alert-danger">This page needs JavaScript.</div></noscript>
     <div id="no-answer" class="alert alert-danger" role="alert" hidden></div>
+    <div id="stopped" class="alert alert-warning" role="status" hidden>
+      <p>patcc was stopped from this page at <span id="stopped-at"></span>. What is shown below is from before that. To start it again:</p>
+      <pre id="stopped-start" class="lines" tabindex="0"></pre>
+    </div>
     <div id="page-error" class="alert alert-danger" role="alert" hidden></div>
 
     <main id="main" hidden>
       <div id="status" class="well well-sm">
         <div id="hamlib-state"></div>
-        <div id="pat-state"></div>
+        <div id="pat-state">Pat at <a id="pat-addr-link" target="_blank" rel="noopener" hidden></a><span id="pat-addr-text"></span>: <span id="pat-state-text"></span></div>
         <div id="pat-waits" hidden>
           Changes are waiting for Pat.
           <button id="pat-apply-now" type="button" class="btn btn-primary btn-xs">Apply to Pat</button>
@@ -244,6 +251,7 @@
           </fieldset>
         </form>
         <p data-is="pending" class="text-warning" hidden></p>
+        <p data-is="taken" class="text-muted small" hidden>Pat has a rig of this name that patcc does not run: it was set up or edited in Pat, and is listed under "Other rigs in Pat". To have this radio in Pat, give it another name here, or remove that rig in Pat.</p>
         <button data-is="to-pat" type="button" class="btn btn-default btn-sm" hidden></button>
         <p data-is="choose" class="text-info" hidden>
           <span data-is="choose-text"></span>
@@ -267,6 +275,7 @@
         <dl class="dl-horizontal">
           <dt>Speed</dt><dd data-is="speed"></dd>
           <dt>Keying</dt><dd data-is="keying"></dd>
+          <dt>Default VFO</dt><dd data-is="vfo"></dd>
           <dt>RTS and DTR</dt><dd data-is="lines"></dd>
           <dt>Extra arguments</dt><dd data-is="extra"></dd>
           <dt>Command</dt><dd><code data-is="command"></code></dd>
@@ -312,6 +321,15 @@
             <option value="dtr">DTR line</option>
             <option value="none">None</option>
           </select>
+        </div>
+        <div class="form-group">
+          <label>Default VFO</label>
+          <select name="vfo" class="form-control short">
+            <option value="">Default</option>
+            <option value="A">VFO A</option>
+            <option value="B">VFO B</option>
+          </select>
+          <small class="form-text text-muted">Written to the rig in Pat. Default is the VFO the radio is on. For VFO A or B, patcc starts <code>rigctld</code> in VFO mode, which Pat needs.</small>
         </div>
         <div class="form-group">
           <label>Extra arguments</label>

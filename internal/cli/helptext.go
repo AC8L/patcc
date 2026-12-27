@@ -8,8 +8,9 @@ command does.`,
 
 	"version": `Prints the version of this patcc program. It does not ask the service.`,
 
-	"http": `Runs the service until it is stopped, with Ctrl-C in its terminal. The page
-and every other command only talk to this one. When it stops, it stops every
+	"http": `Runs the service until it is stopped: with Ctrl-C in its terminal, with
+"patcc stop", or with "Stop patcc" in the page's Action menu. The page and
+every other command only talk to this one. When it stops, it stops every
 rigctld that it started, and the Pat that it started.
 
 -a ADDRESS, or the variable PATCC_ADDR, is where the page is served:
@@ -39,6 +40,15 @@ refused. "patcc uninstall" undoes it.`,
 	"uninstall": `Undoes "patcc install": the service no longer starts by itself. The radios
 and the settings stay.`,
 
+	"stop": `Stops the running service, as Ctrl-C in its terminal does: it stops every
+rigctld that it started and the Pat that it started, and the page no longer
+answers. It asks first; --yes answers in advance.
+
+Before it stops, the service writes to its log how to start it again: the
+program with its arguments and the PATCC_ variables it was started with. This
+command prints the same line. A service that "patcc install" set up stays
+stopped until the next login, or until it is started by hand.`,
+
 	"status": `Shows which Hamlib is in use, where Pat is and whether it answers, and a line
 for each radio: its model, its serial port, the address of its rigctld,
 whether it is ready, whether it is a rig in Pat, and its frequency.`,
@@ -67,6 +77,11 @@ RTS and DTR are held off when rigctld starts, except a line chosen for
 keying. --leave-lines leaves them as Hamlib sets them; a model with hardware
 handshake needs this. --extra gives more arguments to rigctld; those that
 would change what patcc itself sets are refused.
+
+--vfo A or --vfo B is the VFO that Pat is to use, as "Default VFO" of a rig
+in Pat; patcc writes it to the rig and starts rigctld in VFO mode, which Pat
+needs for it. Without --vfo, Pat uses the VFO the radio is on. In "patcc
+edit", --vfo "" goes back to that.
 
 Example: patcc add IC7300 --model 3073 --port /dev/ttyUSB0`,
 

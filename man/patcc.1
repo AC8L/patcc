@@ -38,8 +38,10 @@ rig of that name. The model is Hamlib's number or text from its name. Hamlib's
 Dummy, model 1, needs no port. The options are \fB\-\-speed\fP N for the
 serial speed, \fB\-\-keying\fP cat, rts, dtr or none, \fB\-\-tcp\-port\fP N
 for the port of the radio's rigctld, \fB\-\-leave\-lines\fP to leave RTS and
-DTR as Hamlib sets them, and \fB\-\-extra\fP "ARGS" for more arguments to
-rigctld.
+DTR as Hamlib sets them, \fB\-\-extra\fP "ARGS" for more arguments to
+rigctld, and \fB\-\-vfo\fP A or B for the VFO that Pat is to use. With a VFO,
+rigctld is started in VFO mode, which Pat needs for it; without one, Pat uses
+the VFO the radio is on.
 .TP
 \fIedit\fP NAME [\-\-rename NEW] [options of add] [\-\-yes]
 Change a radio. What is not given stays as it is. It asks first while Pat has
@@ -95,6 +97,12 @@ only tells how to do it by hand.
 .TP
 \fIuninstall\fP
 No longer start the service at login.
+.TP
+\fIstop\fP [\-\-yes]
+Stop the running service, with every rigctld and the Pat that it started. It
+asks first. Before it stops, the service writes to its log how to start it
+again, and this command prints that line. A service set up by \fIinstall\fP
+stays stopped until the next login, or until it is started by hand.
 .TP
 \fIversion\fP
 Print the version.

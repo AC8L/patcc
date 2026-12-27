@@ -15,12 +15,24 @@ import (
 	"time"
 )
 
-// Install is one Hamlib installation.
-type Install struct{ Dir, Rigctl, Rigctld, Version string }
+// Install is one Hamlib installation. Build is what Hamlib says of itself
+// after its version: when it was built, from which commit and for which word
+// size. An older Hamlib says less, or nothing.
+type Install struct{ Dir, Rigctl, Rigctld, Version, Build string }
+
+// Name is Hamlib as it names itself: "Hamlib 4.7.0 2026-02-15T21:14:25Z
+// SHA=554e02b39 64-bit".
+func (i Install) Name() string { return Name(i.Version, i.Build) }
+
+// Name puts a version and a build together as Hamlib does.
+func Name(version, build string) string {
+	return strings.TrimSpace("Hamlib " + version + " " + build)
+}
 
 const versionTimeout = 10 * time.Second
 
-var versionPattern = regexp.MustCompile(`Hamlib\s+(\d\S*)`)
+// The version, and the rest of its line.
+var versionPattern = regexp.MustCompile(`Hamlib\s+(\d\S*)([^\r\n]*)`)
 
 // Find locates rigctl and rigctld in dir. With an empty dir it takes the
 // rigctld that lookPath finds, and the rigctl beside it.
@@ -65,6 +77,7 @@ func Find(dir string, lookPath func(string) (string, error)) (Install, error) {
 			inst.Rigctld, strings.TrimSpace(string(out)+string(errOut)))
 	}
 	inst.Version = string(match[1])
+	inst.Build = strings.Join(strings.Fields(string(match[2])), " ")
 	return inst, nil
 }
 

@@ -103,6 +103,18 @@ func TestSetRigKeepsEverythingElse(t *testing.T) {
 	}
 }
 
+func TestSetRigVFO(t *testing.T) {
+	c := patapi.Config(decode(t, cfg0))
+	c.SetRigVFO("QMX+", "127.0.0.1:4532", "B")
+	want := patapi.Rig{Name: "QMX+", Network: "tcp", Address: "127.0.0.1:4532", VFO: "B"}
+	if rig, ok := c.Rig("QMX+"); !ok || rig != want {
+		t.Errorf("rig %+v, %v", rig, ok)
+	}
+	if got := c["hamlib_rigs"].(map[string]any)["QMX+"].(map[string]any)["VFO"]; got != "B" {
+		t.Errorf("VFO written as %v", got)
+	}
+}
+
 func TestNumbersGoBackAsWritten(t *testing.T) {
 	const numbers = `{"big":9007199254740993,"exp":1E+2,"frac":1.50}`
 	var sent string

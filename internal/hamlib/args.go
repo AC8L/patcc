@@ -17,6 +17,7 @@ type RigArgs struct {
 	Extra      string // further rigctld arguments, separated by spaces; see CheckExtra
 	LeaveLines bool   // do not force RTS and DTR off
 	TCPPort    int
+	VFOMode    bool // every command names a VFO; Pat needs this to use VFO A or B
 }
 
 // Args builds rigctld's arguments. rigctld listens on 127.0.0.1 only. Unless
@@ -31,6 +32,9 @@ func Args(a RigArgs) []string {
 		args = append(args, "-s", strconv.Itoa(a.Speed))
 	}
 	args = append(args, "-T", "127.0.0.1", "-t", strconv.Itoa(a.TCPPort))
+	if a.VFOMode {
+		args = append(args, "--vfo")
+	}
 
 	off := []string{"rts_state=OFF", "dtr_state=OFF"}
 	switch a.Keying {
@@ -71,11 +75,11 @@ func LinesRefused(output []string) bool {
 
 // The options patcc sets itself, which extra arguments may therefore not give.
 // --bind-all is one of them: it has rigctld listen elsewhere.
-const ownShort = "mrsTtPpdDb"
+const ownShort = "mrsTtPpdDbo"
 
 var ownLong = []string{
 	"--model", "--rig-file", "--serial-speed", "--listen-addr", "--port",
-	"--ptt-type", "--ptt-file", "--dcd-type", "--dcd-file", "--bind-all",
+	"--ptt-type", "--ptt-file", "--dcd-type", "--dcd-file", "--bind-all", "--vfo",
 }
 
 // The same settings, and the rest of the keying and carrier detect ones, under
@@ -150,7 +154,7 @@ func CheckExtra(extra string, leaveLines bool) error {
 		case strings.HasPrefix(word, "-"):
 			// Several options may share one word, so every letter counts.
 			if strings.ContainsAny(word[1:], ownShort) {
-				return fmt.Errorf("extra argument %q is not allowed: patcc sets -m, -r, -s, -T, -t, -P, -p, -d and -D itself, and -b is not for use "+
+				return fmt.Errorf("extra argument %q is not allowed: patcc sets -m, -r, -s, -T, -t, -P, -p, -d, -D and -o itself, and -b is not for use "+
 					"(write an option and its value as separate words)", word)
 			}
 			if _, value, found := strings.Cut(word[1:], "C"); found {

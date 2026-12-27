@@ -128,7 +128,7 @@ func TestQuietLeftoverWithoutKeying(t *testing.T) {
 			pid, _ := startByHand(t, filepath.Join(dir, "rigctld"), "-t", strconv.Itoa(port), "-m", "1")
 			c := rigctl.Client{Addr: address(port)}
 			eventually(t, 5*time.Second, func() bool { _, err := c.Freq(); return err == nil })
-			writeRunFile(t, o.StateDir, runEntry{"QMX", pid, port})
+			writeRunFile(t, o.StateDir, runEntry{Radio: "QMX", PID: pid, TCPPort: port})
 			s := startSvc(t, o)
 			if logged(s, "QMX", "leftover rigctld") != 1 || !strings.Contains(received(t, commands), "T 0\n") {
 				t.Errorf("log: %v", s.Log("", 0))

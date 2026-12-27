@@ -21,7 +21,7 @@ const patAnswers = "Pat answers at %s"
 const (
 	patHasIt   = "in_pat"
 	patLacksIt = "not_in_pat"
-	patDiffers = "differs" // the rig has another address there
+	patDiffers = "differs" // Pat has yet to take the radio's new address
 	patUnknown = "unknown" // Pat cannot be reached
 	patPending = "pending" // Pat has yet to be reloaded
 )
@@ -62,6 +62,10 @@ type patState struct {
 
 	notes map[string]string // by radio: why Pat did not take its rig
 
+	// found holds, by radio, what patcc saw that the operator did to its rig in
+	// Pat, as the log has it; see yieldRigs.
+	found map[string]string
+
 	// first holds the radios whose rig is still to be added for the first time:
 	// true until the radio is ready, then false until the rig is dealt with. It
 	// is not stored, so only an AddRadio of this run leads to that write.
@@ -91,7 +95,7 @@ func (p *patState) reloadOwed() bool { return p.owedAll || len(p.owed) > 0 }
 // learning what became of it. The caller holds mu.
 func (p *patState) isSent(rig patapi.Rig) bool {
 	sent, ok := p.sent[rig.Name]
-	return ok && rig == sent && rig.VFO == ""
+	return ok && rig == sent
 }
 
 // patAddr is Pat's address: the first of these that is given, or the default.
@@ -159,11 +163,11 @@ func (s *Service) inPat(r store.Radio) (state, detail string) {
 	case i >= 0 && !r.InPat && s.pat.isSent(s.pat.rigs[i]):
 		state, detail = patLacksIt, "Pat has the rig, but patcc is not sure of it; add it to Pat again"
 	case i >= 0 && !r.InPat:
-		state, detail = patLacksIt, fmt.Sprintf("the name %q is taken in Pat", r.Name)
+		state, detail = patLacksIt, join(s.pat.found[r.Name], fmt.Sprintf("the name %q is taken in Pat", r.Name))
 	case i < 0:
-		state, detail = patLacksIt, s.pat.notes[r.Name]
-	case s.pat.rigs[i].Network != "tcp" || s.pat.rigs[i].Address != address(r.TCPPort):
-		state, detail = patDiffers, s.pat.notes[r.Name]
+		state, detail = patLacksIt, join(s.pat.found[r.Name], s.pat.notes[r.Name])
+	case s.pat.rigs[i] != asWritten(r):
+		state, detail = patDiffers, join("Pat has this rig at "+where(s.pat.rigs[i]), s.pat.notes[r.Name])
 	case s.pat.owedAll || s.pat.owed[r.Name]:
 		state = patPending
 	default:
@@ -186,9 +190,11 @@ func (s *Service) forgetPat(name string) {
 	delete(s.pat.first, name)
 	delete(s.pat.notes, name)
 	delete(s.pat.sent, name)
+	delete(s.pat.found, name)
 }
 
-// readPat reads Pat every PatPoll until the service ends. It never writes.
+// readPat reads Pat every PatPoll until the service ends. It never writes to
+// Pat. A rig of patcc's that it finds edited there is left to Pat.
 func (s *Service) readPat() {
 	defer s.wg.Done()
 	for s.bg.Err() == nil {
@@ -237,6 +243,9 @@ func (s *Service) lookAtPat() {
 		s.log.Add("", "%v", patError(c, err))
 	default:
 		s.log.Add("", patAnswers, c.Base)
+	}
+	if known && err == nil {
+		s.yieldRigs()
 	}
 }
 
@@ -380,7 +389,7 @@ func (s *Service) PatAddRig(name string) error {
 // that name which patcc did not create. The results are those of writePat. The
 // caller holds op.
 func (s *Service) addRig(r store.Radio) (logged bool, err error) {
-	want := patapi.Rig{Name: r.Name, Network: "tcp", Address: address(r.TCPPort)}
+	want := asWritten(r)
 	var asWanted patapi.Config // Pat's, when there is nothing to write
 	logged, err = s.writePat(r.Name, func(c patapi.Config) (string, error) {
 		have, ok := c.Rig(r.Name)
@@ -394,8 +403,8 @@ func (s *Service) addRig(r store.Radio) (logged bool, err error) {
 			asWanted = c
 			return "", nil
 		}
-		c.SetRig(r.Name, want.Address)
-		return fmt.Sprintf("rig %q in Pat set to %s", r.Name, want.Address), nil
+		c.SetRigVFO(r.Name, want.Address, want.VFO)
+		return fmt.Sprintf("rig %q in Pat set to %s", r.Name, asSeen(want)), nil
 	})
 	if err != nil || asWanted == nil {
 		return logged, err
@@ -414,7 +423,8 @@ func (s *Service) addRig(r store.Radio) (logged bool, err error) {
 // is left with. The caller holds op and has marked a renamed radio as not in
 // Pat: until Pat has the new name, a rig of that name is not patcc's.
 func (s *Service) changeRig(old, r store.Radio) {
-	renamed, moved := r.Name != old.Name, r.TCPPort != old.TCPPort
+	renamed, moved := r.Name != old.Name, r.TCPPort != old.TCPPort || r.VFO != old.VFO
+	want := asWritten(r)
 	logged, err := s.writePat(r.Name, func(c patapi.Config) (string, error) {
 		var did []string
 		if renamed {
@@ -431,8 +441,8 @@ func (s *Service) changeRig(old, r store.Radio) {
 			}
 		}
 		if moved {
-			c.SetRig(r.Name, address(r.TCPPort))
-			did = append(did, fmt.Sprintf("rig %q in Pat set to %s", r.Name, address(r.TCPPort)))
+			c.SetRigVFO(r.Name, want.Address, want.VFO)
+			did = append(did, fmt.Sprintf("rig %q in Pat set to %s", r.Name, asSeen(want)))
 		}
 		return strings.Join(did, "; "), nil
 	})
@@ -441,7 +451,7 @@ func (s *Service) changeRig(old, r store.Radio) {
 	case renamed:
 		s.log.Add(r.Name, "rig %q stays in Pat under that name, among the rigs patcc does not run; %q is not in Pat: %v", old.Name, r.Name, err)
 	default:
-		s.log.Add(r.Name, "rig %q in Pat not changed to %s: %v", r.Name, address(r.TCPPort), err)
+		s.log.Add(r.Name, "rig %q in Pat not changed to %s: %v", r.Name, asSeen(want), err)
 	}
 }
 
@@ -548,12 +558,15 @@ func (s *Service) unknownOutcome(c patapi.Client, name, did string, cause error)
 // writePat. The caller holds op.
 func (s *Service) patTook(c patapi.Client, name string, config patapi.Config) (logged bool, err error) {
 	// The rig is patcc's before the page can see it in Pat.
-	_, have := config.Rig(name)
+	rig, have := config.Rig(name)
 	saveErr := s.update(func(f *store.File) {
 		f.PatReloadOwed = true
 		for i := range f.Radios {
 			if f.Radios[i].Name == name {
-				f.Radios[i].InPat = have
+				f.Radios[i].InPat, f.Radios[i].PatSeen = have, ""
+				if have {
+					f.Radios[i].PatSeen = asSeen(rig)
+				}
 			}
 		}
 	})
@@ -567,6 +580,7 @@ func (s *Service) patTook(c patapi.Client, name string, config patapi.Config) (l
 	s.pat.known, s.pat.rigs = true, config.Rigs()
 	s.pat.owed[name] = true
 	delete(s.pat.notes, name)
+	delete(s.pat.found, name)
 	if saveErr == nil {
 		delete(s.pat.sent, name)
 	}

@@ -82,6 +82,7 @@ func command(inst hamlib.Install, r store.Radio) []string {
 		Extra:      r.Extra,
 		LeaveLines: r.LeaveLines,
 		TCPPort:    r.TCPPort,
+		VFOMode:    r.VFO != "",
 	})...)
 }
 
@@ -226,7 +227,7 @@ func (v *supervisor) run(ctx context.Context, why string) {
 		v.child = child
 		v.mu.Unlock()
 		began := time.Now()
-		v.s.recorded(v.s.run.add(runEntry{Radio: v.radio.Name, PID: child.PID(), TCPPort: v.radio.TCPPort}))
+		v.s.recorded(v.s.run.add(runEntry{Radio: v.radio.Name, PID: child.PID(), TCPPort: v.radio.TCPPort, VFOMode: v.radio.VFO != ""}))
 		v.log("rigctld started on %s (%s)", address(v.radio.TCPPort), why)
 
 		ended := v.watch(ctx, child)
@@ -328,7 +329,7 @@ func (v *supervisor) watch(ctx context.Context, child *proc.Proc) ending {
 			}
 
 		case <-ask.C:
-			freq, err := v.s.client(v.radio.TCPPort).Freq()
+			freq, err := v.s.client(v.radio).Freq()
 			if err != nil {
 				failed++
 				if failed == maxSilence {
@@ -364,15 +365,16 @@ func (v *supervisor) end(child *proc.Proc, why string) {
 	select {
 	case <-child.Done(): // whatever answers on the port now is not ours
 	default:
-		v.s.unkey(v.radio.Name, v.radio.TCPPort, v.radio.Keying)
+		v.s.unkey(v.radio)
 		child.Stop(v.s.o.Timings.StopGrace)
 	}
 	v.s.recorded(v.s.run.remove(child.PID()))
 	v.log("rigctld stopped (%s)", why)
 }
 
-func (s *Service) client(tcpPort int) rigctl.Client {
-	return rigctl.Client{Addr: address(tcpPort), Timeout: s.o.Timings.RigTimeout}
+// client talks to the rigctld of a radio as it was started for it.
+func (s *Service) client(r store.Radio) rigctl.Client {
+	return rigctl.Client{Addr: address(r.TCPPort), Timeout: s.o.Timings.RigTimeout, VFOMode: r.VFO != ""}
 }
 
 // unkey makes sure that a radio does not transmit when its rigctld is stopped.
@@ -380,8 +382,9 @@ func (s *Service) client(tcpPort int) rigctl.Client {
 // key it, so a question that fails is followed by the command too. Failures are
 // logged, but not that a radio without keying cannot say whether it transmits.
 // The rigctld is stopped in any case.
-func (s *Service) unkey(radio string, tcpPort int, keying string) {
-	c := s.client(tcpPort)
+func (s *Service) unkey(r store.Radio) {
+	radio, keying := r.Name, r.Keying
+	c := s.client(r)
 	on, askErr := c.PTT()
 	if askErr == nil && !on {
 		return
