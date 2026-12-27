@@ -165,6 +165,7 @@ func TestPageNamesCarriedPrograms(t *testing.T) {
 		`<dt>Hamlib</dt>`,
 		`This radio runs on a Hamlib build that has it before Hamlib's release does.`,
 		`id="about-components"`,
+		`<p id="find-hamlib-carried" hidden>To use a Hamlib installed on this computer instead, enter its folder.</p>`,
 	} {
 		if !strings.Contains(index, want) {
 			t.Errorf("index.html lacks %s", want)

@@ -81,12 +81,15 @@
 
       <div id="no-hamlib" class="alert alert-danger" hidden>
         <p><strong id="no-hamlib-reason"></strong></p>
-        <p>patcc needs Hamlib's programs <code>rigctl</code> and <code>rigctld</code>. To install them:</p>
-        <ul>
-          <li>macOS: <code>brew install hamlib</code></li>
-          <li>Linux (Debian, Raspberry Pi OS): <code>sudo apt install libhamlib-utils</code></li>
-          <li>Windows: unpack the Windows build from the Hamlib project's releases on GitHub, and give its <code>bin</code> folder here</li>
-        </ul>
+        <div id="find-hamlib-install">
+          <p>patcc needs Hamlib's programs <code>rigctl</code> and <code>rigctld</code>. To install them:</p>
+          <ul>
+            <li>macOS: <code>brew install hamlib</code></li>
+            <li>Linux (Debian, Raspberry Pi OS): <code>sudo apt install libhamlib-utils</code></li>
+            <li>Windows: unpack the Windows build from the Hamlib project's releases on GitHub, and give its <code>bin</code> folder here</li>
+          </ul>
+        </div>
+        <p id="find-hamlib-carried" hidden>To use a Hamlib installed on this computer instead, enter its folder.</p>
         <form id="find-hamlib">
           <fieldset>
             <div class="form-group">
@@ -205,7 +208,7 @@
 
   <dialog id="about" class="modal-content" aria-labelledby="about-title">
     <div class="modal-header">
-      <button id="about-x" type="button" class="close" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+      <button id="about-x" type="button" class="close" aria-label="Close" autofocus><span aria-hidden="true">&times;</span></button>
       <h4 class="modal-title" id="about-title">About</h4>
     </div>
     <div class="modal-body">
@@ -218,7 +221,7 @@
       <div id="about-components"></div>
     </div>
     <div class="modal-footer">
-      <button id="about-ok" type="button" class="btn btn-default" autofocus>Ok</button>
+      <button id="about-ok" type="button" class="btn btn-default">Ok</button>
     </div>
   </dialog>
 

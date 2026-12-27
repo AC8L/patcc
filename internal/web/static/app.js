@@ -433,6 +433,11 @@ function renderNoHamlib() {
   const { error } = state.hamlib;
   show($('no-hamlib'), error !== '');
   setText($('no-hamlib-reason'), error);
+  // A patcc that carries Hamlib needs none installed, and blank means its own.
+  const carries = Number(state.components.length > 0);
+  show($('find-hamlib-install'), !carries);
+  show($('find-hamlib-carried'), carries === 1);
+  setAttr($('find-hamlib-dir'), 'placeholder', BLANK_HAMLIB[carries]);
   $('find-hamlib').querySelector('fieldset').disabled = finder.busy !== '';
   note($('find-hamlib-busy'), finder.busy);
   // Hamlib still missing is told above already.
@@ -1218,7 +1223,7 @@ function startMenu() {
   });
   onItem('menu-about', () => {
     $('about').showModal();
-    $('about').scrollTop = 0; // the button with the focus is below a long list
+    $('about').scrollTop = 0; // it may have been closed scrolled to its end
   });
   for (const id of ['about-ok', 'about-x']) $(id).addEventListener('click', () => $('about').close());
 }
