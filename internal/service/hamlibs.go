@@ -13,6 +13,7 @@ import (
 	"github.com/AC8L/patcc/internal/carried"
 	"github.com/AC8L/patcc/internal/hamlib"
 	"github.com/AC8L/patcc/internal/proc"
+	"github.com/AC8L/patcc/internal/store"
 )
 
 // Where a Hamlib in use comes from.
@@ -90,20 +91,23 @@ func (s *Service) listed(model int) error {
 }
 
 // runnable is hamlibFor for a radio that is to run: the Hamlib must have its
-// model too. The caller holds mu.
-func (s *Service) runnable(model int) (hamlib.Install, error) {
-	inst, err := s.hamlibFor(model)
+// model too, and by the name the radio was set up with. The caller holds mu.
+func (s *Service) runnable(r store.Radio) (hamlib.Install, error) {
+	inst, err := s.hamlibFor(r.Model)
 	if err == nil {
-		err = s.listed(model)
+		err = s.listed(r.Model)
+	}
+	if err == nil {
+		err = s.sameName(r)
 	}
 	return inst, err
 }
 
-// usable says why no Hamlib can run a model, or nil.
-func (s *Service) usable(model int) error {
+// usable says why no Hamlib can run a radio, or nil.
+func (s *Service) usable(r store.Radio) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.runnable(model)
+	_, err := s.runnable(r)
 	return err
 }
 
@@ -225,7 +229,7 @@ func (s *Service) findHamlib(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.hamlibs = uses
-	clear(s.saidLacking) // what a radio lacks is said once for each look
+	clear(s.saidLacking) // why a radio cannot run is said once for each look
 	for _, u := range uses {
 		if u.err != nil {
 			return u.err

@@ -19,10 +19,14 @@ const version = 1
 
 // Radio is one radio as the operator set it up.
 type Radio struct {
-	Name       string `json:"name"`
-	Kind       string `json:"kind"` // "serial"
-	Port       string `json:"port"` // serial device; "" only for test models
-	Model      int    `json:"model"`
+	Name  string `json:"name"`
+	Kind  string `json:"kind"` // "serial"
+	Port  string `json:"port"` // serial device; "" only for test models
+	Model int    `json:"model"`
+	// ModelIs is the maker and name of the model as Hamlib listed it under that
+	// number when the radio was set up, "" until that is known. Hamlib may give
+	// a number to another model.
+	ModelIs    string `json:"model_is,omitempty"`
 	Speed      int    `json:"speed"`  // 0 = the model's default
 	Keying     string `json:"keying"` // "cat", "rts", "dtr", "none"
 	Extra      string `json:"extra"`

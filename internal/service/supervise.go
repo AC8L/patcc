@@ -105,22 +105,23 @@ func (s *Service) startIdle(why string) {
 }
 
 // startRadio starts the supervisor of a radio that is switched on. The caller
-// holds mu, and has stopped the radio's supervisor before.
+// holds op and mu, and has stopped the radio's supervisor before.
 func (s *Service) startRadio(r store.Radio, why string) {
 	if !r.On || s.ctx == nil || s.closed {
 		return
 	}
-	inst, err := s.hamlibFor(r.Model)
-	if err != nil {
-		return
+	if _, err := s.hamlibFor(r.Model); err != nil {
+		return // the log has had why since Hamlib was looked for
 	}
-	if err := s.listed(r.Model); err != nil {
+	inst, err := s.runnable(r)
+	if err != nil {
 		if !s.saidLacking[r.Name] {
 			s.saidLacking[r.Name] = true
 			s.log.Add(r.Name, "rigctld not started: %v", err)
 		}
 		return
 	}
+	r = s.recordName(r)
 	u := s.use(r.Model)
 	ctx, cancel := context.WithCancelCause(s.ctx)
 	v := &supervisor{
@@ -139,11 +140,11 @@ func (s *Service) startRadio(r store.Radio, why string) {
 }
 
 // inUse reports whether v would start the Hamlib that now runs its radio's
-// model.
+// model, and that Hamlib can still run the radio.
 func (s *Service) inUse(v *supervisor) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	inst, err := s.runnable(v.radio.Model)
+	inst, err := s.runnable(v.radio)
 	return err == nil && inst.Rigctld == v.command[0] && s.use(v.radio.Model).view.Component == v.carried
 }
 

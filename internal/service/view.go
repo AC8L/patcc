@@ -57,7 +57,7 @@ func (s *Service) viewOf(name string) (RadioView, error) {
 
 // view describes one radio. The caller holds mu.
 func (s *Service) view(r store.Radio) RadioView {
-	inst, hamlibErr := s.runnable(r.Model)
+	inst, hamlibErr := s.runnable(r)
 	v := RadioView{
 		Radio:     r,
 		ModelName: s.modelName(r.Model),

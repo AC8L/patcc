@@ -90,7 +90,8 @@ type Service struct {
 	closed  bool
 	hamlibs []hamlibUse // the Hamlibs in use; see findHamlib
 	// saidLacking are the radios, by name, of which the log has said since the
-	// last look at the Hamlibs that theirs does not have their model.
+	// last look at the Hamlibs that theirs does not have their model, or has it
+	// under another name.
 	saidLacking map[string]bool
 	portsErr    string
 	pat         patState
@@ -244,6 +245,11 @@ func (s *Service) begin() (end func(), err error) {
 func (s *Service) update(change func(*store.File)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.updateLocked(change)
+}
+
+// updateLocked is update for a caller that holds mu.
+func (s *Service) updateLocked(change func(*store.File)) error {
 	f := s.file
 	f.Radios = slices.Clone(f.Radios)
 	change(&f)
