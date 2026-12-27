@@ -194,15 +194,17 @@ func (s Set) put(root string, f File) (bool, error) {
 }
 
 // write unpacks f to a temporary file and renames it to name, so that a
-// half-written program is never run.
+// half-written program is never run. Its errors do not name the temporary file:
+// that name is another one each time, and a failure that repeats is known by
+// its words.
 func (s Set) write(name string, f File) (err error) {
 	dir := filepath.Dir(name)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+		return reason(err)
 	}
 	out, err := os.CreateTemp(dir, ".*.tmp")
 	if err != nil {
-		return err
+		return reason(err)
 	}
 	defer func() {
 		if err != nil {
@@ -216,26 +218,44 @@ func (s Set) write(name string, f File) (err error) {
 	}
 	defer in.Close()
 	hash := sha256.New()
-	size, err := io.Copy(io.MultiWriter(out, hash), in)
+	// One byte more than there may be is enough to tell that it is too long.
+	size, err := io.Copy(io.MultiWriter(out, hash), io.LimitReader(in, f.Size+1))
 	if err != nil {
-		return err
+		return reason(err)
 	}
 	if err := out.Close(); err != nil {
-		return err
+		return reason(err)
+	}
+	if size > f.Size {
+		return errors.New("what patcc carries has more bytes than its manifest says: this patcc is damaged")
 	}
 	if size != f.Size || hex.EncodeToString(hash.Sum(nil)) != f.SHA256 {
 		return errors.New("what patcc carries does not have the SHA-256 of its manifest: this patcc is damaged")
 	}
 	if runtime.GOOS != "windows" {
 		if err := os.Chmod(out.Name(), 0o755); err != nil {
-			return err
+			return reason(err)
 		}
 	}
-	err = os.Rename(out.Name(), name)
+	err = reason(os.Rename(out.Name(), name))
 	if err != nil && runtime.GOOS == "windows" {
 		if _, statErr := os.Lstat(name); statErr == nil {
 			return fmt.Errorf("the file there cannot be replaced; Windows does not allow it while the file is in use, for example by a running program: %w", err)
 		}
+	}
+	return err
+}
+
+// reason is why something could not be done with a file, without the names that
+// the os package puts before it.
+func reason(err error) error {
+	var path *os.PathError
+	var link *os.LinkError
+	switch {
+	case errors.As(err, &path):
+		return path.Err
+	case errors.As(err, &link):
+		return link.Err
 	}
 	return err
 }

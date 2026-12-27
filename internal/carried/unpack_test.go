@@ -259,10 +259,24 @@ func TestUnpackFails(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(name, "full"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.Check(root, path); err == nil || !strings.Contains(err.Error(), name) {
-			t.Errorf("error %v, want one naming %s", err, name)
-		}
+		sameError(t, s, root, path)
 		noTemporary(t, root)
+	})
+	t.Run("a folder that cannot be written to", func(t *testing.T) {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("no folder is closed to this user by its mode")
+		}
+		const path = "hamlib/rigctld.exe"
+		s, root, _ := unpacked(t)
+		name := s.Path(root, path)
+		if err := os.Remove(name); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(filepath.Dir(name), 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chmod(filepath.Dir(name), 0o700) })
+		sameError(t, s, root, path)
 	})
 	t.Run("a damaged payload", func(t *testing.T) {
 		const path = "hamlib/rigctld.exe"
@@ -285,6 +299,48 @@ func TestUnpackFails(t *testing.T) {
 		}
 		noTemporary(t, root)
 	})
+}
+
+// sameError fails unless putting the file back fails twice in the same words,
+// which name the file and nothing that is there for a moment only: a failure
+// that repeats is logged once, and is known by its words.
+func sameError(t *testing.T, s Set, root, path string) {
+	t.Helper()
+	var said []string
+	for range 2 {
+		_, err := s.Check(root, path)
+		if err == nil || !strings.Contains(err.Error(), s.Path(root, path)) || strings.Contains(err.Error(), ".tmp") {
+			t.Fatalf("error %v, want one naming %s and no temporary file", err, s.Path(root, path))
+		}
+		said = append(said, err.Error())
+	}
+	if said[0] != said[1] {
+		t.Errorf("the same fault is %q, then %q", said[0], said[1])
+	}
+}
+
+// A file that unpacks to more than the manifest says is not read to its end.
+func TestLongerThanTheManifestSays(t *testing.T) {
+	const path = "hamlib/rigctld.exe"
+	s, dir, contents := stand(t)
+	f, err := os.Create(filepath.Join(dir, filepath.FromSlash(packed(path))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := gzip.NewWriter(f)
+	_, err = z.Write([]byte(contents[path] + strings.Repeat("and more ", 1000)))
+	if err := errors.Join(err, z.Close(), f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	name := s.Path(root, path)
+	if _, err := s.Unpack(root); err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "more bytes than") {
+		t.Errorf("error %v, want one that %s is too long", err, name)
+	}
+	if _, err := os.Lstat(name); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the wrong file is there: %v", err)
+	}
+	noTemporary(t, root)
 }
 
 func noTemporary(t *testing.T, root string) {

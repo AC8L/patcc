@@ -720,6 +720,21 @@ func TestFailedCheckIsAFailedStart(t *testing.T) {
 	if got := lines(t, o, "trying again in"); len(got) == 0 {
 		t.Error("the failure is not logged")
 	}
+	// Each further try puts rigctl back too, so the second to do so comes after
+	// the end of the first: that failed as before, and is not logged again.
+	for tries := 2; tries <= 3; tries++ {
+		if err := os.Remove(filepath.Join(dir, "rigctl"+exe)); err != nil {
+			t.Fatal(err)
+		}
+		for end := time.Now().Add(10 * time.Second); len(lines(t, o, "put back ")) < tries; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("no further try")
+			}
+		}
+	}
+	if got := lines(t, o, "trying again in"); len(got) != 1 {
+		t.Errorf("a failure that repeats is logged each time: %q", got)
+	}
 	// The next try does it, once nothing is in the way.
 	if err := os.RemoveAll(rigctld); err != nil {
 		t.Fatal(err)
