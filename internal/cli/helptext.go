@@ -52,7 +52,11 @@ stopped until the next login, or until it is started by hand.`,
 	"status": `Shows which Hamlib is in use, or each carried one while those are in use,
 where Pat is and whether it answers, and a line for each radio: its model, its
 serial port, the address of its rigctld, whether it is ready, whether it is a
-rig in Pat, and its frequency.`,
+rig in Pat, and its frequency.
+
+With a binding of a modem it shows after that what Pat's VARA HF and VARA FM
+point at, and a line for each binding: the modem, the mode, the radio, the
+sound devices, the drive and the modem's state.`,
 
 	"models": `Lists the radio models of the Hamlib in use with their numbers; with TEXT,
 those whose maker or name contains it. "patcc add --model" takes the number,
@@ -139,7 +143,9 @@ what concerns that radio. -n N shows the newest N lines only.
 Earlier runs are in the file patcc.log in patcc's state folder.`,
 
 	"pat": `Without a word after it, it shows where Pat is, whether it answers, whether
-patcc started it, and whether it has a Winlink session.
+patcc started it, and whether it has a Winlink session, then each radio as a
+rig in Pat, and with a binding of a modem what Pat's VARA HF and VARA FM point
+at.
 
   start     starts Pat, if none answers at Pat's address
   stop      stops the Pat that patcc started; patcc stops no other Pat. It
@@ -154,8 +160,14 @@ the running service, or its option --with-pat, goes before a setting: the
 line then shows that value, says where it comes from, and gives the stored
 setting after it.
 
+--xara-bin is the program that patcc starts as XARA. --xara-hf-addr and
+--xara-fm-addr are where patcc listens for Pat's VARA HF and VARA FM; each
+takes its port and the next. --first-modem-port is where the search for the
+ports of a running modem begins.
+
 With options it changes those settings and leaves the others. A blank value,
-as in --pat-bin "", and --first-port 0 go back to the usual, and
+as in --pat-bin "", --first-port 0 and --first-modem-port 0 go back to the
+usual, and
 --with-pat=false no longer starts Pat. For the pat program and Hamlib's folder
 the usual is what patcc carries, and else the pat on the PATH and wherever
 rigctld is found.
@@ -172,4 +184,48 @@ rigctld is found. Use it after installing Hamlib or changing its folder.
 
 A rigctld that runs goes on running. Radios that waited for Hamlib are
 started.`,
+
+	"audio": `Lists the sound devices that xara finds: those to receive from and those to
+transmit to, each with its id and its name. The id is what "patcc bind" takes
+as --capture and --playback; it is shown quoted, to be copied as it is.`,
+
+	"bind": `Binds XARA to a radio for Pat's VARA HF (--mode hf) or VARA FM (--mode fm).
+patcc then starts XARA when Pat connects and stops it when Pat is done. When
+the radio has that binding already, what is given is changed and the rest
+stays.
+
+A new binding needs --capture and --playback, the ids from "patcc audio". In a
+change, --drive "" and --extra "" clear the value. --drive is the transmit
+drive in dB; --fm-width is for --mode fm only. --extra gives more arguments to
+xara; those that would change what patcc itself sets are refused. A radio with
+a Default VFO cannot be bound.
+
+Binding does not set Pat: "patcc use" does. It asks first before it changes
+the binding of a modem that runs, which it stops; --yes answers in advance.
+
+Example: patcc bind IC7300 --mode hf --capture ID --playback ID`,
+
+	"unbind": `Removes the radio's binding of XARA for VARA HF (--mode hf) or VARA FM
+(--mode fm), and stops XARA if it runs for it. It always asks first; --yes
+answers in advance. The radio stays set up, and Pat's entry stays as it is.`,
+
+	"modem": `Shows each binding of the radio: the mode, the modem's state, a session and
+who it is with, the address of XARA's page while XARA runs, the command line
+and the last lines that XARA printed. Look here first when XARA does not
+start.
+
+"patcc modem RADIO stop" stops the modem that runs for the radio and closes
+Pat's connections to it. It asks first during a session; --yes answers in
+advance.`,
+
+	"use": `Chooses the radio that Pat uses for VARA HF (hf) or VARA FM (fm).
+
+Pat has no entry named XARA: XARA speaks VARA's protocol, so in Pat the radio
+is chosen under VARA HF or VARA FM, and this command sets exactly that: the
+address of the entry to where patcc listens for XARA, and its rig to the
+radio. The radio needs a binding of that mode, from "patcc bind".
+
+With none in place of a radio, the entry gets no rig and keeps its address.
+While Pat has a Winlink session it is reloaded later, with "patcc pat
+apply".`,
 }

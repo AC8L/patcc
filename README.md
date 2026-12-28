@@ -136,7 +136,12 @@ without them.
 | `patcc output NAME` | Show what a radio's `rigctld` printed last |
 | `patcc log [NAME] [-n N]` | Show what patcc did, and when |
 | `patcc pat [start \| stop \| add NAME \| apply]` | Show Pat's state, start or stop Pat, give it a radio, or have it reload its config |
-| `patcc settings [--pat-addr URL] [--pat-bin PATH] [--hamlib-dir DIR] [--first-port N] [--with-pat[=false]]` | Show patcc's settings, or change those that are given |
+| `patcc settings [--pat-addr URL] [--pat-bin PATH] [--hamlib-dir DIR] [--first-port N] [--with-pat[=false]] [--xara-bin PATH] [--xara-hf-addr HOST:PORT] [--xara-fm-addr HOST:PORT] [--first-modem-port N]` | Show patcc's settings, or change those that are given |
+| `patcc audio` | List the sound devices that a modem can use |
+| `patcc bind RADIO --mode hf\|fm --capture ID --playback ID` | Bind the XARA modem to a radio, or change the binding |
+| `patcc unbind RADIO --mode hf\|fm` | Remove a radio's binding of XARA |
+| `patcc modem RADIO [stop]` | Show a radio's modem, or stop it |
+| `patcc use hf\|fm RADIO\|none` | Choose the radio for Pat's VARA HF or VARA FM; Pat has no entry named XARA |
 | `patcc hamlib rescan` | Look for Hamlib again, as after installing it or changing its folder |
 | `patcc install [--with-pat] [--boot] [-a ADDRESS]` | Start the service at login |
 | `patcc uninstall` | No longer start the service at login |
@@ -148,14 +153,14 @@ without them.
 work without it too. Those that talk to it take `--addr ADDRESS` if the service is not at the usual address, and
 `--json`. The exit status is 0 for done, 1 for could not, and 2 for a wrong command line.
 
-`remove` always asks first. `edit`, `off`, `restart`, `move` and `pat stop` ask while Pat has a Winlink session
+`remove` and `unbind` always ask first. `edit`, `off`, `restart`, `move` and `pat stop` ask while Pat has a Winlink session
 or does not say whether it has one. `--yes` answers yes in advance. Without a terminal to ask at, and without
 `--yes`, they fail and change nothing.
 
 ## Environment variables
 
 For Pat's address and program, Hamlib's folder, the first port and starting Pat, the page and `patcc settings`
-have settings too. A variable goes before the setting; `patcc settings` then shows the variable's value and
+have settings too, and `patcc settings` has them for the four of XARA. A variable goes before the setting; `patcc settings` then shows the variable's value and
 names the variable. The variables that count are those of the running service: one started by `patcc install`
 does not see the variables of your terminal.
 
@@ -167,6 +172,10 @@ does not see the variables of your terminal.
 | `PATCC_WITH_PAT` | `true` starts Pat together with patcc | `false` |
 | `PATCC_HAMLIB_DIR` | The folder with `rigctl` and `rigctld` | the setting, else the carried Hamlib, else wherever `rigctld` is found |
 | `PATCC_FIRST_PORT` | Where the search for a free `rigctld` port begins | `4532` |
+| `PATCC_XARA_BIN` | The `xara` program to start | the setting, else the carried one, else the `xara` on the PATH |
+| `PATCC_XARA_HF_ADDR` | Where patcc listens for Pat's VARA HF, on this port and the next | the setting, else `127.0.0.1:8400` |
+| `PATCC_XARA_FM_ADDR` | Where patcc listens for Pat's VARA FM, on this port and the next | the setting, else `127.0.0.1:8500` |
+| `PATCC_FIRST_MODEM_PORT` | Where the search for the ports of a running modem begins | the setting, else `8320` |
 | `PATCC_CONFIG_DIR` | Folder of the stored radios and settings | `patcc` in the system's folder for settings |
 | `PATCC_STATE_DIR` | Folder of the log, the list of running programs and the unpacked carried programs | `patcc` in the system's folder for such files |
 

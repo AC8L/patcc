@@ -40,7 +40,8 @@ func TestMain(m *testing.M) {
 	os.Setenv("PATCC_PAT_ADDR", testkit.NoPat)
 	os.Setenv("PATCC_CONFIG_DIR", filepath.Join(os.TempDir(), "patcc-test-no-config"))
 	os.Setenv("PATCC_STATE_DIR", filepath.Join(os.TempDir(), "patcc-test-no-state"))
-	for _, name := range []string{"PATCC_PAT_BIN", "PATCC_WITH_PAT", "PATCC_HAMLIB_DIR", "PATCC_FIRST_PORT"} {
+	for _, name := range []string{"PATCC_PAT_BIN", "PATCC_WITH_PAT", "PATCC_HAMLIB_DIR", "PATCC_FIRST_PORT",
+		"PATCC_XARA_BIN", "PATCC_XARA_HF_ADDR", "PATCC_XARA_FM_ADDR", "PATCC_FIRST_MODEM_PORT"} {
 		os.Unsetenv(name)
 	}
 	testkit.Main(m)
@@ -170,6 +171,12 @@ func TestServiceNotRunning(t *testing.T) {
 		{"pat", "stop"},
 		{"pat", "add", "A"},
 		{"pat", "apply"},
+		{"audio"},
+		{"bind", "A", "--mode", "hf"},
+		{"unbind", "A", "--mode", "hf", "--yes"},
+		{"modem", "A"},
+		{"modem", "A", "stop"},
+		{"use", "hf", "A"},
 	} {
 		code, out, errOut := run(append(args, "--addr", nowhere)...)
 		want := "patcc is not running at " + nowhere + ". Start it with: patcc http\n"
