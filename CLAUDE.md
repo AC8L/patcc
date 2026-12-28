@@ -72,9 +72,10 @@ payload in the working tree: every build from it would carry it. `scripts/dev-ru
 
 `patcc carried-check` is for the build, and `patcc help` does not list it. It unpacks what the program carries
 into a temporary folder, which it removes again, runs the programs there, and fails if they are not as the
-manifest says: each program has its files; `rigctld --version` and `pat version` hold the manifest's version; each
-Hamlib lists the models it is carried for, and the Hamlib for all other models lists none of those. Run it on a
-built patcc on the system it was built for.
+manifest says: each program has its files; `rigctld --version`, `pat version` and `xara --version` hold the
+manifest's version; each Hamlib lists the models it is carried for, and the Hamlib for all other models lists none
+of those; `xara --help` names `--drive-max-db`, which shows that the drive change is in it. It starts no modem and
+lists no sound devices. Run it on a built patcc on the system it was built for.
 
 **What a full build carries** is in `third_party/components.json`: each source with its exact version, its licence
 and its address, pinned by SHA-256 (an archive) or by commit (git). `third_party/licenses/ID.txt` is the licence text
