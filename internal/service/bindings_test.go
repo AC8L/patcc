@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/AC8L/patcc/internal/carried"
+	"github.com/AC8L/patcc/internal/fakepat"
 	"github.com/AC8L/patcc/internal/service"
 	"github.com/AC8L/patcc/internal/store"
 	"github.com/AC8L/patcc/internal/testkit"
@@ -406,6 +407,51 @@ func TestUnbind(t *testing.T) {
 	}
 	if n := len(lines(t, o, "binding of XARA for VARA HF removed by the operator")); n != 1 {
 		t.Errorf("%d lines in the log", n)
+	}
+}
+
+// atLine calls do once, while the log writes the first line that holds text.
+type atLine struct {
+	text string
+	do   func()
+}
+
+func (w *atLine) Write(line []byte) (int, error) {
+	if w.do != nil && strings.Contains(string(line), w.text) {
+		do := w.do
+		w.do = nil
+		do()
+	}
+	return len(line), nil
+}
+
+// Pat may connect after patcc has looked whether the modem runs.
+func TestBindStopsAModemStartedMeanwhile(t *testing.T) {
+	st := newStation(t, testkit.XaraOptions{})
+	var pat *fakepat.VaraClient // nil if the connect was closed before it was served
+	dialed := make(chan struct{})
+	st.o.LogOut = &atLine{"changed by the operator", func() {
+		go func() {
+			defer close(dialed)
+			pat, _ = fakepat.DialVara(st.hf, "varahf", "N0CALL", patience)
+		}()
+		st.until("starting", func() bool { return st.view("varahf", "Test").State == "starting" })
+	}}
+	st.start()
+	st.until("listening", func() bool { return accepts(st.hf) })
+	st.untilState("varahf", "Test", "idle")
+	in := newBinding("Test", "varahf")
+	in.Drive = text("-7")
+	bind(t, st.s, in)
+	if <-dialed; pat != nil {
+		defer pat.Close()
+		closed(t, pat)
+	}
+	st.untilState("varahf", "Test", "idle")
+	st.dial("varahf")
+	runs := st.xara.Runs(t)
+	if got := option(runs[len(runs)-1], "--drive-db"); got != "-7" {
+		t.Errorf("the next one has drive %q", got)
 	}
 }
 

@@ -162,8 +162,7 @@ func (s *Service) Bind(in BindingInput) error {
 	if exists && b == old {
 		return nil
 	}
-	running := s.runningFor(b)
-	if running != nil && !in.Confirm {
+	if running := s.runningFor(b); running != nil && !in.Confirm {
 		return refuse("needs_confirm", "%s; confirm to stop it and change its binding", running.about(b.Radio))
 	}
 
@@ -204,7 +203,8 @@ func (s *Service) Bind(in BindingInput) error {
 		}
 	}
 	s.log.Add(b.Radio, "binding of %s changed by the operator: %s", bindingName(b), strings.Join(fields, ", "))
-	if running != nil {
+	// Looked for again: Pat may have connected since the question.
+	if running := s.runningFor(b); running != nil {
 		running.launcher.StopNow(true)
 	}
 	s.forgetFailure(b)
