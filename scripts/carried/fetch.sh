@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Fetches one source of the list of carried programs and checks it.
 #
-# Usage: fetch.sh ID DEST [LIST]
+# Usage: fetch.sh [--packed] ID DEST [LIST]
 #
 # LIST is third_party/components.json when it is not given. DEST must be
 # absent or an empty folder. An archive is unpacked into it without its one
 # top folder, after its SHA-256 matched the list. A git source becomes a
 # checkout of the listed commit, fetched by its ref, so that the builds can
 # ask git for their version stamps.
+#
+# With --packed DEST becomes the archive itself, byte for byte as it came,
+# after its SHA-256 matched; what is inside is not looked at. There must be
+# nothing at DEST then, and a git source is refused.
 #
 # It fails, and puts nothing into DEST, on an unknown ID, a source that
 # cannot be fetched, a SHA-256 or a commit that differs from the list, and
@@ -22,13 +26,19 @@ die() {
 	exit 1
 }
 
-[ $# -eq 2 ] || [ $# -eq 3 ] || die "usage: fetch.sh ID DEST [LIST]"
+packed=
+if [ "${1:-}" = --packed ]; then
+	packed=yes
+	shift
+fi
+[ $# -eq 2 ] || [ $# -eq 3 ] || die "usage: fetch.sh [--packed] ID DEST [LIST]"
 id=$1
 dest=$2
 list=${3:-$(cd "$(dirname "$0")/../.." && pwd)/third_party/components.json}
 
 [ -f "$list" ] || die "no list at $list"
 if [ -e "$dest" ]; then
+	[ -z "$packed" ] || die "$dest is there already"
 	[ -d "$dest" ] && [ -z "$(ls -A "$dest")" ] || die "$dest is there already and is not an empty folder"
 fi
 
@@ -49,6 +59,7 @@ work=$(mktemp -d "$parent/.fetch.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 archive=$(field archive)
+[ -z "$packed" ] || [ -n "$archive" ] || die "$id is not an archive in the list"
 if [ -n "$archive" ]; then
 	want=$(field sha256)
 	curl -fsSL --retry 3 -o "$work/archive" "$archive" || die "$id: cannot download $archive"
@@ -59,6 +70,10 @@ if [ -n "$archive" ]; then
 	fi
 	got=${got%% *}
 	[ "$got" = "$want" ] || die "$id: the SHA-256 of $archive is $got, the list has $want"
+	if [ -n "$packed" ]; then
+		mv "$work/archive" "$dest"
+		exit 0
+	fi
 
 	mkdir "$work/unpacked"
 	tar -xf "$work/archive" -C "$work/unpacked" || die "$id: cannot unpack $archive"

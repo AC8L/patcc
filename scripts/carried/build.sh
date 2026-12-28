@@ -38,7 +38,8 @@
 # licenses/. That folder holds licenses/ID.txt for the ID of each component of
 # the manifest that has no third_party/licenses/ID.txt: a text is in the one
 # place or the other. The ID of a Go module is its path, so the text of
-# github.com/adrg/xdg is licenses/github.com/adrg/xdg.txt.
+# github.com/adrg/xdg is licenses/github.com/adrg/xdg.txt. licenses/pat-web/ has
+# the notices of the libraries in Pat's web page (build-pat.sh).
 # All else happens in a temporary folder, which is removed.
 #
 # It fails on a TARGET it cannot build for and when any step fails; nothing

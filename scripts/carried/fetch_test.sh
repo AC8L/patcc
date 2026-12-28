@@ -129,6 +129,24 @@ else
 	bad "the message names the unknown id"
 fi
 
+# With --packed the archive itself is what is wanted.
+packed() {
+	dest=$tmp/dest/packed-$1
+	bash "$script" --packed "$1" "$dest" "$list" >"$tmp/out" 2>&1
+}
+if packed right-sum && cmp "$dest" "$tmp/one.tar.gz" >>"$tmp/out" 2>&1; then
+	ok "--packed leaves the archive as it came"
+else
+	bad "--packed leaves the archive as it came"
+fi
+for id in wrong-sum plain; do
+	if packed "$id" || [ -e "$dest" ] || ! grep -q '^fetch\.sh: ' "$tmp/out"; then
+		bad "--packed fails for $id"
+	else
+		ok "--packed fails for $id"
+	fi
+done
+
 # What is in DEST already is not the script's to remove.
 dest=$tmp/dest/used
 mkdir -p "$dest"

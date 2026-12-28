@@ -247,6 +247,30 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Makes the source archives that a release holds. They are the same for all
+  # platforms, so this runs once. Only release uses them, but it takes seconds,
+  # so every full build does it: a source that can no longer be fetched is then
+  # found before main. It takes nothing from the cache of carried.
+  sources:
+    needs: changes
+    if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Make the source archives
+        run: |
+          bash scripts/carried/sources.sh sources
+          sha256sum sources/*
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sources
+          path: sources/
+          if-no-files-found: error
+          retention-days: 7
+
   build:
     name: build (${{ matrix.name }})
     needs: [changes, carried]
@@ -319,6 +343,7 @@ jobs:
         run: |
           cmp out/components.json third_party/components.json
           go run ./internal/carried/cmd/pack -manifest out/manifest.in.json -from out -out internal/carried/payload
+          bash scripts/carried/notices.sh out/manifest.in.json staging
 
       # The program's version text is put together here too, because a
       # program built for another system cannot be run to ask it.
@@ -353,9 +378,9 @@ jobs:
           archive=$PWD/dist/patcc-$version-$GOOS-$GOARCH
           cd staging
           if [ "$GOOS" = windows ]; then
-            zip -r "$archive.zip" "$program" LICENSE man
+            zip -r "$archive.zip" "$program" LICENSE THIRD-PARTY.md licenses man
           else
-            tar -czf "$archive.tar.gz" "$program" LICENSE man
+            tar -czf "$archive.tar.gz" "$program" LICENSE THIRD-PARTY.md licenses man
           fi
 
       - uses: actions/upload-artifact@v7
@@ -522,10 +547,19 @@ jobs:
             bash scripts/carried/needs.sh "out/$path" "$TARGET"
           done < files.txt
 
-  # Publishes the archives of the build job: a release when VERSION was
-  # raised on main, a draft release when a run by hand asks for a trial.
+      # What this patcc says it carries. The release is checked against it.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: manifest-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: components.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # Publishes the archives of the build job and the source archives: a release
+  # when VERSION was raised on main, a draft release when a run by hand asks for
+  # a trial.
   release:
-    needs: [changes, test, build, check]
+    needs: [changes, test, sources, build, check]
     if: needs.changes.outputs.mode == 'release' || (github.event_name == 'workflow_dispatch' && inputs.trial_release)
     runs-on: ubuntu-latest
     permissions:
@@ -542,12 +576,26 @@ jobs:
           merge-multiple: true
           path: dist
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: sources
+          path: dist
+
+      # Each lies in a folder with the name of its artifact.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: manifest-*
+          path: manifests
+
+      - name: Check that the licence texts and the sources are there
+        run: bash scripts/carried/check-release.sh dist manifests/*/components.json
+
       # Only the file names go into the list, so that it can be checked
       # next to the downloads.
       - name: List the checksums
         working-directory: dist
         shell: bash
-        run: sha256sum *.tar.gz *.zip | LC_ALL=C sort -k 2 > SHA256SUMS
+        run: sha256sum *.tar.* *.zip | LC_ALL=C sort -k 2 > SHA256SUMS
 
       - name: Publish the release
         env:
@@ -569,7 +617,7 @@ jobs:
           previous=$(git describe --tags --abbrev=0 --match 'v*' 2> /dev/null || true)
           bash scripts/release-notes.sh "$version" "$previous" > notes.md
 
-          gh release create "$tag" dist/*.tar.gz dist/*.zip dist/SHA256SUMS \
+          gh release create "$tag" dist/*.tar.* dist/*.zip dist/SHA256SUMS \
             --target "$GITHUB_SHA" --title "patcc $version" --notes-file notes.md "${flags[@]}"
 
   # The one check that main requires. It runs whatever was skipped, so a
@@ -581,7 +629,7 @@ jobs:
   # scripts/ci-mode.sh says which run that is.
   gate:
     name: ${{ needs.changes.outputs.gate || 'gate (not for main)' }}
-    needs: [changes, quick, test, carried, build, check]
+    needs: [changes, quick, test, carried, sources, build, check]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -592,16 +640,17 @@ jobs:
           QUICK: ${{ needs.quick.result }}
           TEST: ${{ needs.test.result }}
           CARRIED: ${{ needs.carried.result }}
+          SOURCES: ${{ needs.sources.result }}
           BUILD: ${{ needs.build.result }}
           CHECK: ${{ needs.check.result }}
         run: |
-          echo "mode=$MODE changes=$CHANGES quick=$QUICK test=$TEST carried=$CARRIED build=$BUILD check=$CHECK"
+          echo "mode=$MODE changes=$CHANGES quick=$QUICK test=$TEST carried=$CARRIED sources=$SOURCES build=$BUILD check=$CHECK"
           [ "$CHANGES" = success ] || exit 1
           case $MODE in
             none) ;;
             quick) [ "$QUICK" = success ] || exit 1 ;;
             draft | release)
-              [ "$TEST" = success ] && [ "$CARRIED" = success ] &&
+              [ "$TEST" = success ] && [ "$CARRIED" = success ] && [ "$SOURCES" = success ] &&
                 [ "$BUILD" = success ] && [ "$CHECK" = success ] || exit 1
               ;;
             *) exit 1 ;;

@@ -13,7 +13,9 @@
 #                 windows/386, and each Go module, one on each line, with tabs
 #                 between id, name, version, licence, from, source and note
 #   licenses/     the licence text of each of these, as ID.txt; a module's id
-#                 is its path, so its text lies in folders
+#                 is its path, so its text lies in folders. Also pat-web/,
+#                 the notices of the libraries in Pat's web page, which are in
+#                 no module: the files that Pat's source has for them
 #
 # Pat is built by its own make.bash, without its tests. libax25 and Go come
 # from fetch.sh: libax25 as third_party/components.json has it, Go as go.json
@@ -31,7 +33,8 @@
 #
 # It fails when Pat does not build, when the program is not the one that was
 # asked for, when it needs something that a fresh system of that kind lacks,
-# and when the licence of a module is not known (licence.sh).
+# when the licence of a module is not known (licence.sh), and when a notice of
+# the web page is not in Pat's source.
 
 set -euo pipefail
 
@@ -168,6 +171,22 @@ while read -r path version sum; do
 	inside "$path" "$version" "$dir" "the Go module at version $version, as Pat's go.sum pins it" \
 		"https://proxy.golang.org/$address"
 done <"$work/deps"
+
+# The web page is in Pat's source ready built. Its build moves the notices out of
+# a script into a file beside it, and the script then says "please see" and the
+# name of that file.
+web=$src/web/dist
+notices=$work/licenses/pat-web
+mkdir "$notices"
+for notice in "$web/static/LICENSES.md" "$web"/js/*.LICENSE.txt; do
+	[ -s "$notice" ] || die "the notices of Pat's web page are not at $notice"
+	cp "$notice" "$notices/"
+done
+(cd "$web/js" && grep -aoh 'please see [^ ]*\.LICENSE\.txt' ./*.js) >"$work/named" ||
+	die "no script of Pat's web page names its notices"
+while read -r _ _ notice; do
+	[ -f "$notices/$notice" ] || die "a script of Pat's web page names $notice, which is not there"
+done <"$work/named"
 
 cp "$program" "$out/pat$exe"
 cp "$work/modules.txt" "$out/modules.txt"
