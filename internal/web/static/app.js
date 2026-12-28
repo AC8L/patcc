@@ -15,6 +15,7 @@ const LOG_LINES = 50;
 // with them.
 const BLANK_HAMLIB = ['Blank: wherever rigctld is found', 'Blank: the Hamlib carried by patcc'];
 const BLANK_PAT = ['Blank: the pat on the PATH', 'Blank: the Pat carried by patcc'];
+const BLANK_XARA = ['Blank: the xara on the PATH', 'Blank: the XARA carried by patcc'];
 
 const $ = (id) => document.getElementById(id);
 
@@ -257,7 +258,7 @@ async function askDetails() {
   if (askingDetails) return;
   askingDetails = true;
   const open = [...rows.values()].filter((row) => row.open);
-  await Promise.all([askLog(), ...open.map(askRow)]);
+  await Promise.all([askLog(), ...open.map(askRow), ...openBindings().map(askBinding)]);
   askingDetails = false;
 }
 
@@ -310,6 +311,10 @@ function render() {
   renderRadios();
   renderAdd();
   renderOtherRigs();
+  renderXara();
+  renderPatEntries();
+  renderBindings();
+  renderAddBinding();
   renderSettings();
   renderAbout();
   note($('log-error'), state.log_error && `The log file cannot be written: ${state.log_error}`);
@@ -1020,6 +1025,8 @@ function renderSettings() {
   const carries = Number(state.components.length > 0);
   setAttr(settingsFields().hamlib_dir, 'placeholder', BLANK_HAMLIB[carries]);
   setAttr(settingsFields().pat_bin, 'placeholder', BLANK_PAT[carries]);
+  const carriesXara = Number(state.components.some((c) => c.id === 'xara'));
+  setAttr(settingsFields().xara_bin, 'placeholder', BLANK_XARA[carriesXara]);
   setText($('pat-addr-now'), state.pat.addr);
   note($('settings-busy'), settings.busy || settings.done);
   note($('settings-error'), settings.error);
@@ -1032,6 +1039,11 @@ function fillSettings(s) {
   f.hamlib_dir.value = s.hamlib_dir;
   f.first_port.value = s.first_port || '';
   f.with_pat.checked = s.with_pat;
+  f.xara_bin.value = s.xara_bin;
+  f.xara_hf_addr.value = s.xara_hf_addr;
+  f.xara_fm_addr.value = s.xara_fm_addr;
+  f.first_modem_port.value = s.first_modem_port || '';
+  settings.read = s; // to send only what the operator changed
   // What goes before a setting where patcc runs is told under its field.
   for (const el of $('settings-form').querySelectorAll('[data-over]')) {
     const name = el.dataset.over;
@@ -1061,13 +1073,20 @@ async function loadSettings() {
 async function saveSettings() {
   const f = settingsFields();
   settings.done = '';
-  const answer = await act(settings, 'Saving…', () => change('PUT', '/api/settings', {
+  const body = {
     pat_addr: f.pat_addr.value,
     pat_bin: f.pat_bin.value,
     hamlib_dir: f.hamlib_dir.value,
     with_pat: f.with_pat.checked,
     first_port: Number(f.first_port.value), // blank is 0, the default
-  }));
+  };
+  // Those of the modems stay as they are when they are not sent.
+  for (const name of ['xara_bin', 'xara_hf_addr', 'xara_fm_addr']) {
+    if (f[name].value !== settings.read[name]) body[name] = f[name].value;
+  }
+  const port = Number(f.first_modem_port.value);
+  if (port !== settings.read.first_modem_port) body.first_modem_port = port;
+  const answer = await act(settings, 'Saving…', () => change('PUT', '/api/settings', body));
   if (answer) {
     fillSettings(answer);
     settings.done = 'Saved.';
@@ -1246,6 +1265,7 @@ function start() {
 
   startMenu();
   $('add-open').addEventListener('click', openAdd);
+  $('binding-add-open').addEventListener('click', openAddBinding);
   $('settings').addEventListener('toggle', () => { if ($('settings').open) loadSettings(); });
   $('settings-form').addEventListener('submit', (event) => {
     event.preventDefault();
@@ -1268,4 +1288,6 @@ function start() {
   poll();
 }
 
-start();
+// bindings.js, which is read after this file, has its part of the page: nothing
+// may be drawn before it is there.
+document.addEventListener('DOMContentLoaded', start);

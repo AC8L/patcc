@@ -6,6 +6,17 @@
 #
 #   go run . add NAME --model 1 --addr 127.0.0.1:18090
 #
+# The xara of a trial run is a stand-in, which opens no sound device, and patcc
+# listens for the pretend Pat at ports of the trial run's own. To try a binding,
+# add a radio, then on the page press "Add a binding", or:
+#
+#   go run . audio --addr 127.0.0.1:18090
+#   go run . bind NAME --mode hf --capture ID --playback ID --addr 127.0.0.1:18090
+#   go run . use hf NAME --addr 127.0.0.1:18090
+#
+# The pretend Pat does not connect to a modem, so no XARA is started; the tests
+# do that. With --no-xara, patcc finds no xara program at all.
+#
 # With --carried, patcc is one that carries programs: stand-ins for two Hamlibs
 # and a Pat, so no Hamlib is needed. It is built from a copy of the files that
 # git tracks. Models 1 and 2057 run on the first Hamlib, 2060 on the second;
@@ -14,17 +25,31 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 carried=
-if [ "${1-}" = --carried ]; then
-  carried=1
-fi
+no_xara=
+for arg in "$@"; do
+  case "$arg" in
+    --carried) carried=1 ;;
+    --no-xara) no_xara=1 ;;
+    *)
+      echo "usage: $0 [--carried] [--no-xara]" >&2
+      exit 2
+      ;;
+  esac
+done
 
 pat=127.0.0.1:18081
 page=127.0.0.1:18090
+# Where patcc listens for Pat's VARA HF and VARA FM, each on this port and the
+# next, and where its search for the ports of a modem begins.
+xara_hf=127.0.0.1:18100
+xara_fm=127.0.0.1:18102
+modem_port=18110
 
 # taken HOST:PORT says whether something listens there.
 taken() { (exec 3<>"/dev/tcp/${1%:*}/${1#*:}") 2>/dev/null; }
 
-for addr in "$pat" "$page"; do
+for addr in "$pat" "$page" "$xara_hf" 127.0.0.1:18101 "$xara_fm" 127.0.0.1:18103 \
+  "127.0.0.1:$modem_port"; do
   if taken "$addr"; then
     echo "$addr is taken; not starting" >&2
     exit 1
@@ -73,7 +98,6 @@ pack_carried() {
   mkdir "$dir/src"
   git ls-files -z | tar --null -T - -cf - | tar -xf - -C "$dir/src"
   cd "$dir/src"
-  go build -o "$dir/standin" ./internal/testkit/cmd/standin
   standin hamlib 4.7.2 '[]' rigctl rigctld
   standin hamlib-tx500mp '4.8~git' \
     '["  2060  Lab599                 TX-500MP                20250101.0      Stable      RIG_MODEL_LAB599_TX500MP"]' \
@@ -100,8 +124,21 @@ pack_carried() {
   echo "  go run . add NAME --model 2060 --port $dir/pretend-port --addr $page"
 }
 
+# Built before pack_carried leaves the working tree.
+go build -o "$dir/standin" ./internal/testkit/cmd/standin
+
 if [ -n "$carried" ]; then
   pack_carried
+fi
+
+# The stand-in is xara when it runs under that name, with its notes beside it.
+xara="$dir/xara/xara$(go env GOEXE)"
+if [ -n "$no_xara" ]; then
+  xara="$dir/no-xara"
+else
+  mkdir "$dir/xara"
+  cp "$dir/standin" "$xara"
+  printf '{"Trial":true}\n' >"$dir/xara/testkit.json"
 fi
 
 # Built, not "go run", so that the process ids are those of the programs.
@@ -123,6 +160,10 @@ PATCC_STATE_DIR="$dir/state" \
 PATCC_PAT_ADDR="http://$pat" \
 PATCC_PAT_BIN="$dir/no-pat" \
 PATCC_FIRST_PORT=45900 \
+PATCC_XARA_BIN="$xara" \
+PATCC_XARA_HF_ADDR="$xara_hf" \
+PATCC_XARA_FM_ADDR="$xara_fm" \
+PATCC_FIRST_MODEM_PORT="$modem_port" \
   "$dir/patcc" http -a "$page" &
 patcc_pid=$!
 wait "$patcc_pid"

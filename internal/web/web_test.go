@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"image/png"
 	"io/fs"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -25,7 +26,7 @@ func read(t *testing.T, name string) string {
 
 func TestEmbeddedFiles(t *testing.T) {
 	for _, name := range []string{
-		"index.html", "app.js", "patcc.css", "css/style.css", "PAT-LICENSE", "PAT-WEB-LICENSES.md",
+		"index.html", "app.js", "bindings.js", "patcc.css", "css/style.css", "PAT-LICENSE", "PAT-WEB-LICENSES.md",
 		"patcc_logo.svg", "patcc_logo.png", "patcc_logo_192.png", "patcc_icon.png", "manifest.json",
 		"fonts/glyphicons-halflings-regular.eot",
 		"fonts/glyphicons-halflings-regular.ttf",
@@ -44,7 +45,7 @@ func TestEmbeddedFiles(t *testing.T) {
 func TestIndex(t *testing.T) {
 	index := read(t, "index.html")
 	for _, want := range []string{
-		`href="css/style.css"`, `href="patcc.css"`, `src="app.js"`,
+		`href="css/style.css"`, `href="patcc.css"`, `src="app.js"`, `src="bindings.js"`,
 		`id="top"`, `id="net-warning"`, `id="no-hamlib"`, `id="radios"`, `id="other-rigs"`,
 		`id="add"`, `id="settings"`, `<details id="log" class="panel panel-default" open>`, `</span> Patcc Log</h2>`, `id="top-about"`,
 		`id="pat-start"`, `id="pat-stop"`, `id="pat-apply"`,
@@ -54,7 +55,7 @@ func TestIndex(t *testing.T) {
 		`id="status-light"`, `Pat command &amp; control`, `id="action-menu"`, `id="menu-about"`, `id="about"`, `id="version"`,
 		`data-over="PATCC_WITH_PAT"`,
 		`</span> Patcc Settings</h2>`, `<a id="menu-settings" href="#">Patcc Settings</a>`,
-		`<section id="bindings" class="panel panel-default">`, `<h2 class="panel-title">Modem to Radio Bindings</h2>`, `Under construction.`,
+		`<section id="bindings" class="panel panel-default">`, `<h2 class="panel-title">Modem to Radio Bindings</h2>`,
 		`<img id="logo" src="patcc_logo.svg"`,
 		`<link rel="icon" type="image/svg+xml" href="patcc_logo.svg">`, `<link rel="icon" type="image/png" href="patcc_logo.png">`,
 		`<link rel="apple-touch-icon" href="patcc_icon.png">`, `<link rel="manifest" href="manifest.json">`,
@@ -77,7 +78,7 @@ func TestIndex(t *testing.T) {
 // The page is a client of its own service only, and what the service and Pat
 // say goes into it as text.
 func TestPageNamesNoHostAndWritesNoHTML(t *testing.T) {
-	for _, name := range []string{"index.html", "app.js", "patcc.css"} {
+	for _, name := range []string{"index.html", "app.js", "bindings.js", "patcc.css"} {
 		text := read(t, name)
 		for _, bad := range []string{"http://", "https://", "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"} {
 			if strings.Contains(text, bad) {
@@ -175,6 +176,42 @@ func TestPageNamesCarriedPrograms(t *testing.T) {
 		"built by: ${c.built_by}", "patcc unpacks them into ${dir}"} {
 		if !strings.Contains(script, want) {
 			t.Errorf("app.js lacks %s", want)
+		}
+	}
+}
+
+func TestPageHasBindingsSection(t *testing.T) {
+	index := read(t, "index.html")
+	for _, name := range []string{"index.html", "app.js", "bindings.js"} {
+		if strings.Contains(read(t, name), "Under construction") {
+			t.Errorf("%s still says Under construction", name)
+		}
+	}
+	for _, id := range []string{"bindings-list", "binding-add-open", "pat-entries"} {
+		if !strings.Contains(index, `id="`+id+`"`) {
+			t.Errorf("index.html lacks the id %s", id)
+		}
+	}
+}
+
+// A script that looks up an id the page does not have fails only in a browser.
+func TestScriptsFindTheirElements(t *testing.T) {
+	index := read(t, "index.html")
+	lookup := regexp.MustCompile(`(?:\$\(|getElementById\(|querySelector\()'#?([a-z][a-z0-9-]*)'\)|clone\('([a-z0-9-]+)'\)`)
+	for _, name := range []string{"app.js", "bindings.js"} {
+		found := lookup.FindAllStringSubmatch(read(t, name), -1)
+		if len(found) == 0 {
+			t.Errorf("%s looks up no element", name)
+		}
+		for _, m := range found {
+			id := m[1] + m[2]
+			// querySelector also takes the name of a kind of element.
+			if strings.Contains(m[0], "querySelector('"+id) {
+				continue
+			}
+			if !strings.Contains(index, `id="`+id+`"`) {
+				t.Errorf("%s looks up %s, which index.html does not have", name, id)
+			}
 		}
 	}
 }

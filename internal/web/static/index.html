@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="patcc.css">
   <script src="app.js" defer></script>
+  <script src="bindings.js" defer></script>
 </head>
 <body>
   <header id="top" class="navbar navbar-default navbar-fixed-top">
@@ -65,6 +66,7 @@
     <main id="main" hidden>
       <div id="status" class="well well-sm">
         <div id="hamlib-state"></div>
+        <div id="xara-state" hidden></div>
         <div id="pat-state">Pat at <a id="pat-addr-link" target="_blank" rel="noopener" hidden></a><span id="pat-addr-text"></span>: <span id="pat-state-text"></span></div>
         <div id="pat-waits" hidden>
           Changes are waiting for Pat.
@@ -133,7 +135,22 @@
 
       <section id="bindings" class="panel panel-default">
         <div class="panel-heading"><h2 class="panel-title">Modem to Radio Bindings</h2></div>
-        <div class="panel-body text-muted">Under construction.</div>
+        <ul id="pat-entries" class="list-group" hidden></ul>
+        <ul id="bindings-list" class="list-group" hidden></ul>
+        <div class="panel-body">
+          <p id="no-bindings" class="text-muted" hidden>No bindings yet.</p>
+          <div id="no-xara" hidden>
+            <p id="no-xara-reason" class="text-danger"></p>
+            <p class="text-muted">To use another <code>xara</code> program, give it under "The <code>xara</code> program" in Patcc Settings. XARA runs on macOS and Linux; it has no Windows version.</p>
+          </div>
+          <p id="xara-asking" class="text-muted" hidden>XARA: asking…</p>
+          <button id="binding-add-open" type="button" class="btn btn-primary" aria-expanded="false" aria-controls="binding-add">Add a binding</button>
+        </div>
+      </section>
+
+      <section id="binding-add" class="panel panel-default" hidden>
+        <div class="panel-heading"><h2 class="panel-title">Add a binding</h2></div>
+        <div class="panel-body"></div>
       </section>
 
       <details id="settings" class="panel panel-default">
@@ -165,6 +182,29 @@
               <input id="set-first-port" name="first_port" type="number" min="1024" max="65535" class="form-control short" placeholder="4532">
               <small class="form-text text-warning" data-over="PATCC_FIRST_PORT" hidden></small>
               <small class="form-text text-muted">A new radio gets the first free number from here upward.</small>
+            </div>
+            <div class="form-group">
+              <label for="set-xara-bin">The <code>xara</code> program</label>
+              <input id="set-xara-bin" name="xara_bin" class="form-control" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Blank: the xara on the PATH">
+              <small class="form-text text-warning" data-over="PATCC_XARA_BIN" hidden></small>
+            </div>
+            <div class="form-group">
+              <label for="set-xara-hf">XARA's VARA HF address</label>
+              <input id="set-xara-hf" name="xara_hf_addr" class="form-control short" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="127.0.0.1:8400">
+              <small class="form-text text-warning" data-over="PATCC_XARA_HF_ADDR" hidden></small>
+              <small class="form-text text-muted">patcc listens here and on the next port for Pat's VARA HF.</small>
+            </div>
+            <div class="form-group">
+              <label for="set-xara-fm">XARA's VARA FM address</label>
+              <input id="set-xara-fm" name="xara_fm_addr" class="form-control short" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="127.0.0.1:8500">
+              <small class="form-text text-warning" data-over="PATCC_XARA_FM_ADDR" hidden></small>
+              <small class="form-text text-muted">patcc listens here and on the next port for Pat's VARA FM.</small>
+            </div>
+            <div class="form-group">
+              <label for="set-modem-port">First port number for modems</label>
+              <input id="set-modem-port" name="first_modem_port" type="number" min="1024" max="65534" class="form-control short" placeholder="8320">
+              <small class="form-text text-warning" data-over="PATCC_FIRST_MODEM_PORT" hidden></small>
+              <small class="form-text text-muted">A modem that patcc starts gets free ports from here upward.</small>
             </div>
             <div class="checkbox">
               <label><input name="with_pat" type="checkbox"> Start Pat with patcc</label>
@@ -353,6 +393,130 @@
           <small class="form-text text-muted">A modem that keys through the address has to be given a new number too.</small>
         </div>
         <button data-is="save" type="submit" class="btn btn-primary">Save and start</button>
+        <button data-is="cancel" type="button" class="btn btn-default">Cancel</button>
+      </fieldset>
+      <p data-is="busy" class="text-muted" role="status" hidden></p>
+      <p data-is="error" class="text-danger" role="alert" hidden></p>
+    </form>
+  </template>
+  <template id="entry-row">
+    <li class="list-group-item pat-entry">
+      <form class="entry-line">
+        <label data-is="label" class="entry-label"></label>
+        <select data-is="choice" class="form-control entry-choice"></select>
+        <button data-is="set" type="submit" class="btn btn-default">Set in Pat</button>
+        <span data-is="now" class="entry-now"></span>
+      </form>
+      <div class="entry-notes">
+        <p data-is="conflict" class="text-danger small" hidden></p>
+        <p data-is="listen" class="text-danger small" hidden></p>
+        <p data-is="ptt" class="text-muted small" hidden></p>
+        <p data-is="owed" class="text-warning small" hidden>The choice takes effect in Pat only after "Apply to Pat".</p>
+        <p data-is="busy" class="text-muted" role="status" hidden></p>
+        <p data-is="error" class="text-danger" role="alert" hidden></p>
+      </div>
+    </li>
+  </template>
+
+  <template id="binding-row">
+    <li class="list-group-item binding">
+      <div class="binding-line">
+        <span class="rig-mark" aria-hidden="true"></span>
+        <span><strong>XARA</strong> <span data-is="mode"></span></span>
+        <strong data-is="radio" class="binding-radio"></strong>
+        <span data-is="device"></span>
+        <span data-is="drive"></span>
+        <span data-is="used"></span>
+        <span data-is="state"></span>
+        <span class="rig-buttons">
+          <a data-is="page" class="btn btn-default btn-sm" target="_blank" rel="noopener" hidden>XARA's page</a>
+          <button data-is="stop" type="button" class="btn btn-default btn-sm" hidden>Stop</button>
+          <button data-is="open" type="button" class="btn btn-default btn-sm" aria-expanded="false"><span class="glyphicon glyphicon-chevron-right" aria-hidden="true"></span><span class="sr-only">Details</span></button>
+        </span>
+      </div>
+      <div class="rig-notes">
+        <p data-is="detail" class="text-danger" hidden></p>
+        <p data-is="hint" class="text-info" hidden>
+          <span data-is="hint-text"></span>
+          <a data-is="hint-link" target="_blank" rel="noopener">Open Pat's Configure page</a>
+        </p>
+        <p data-is="busy" class="text-muted" role="status" hidden></p>
+        <p data-is="error" class="text-danger" role="alert" hidden></p>
+      </div>
+      <div data-is="more" class="rig-more" hidden>
+        <p>
+          <button data-is="edit" type="button" class="btn btn-default btn-sm">Edit</button>
+          <button data-is="remove" type="button" class="btn btn-danger btn-sm">Remove</button>
+        </p>
+        <div data-is="edit-form" class="well" hidden></div>
+        <dl class="dl-horizontal">
+          <dt>Receive audio</dt><dd data-is="capture"></dd>
+          <dt>Transmit audio</dt><dd data-is="playback"></dd>
+          <dt>TX drive</dt><dd data-is="drive-all"></dd>
+          <dt data-is="width-name">FM width</dt><dd data-is="width"></dd>
+          <dt>Registered VARA</dt><dd data-is="registered"></dd>
+          <dt>Extra options</dt><dd data-is="extra"></dd>
+          <dt data-is="peer-name">In a session with</dt><dd data-is="peer"></dd>
+          <dt>Command</dt><dd><code data-is="command"></code></dd>
+        </dl>
+        <h3 class="rig-heading">Output of XARA</h3>
+        <pre data-is="output" class="lines" tabindex="0"></pre>
+      </div>
+    </li>
+  </template>
+
+  <template id="binding-form">
+    <form>
+      <fieldset>
+        <div class="form-group" data-is="modem-group">
+          <label>Modem</label>
+          <select name="mode" class="form-control">
+            <option value="varahf">XARA, for VARA HF</option>
+            <option value="varafm">XARA, for VARA FM</option>
+          </select>
+        </div>
+        <div class="form-group" data-is="radio-group">
+          <label>Radio</label>
+          <select name="radio" required class="form-control"></select>
+          <small class="form-text text-muted">patcc's radios that have no binding of that mode yet.</small>
+          <small class="form-text text-muted" data-is="vfo" hidden>A radio with a Default VFO cannot be bound: XARA cannot key through a <code>rigctld</code> in VFO mode.</small>
+        </div>
+        <div class="form-group">
+          <label>Receive audio</label>
+          <select name="capture" required class="form-control"></select>
+          <small class="form-text text-muted">From the radio.</small>
+        </div>
+        <div class="form-group">
+          <label>Transmit audio</label>
+          <select name="playback" required class="form-control"></select>
+          <small class="form-text text-muted">To the radio.</small>
+        </div>
+        <div class="form-group">
+          <label>TX drive</label>
+          <div class="input-group drive">
+            <input name="drive" class="form-control" autocomplete="off" autocapitalize="off" spellcheck="false">
+            <span class="input-group-addon">dB</span>
+          </div>
+          <small class="form-text text-muted" data-is="drive-note"></small>
+        </div>
+        <div class="form-group" data-is="width-group">
+          <label>FM width</label>
+          <select name="fm_width" class="form-control short">
+            <option value="wide">wide</option>
+            <option value="narrow">narrow</option>
+          </select>
+          <small class="form-text text-muted">For VARA FM only: narrow or wide.</small>
+        </div>
+        <div class="checkbox">
+          <label><input name="registered" type="checkbox"> I have a registered copy of VARA</label>
+          <small class="form-text text-muted">Higher speeds.</small>
+        </div>
+        <div class="form-group">
+          <label>Extra options</label>
+          <input name="extra" class="form-control" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <small class="form-text text-muted">More arguments for <code>xara</code>.</small>
+        </div>
+        <button data-is="save" type="submit" class="btn btn-primary">Add</button>
         <button data-is="cancel" type="button" class="btn btn-default">Cancel</button>
       </fieldset>
       <p data-is="busy" class="text-muted" role="status" hidden></p>
