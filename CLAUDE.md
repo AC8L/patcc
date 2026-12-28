@@ -46,7 +46,7 @@ go vet ./...
 go test ./...
 scripts/dev-run.sh    # a trial run with a pretend Pat, its own folders and its own ports; Ctrl-C ends it
 scripts/dev-run.sh --carried    # the same with a patcc that carries stand-ins for two Hamlibs and a Pat
-./make.bash           # builds ./patcc with the real Hamlibs and Pat inside; minutes the first time
+./make.bash           # builds ./patcc with the real Hamlibs, Pat and XARA inside; minutes the first time
 ```
 
 Run the first three before every commit. The tests use the installed Hamlib if there is one.

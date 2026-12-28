@@ -97,7 +97,8 @@ cd patcc
 `./make.bash` builds patcc with the released Hamlib, the Hamlib for the Lab599 TX-500MP, Pat and the XARA modem
 inside, and `--without-hamlib`, `--without-pat` and `--without-xara` leave one of them out. It takes several
 minutes the first time. [Hamlib and Pat](HAMLIB_AND_PAT.md#building-patcc-with-or-without-them) says what it
-needs, and how to build a patcc without Hamlib, without Pat or without both.
+needs, and how to build a patcc without Hamlib, without Pat or without XARA, or without all three, which is a
+plain `go build`.
 
 In the commands below, `patcc` stands for the program: type `./patcc` in its folder, or copy it to a folder on
 your PATH.
