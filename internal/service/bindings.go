@@ -44,6 +44,7 @@ type BindingInput struct {
 	Capture, Playback, Drive, FMWidth, Extra *string // nil leaves the value of a binding that exists
 	Registered                               *bool
 	Confirm                                  bool // for a change while the binding's modem runs
+	New, Change                              bool // refuse unless the binding is new, or is there
 }
 
 // Bind binds a modem to a radio, or changes the binding that the radio has for
@@ -57,6 +58,15 @@ func (s *Service) Bind(in BindingInput) error {
 	defer end()
 
 	in.Modem, in.Mode, in.Radio = strings.TrimSpace(in.Modem), strings.TrimSpace(in.Mode), strings.TrimSpace(in.Radio)
+	s.mu.Lock()
+	old, exists := s.binding(in.Modem, in.Mode, in.Radio)
+	s.mu.Unlock()
+	switch {
+	case in.New && exists:
+		return refuse("name_taken", "%s has a binding of %s already", in.Radio, bindingName(old))
+	case in.Change && !exists:
+		return noBinding(in.Modem, in.Mode, in.Radio)
+	}
 	if in.Modem != modemXara {
 		return refuse("invalid", "patcc has no modem %q; it has %s", in.Modem, modemXara)
 	}
@@ -72,15 +82,20 @@ func (s *Service) Bind(in BindingInput) error {
 			"edit the radio to take the Default VFO away", r.Name)
 	}
 
-	s.mu.Lock()
-	old, exists := s.binding(in.Modem, in.Mode, in.Radio)
-	s.mu.Unlock()
 	b := old
 	if !exists {
 		b = store.Binding{Modem: in.Modem, Mode: in.Mode, Radio: in.Radio}
 		if in.Mode == modeFM {
 			b.FMWidth = "wide"
 		}
+	}
+	// A device sent back as it is stored is not a choice of one: it may have
+	// been unplugged since.
+	if exists && in.Capture != nil && *in.Capture == old.Capture {
+		in.Capture = nil
+	}
+	if exists && in.Playback != nil && *in.Playback == old.Playback {
+		in.Playback = nil
 	}
 	switch {
 	case given(in.Capture, b.Capture) == "":
@@ -452,10 +467,13 @@ func (s *Service) AudioDevices() (xara.Devices, error) {
 
 // XaraView describes the program xara for the page and the commands.
 type XaraView struct {
-	Path, Version string
+	Path     string `json:"path"`
+	Version  string `json:"version"`
+	DriveMax bool   `json:"drive_max"`
+	Carried  bool   `json:"carried"`
 	// Available: a program was found and this system has an audio system for it.
-	DriveMax, Carried, Available bool
-	Error                        string // why not, in plain words
+	Available bool   `json:"available"`
+	Error     string `json:"error"` // why not, in plain words
 }
 
 // Xara describes the program xara in use.

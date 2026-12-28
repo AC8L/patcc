@@ -203,8 +203,38 @@ func TestEditKeepsGoneDevice(t *testing.T) {
 		t.Errorf("stored %+v, want %+v", got, want)
 	}
 	// Given anew, a device has to be there.
-	err = s.Bind(service.BindingInput{Modem: "xara", Mode: "varahf", Radio: "Dummy", Capture: text(qmxIn)})
+	err = s.Bind(service.BindingInput{Modem: "xara", Mode: "varahf", Radio: "Dummy", Capture: text(cableIn)})
 	refused(t, err, "invalid", "patcc audio")
+}
+
+// A page or command may send back the devices as they are, also one that has
+// been unplugged since.
+func TestBindSameGoneDeviceIsKept(t *testing.T) {
+	s, o := bindService(t)
+	bind(t, s, newBinding("Dummy", "varahf"))
+	before := bindings(t, o)[0]
+
+	other := testkit.NewXara(t, testkit.XaraOptions{Devices: "coreaudio capture:\n  other  (Other)\ncoreaudio playback:\n"})
+	settings := s.Settings()
+	settings.XaraBin = other.Path
+	if err := s.UpdateSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+
+	in := newBinding("Dummy", "varahf")
+	in.Drive = text("-7")
+	bind(t, s, in)
+	want := before
+	want.Drive = "-7"
+	if got := bindings(t, o); !slices.Equal(got, []store.Binding{want}) {
+		t.Errorf("stored %+v, want %+v", got, want)
+	}
+	// Another device than the stored one has to be there, also one that was
+	// stored for the other direction.
+	in.Capture = text(usbOut)
+	refused(t, s.Bind(in), "invalid", "patcc audio")
+	// A binding that is new has no device stored.
+	refused(t, s.Bind(newBinding("Dummy", "varafm")), "invalid", "patcc audio")
 }
 
 func TestBindStartsQMXAtFour(t *testing.T) {

@@ -16,13 +16,15 @@ import (
 // PatEntryView is one of Pat's entries for VARA as the page and the command line
 // show it.
 type PatEntryView struct {
-	Mode         string   // "varahf" or "varafm"
-	Addr, Rig    string   // as saved in Pat's config
-	PTTCtrl      bool     // Pat's ptt_ctrl of the entry
-	Modem, Radio string   // the binding these two name, "" when none of patcc's
-	Conflict     []string // the other sections of Pat that point at the same listener
-	ListenError  string   // why patcc cannot listen for this mode
-	Owed         bool     // Pat has not reloaded since patcc wrote
+	Mode        string   `json:"mode"` // "varahf" or "varafm"
+	Addr        string   `json:"addr"` // as saved in Pat's config, like the rig
+	Rig         string   `json:"rig"`
+	PTTCtrl     bool     `json:"ptt_ctrl"` // Pat's ptt_ctrl of the entry
+	Modem       string   `json:"modem"`    // the binding that addr and rig name, "" when none of patcc's
+	Radio       string   `json:"radio"`
+	Conflict    []string `json:"conflict"`     // the other sections of Pat that point at the same listener
+	ListenError string   `json:"listen_error"` // why patcc cannot listen for this mode
+	Owed        bool     `json:"owed"`         // Pat has not reloaded since patcc wrote
 }
 
 // PatEntries is one view for each mode that has a binding, of Pat as it was when

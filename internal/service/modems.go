@@ -758,22 +758,29 @@ func (s *Service) ModemStop(modemName, mode string, confirm bool) error {
 
 // BindingView is a binding as the page and the command line show it.
 type BindingView struct {
-	Modem, Mode, Radio     string
-	Capture, CaptureName   string // as stored
-	Playback, PlaybackName string
-	Drive, FMWidth, Extra  string
-	Registered             bool
-	DriveMost              int
-	State                  string // "idle", "starting", "running", "stopping", "cannot start", "unusable"
-	Detail                 string // the reason, for the last two
-	Session                bool
-	Peer                   string
-	Since                  time.Time
-	PatListening           bool
-	Page                   string // the port of the modem's own page, as ":8322", on the host of patcc's page; "" when none runs
-	Command, Output        []string
-	UsedByPat              bool // Pat's entry of this mode holds this modem's address and this radio
-	FirstHint              bool // added in this run of patcc and not yet chosen for Pat
+	Modem        string    `json:"modem"`
+	Mode         string    `json:"mode"`
+	Radio        string    `json:"radio"`
+	Capture      string    `json:"capture"` // as stored, like the names
+	CaptureName  string    `json:"capture_name"`
+	Playback     string    `json:"playback"`
+	PlaybackName string    `json:"playback_name"`
+	Drive        string    `json:"drive"`
+	FMWidth      string    `json:"fm_width"`
+	Extra        string    `json:"extra"`
+	Registered   bool      `json:"registered"`
+	DriveMost    int       `json:"drive_most"`
+	State        string    `json:"state"`  // "idle", "starting", "running", "stopping", "cannot start", "unusable"
+	Detail       string    `json:"detail"` // the reason, for the last two
+	Session      bool      `json:"session"`
+	Peer         string    `json:"peer"`
+	Since        time.Time `json:"since"`
+	PatListening bool      `json:"pat_listening"`
+	Page         string    `json:"page"` // the port of the modem's own page, as ":8322", on the host of patcc's page; "" when none runs
+	Command      []string  `json:"command"`
+	Output       []string  `json:"output"`
+	UsedByPat    bool      `json:"used_by_pat"` // Pat's entry of this mode holds this modem's address and this radio
+	FirstHint    bool      `json:"first_hint"`  // added in this run of patcc and not yet chosen for Pat
 }
 
 // Bindings returns every binding in the order in which they were added, without

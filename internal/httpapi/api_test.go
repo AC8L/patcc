@@ -158,8 +158,8 @@ func TestStateShape(t *testing.T) {
 	a := newAPI(t, testkit.RigOK, `{}`, nil)
 	eventually(t, func() bool { return a.state().Pat.Reachable })
 	data := a.into(200, "GET", "/api/state", "", nil)
-	if got, want := keys(t, data), []string{"carried_dir", "components", "hamlib", "hamlibs", "log_error",
-		"open_to_network", "pat", "radios", "version"}; !slices.Equal(got, want) {
+	if got, want := keys(t, data), []string{"bindings", "carried_dir", "components", "hamlib", "hamlibs", "log_error",
+		"open_to_network", "pat", "pat_entries", "radios", "version", "xara"}; !slices.Equal(got, want) {
 		t.Errorf("keys %v, want %v", got, want)
 	}
 	for _, want := range []string{`"version":"test"`, `"radios":[]`, `"other_rigs":[]`, `"output":[]`, `"log_error":""`} {
@@ -454,7 +454,8 @@ func TestSettings(t *testing.T) {
 		Env map[string]string
 	}
 	data := a.into(200, "GET", "/api/settings", "", &shown)
-	want := []string{"env", "first_port", "hamlib_dir", "pat_addr", "pat_bin", "with_pat", "with_pat_option"}
+	want := []string{"env", "first_modem_port", "first_port", "hamlib_dir", "pat_addr", "pat_bin", "with_pat",
+		"with_pat_option", "xara_bin", "xara_fm_addr", "xara_hf_addr"}
 	if got := keys(t, data); !slices.Equal(got, want) {
 		t.Errorf("keys %v, want %v", got, want)
 	}
