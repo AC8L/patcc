@@ -230,6 +230,17 @@ func (s *Service) change(old, r store.Radio) (RadioView, error) {
 	}
 	s.stopModems(old.Name)
 	s.stopRadio(old.Name, "settings changed")
+	if renamed {
+		for _, l := range s.modemListeners() {
+			l.moveFailures(old.Name, r.Name)
+		}
+		s.mu.Lock()
+		if s.untold[old.Name] {
+			delete(s.untold, old.Name)
+			s.untold[r.Name] = true
+		}
+		s.mu.Unlock()
+	}
 	s.start(r.Name, "settings changed")
 	if old.InPat && (renamed || retold) {
 		s.changeRig(old, r)
@@ -273,6 +284,12 @@ func (s *Service) RemoveRadio(name string, confirm bool) error {
 	}
 	s.stopModems(name)
 	s.stopRadio(name, "radio removed")
+	for _, l := range s.modemListeners() {
+		l.moveFailures(name, "")
+	}
+	s.mu.Lock()
+	delete(s.untold, name)
+	s.mu.Unlock()
 	s.listenForPat()
 	if r.InPat {
 		s.removeRig(name)

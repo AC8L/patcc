@@ -480,6 +480,7 @@ func (v *supervisor) watch(ctx context.Context, child *proc.Proc) ending {
 				}
 				failed = 0
 				v.publish(stateReady, "", freq)
+				v.s.tellUntold(v.radio, "")
 				v.s.ready(v.radio.Name)
 			}
 			ask.Reset(t.FreqPoll)

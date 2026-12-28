@@ -53,7 +53,7 @@ func NewXara(t testing.TB, opts XaraOptions) Xara {
 	dir := t.TempDir()
 	x := Xara{
 		Path:  filepath.Join(dir, "xara"),
-		notes: notes{Runs: filepath.Join(t.TempDir(), "runs"), Xara: opts},
+		notes: notes{Runs: filepath.Join(t.TempDir(), "runs"), Commands: filepath.Join(t.TempDir(), "asked"), Xara: opts},
 	}
 	if runtime.GOOS == "windows" {
 		x.Path += ".exe"
@@ -78,6 +78,9 @@ func (x Xara) Runs(t testing.TB) [][]string {
 	return runs
 }
 
+// Asked are the options with which the stand-in was asked about itself.
+func (x Xara) Asked(t testing.TB) []string { return readLines(t, x.notes.Commands) }
+
 // standInXara answers what patcc asks of the program, or is the modem.
 func standInXara(n notes) {
 	o := n.Xara
@@ -88,6 +91,9 @@ func standInXara(n notes) {
 		o.Devices = xaraDevices
 	}
 	args := os.Args[1:]
+	if len(args) == 1 {
+		addLine(n.Commands, args[0])
+	}
 	switch {
 	case slices.Contains(args, "--version"):
 		fmt.Println("xara " + o.Version)

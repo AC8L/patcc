@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net"
 	"runtime"
@@ -155,9 +156,17 @@ type modemListener struct {
 	// mu guards what follows. It is held only to read or write that, and is
 	// taken after Service.mu.
 	mu      sync.Mutex
-	asked   string         // the radio that the plan under way is for, once that is known
-	starts  []*modemStart  // oldest first; two only while one modem takes the place of another
-	refused *modem.Refusal // the last; the launcher's Problem says whether it still counts
+	asked   string        // the radio that the plan under way is for, once that is known
+	starts  []*modemStart // oldest first; two only while one modem takes the place of another
+	failure *failure      // the last refusal, or a failure whose radio is no longer what it was; see failed
+}
+
+// failure is why the last connect failed, and on which rows of the page that is
+// shown.
+type failure struct {
+	problem string // as the launcher has it
+	radio   string // whose row shows it; "" when that row is gone
+	every   bool   // every row shows it, as it had no row of its own when it happened
 }
 
 // setModemAddr is the address set for a mode of XARA, and what sets it: a
@@ -274,6 +283,13 @@ func (s *Service) startListener(m modemMode, addr string) {
 		defer close(l.done)
 		l.launcher.Run(ctx)
 	}()
+	// Asked ahead, so that a connect of Pat's need not wait for that. A connect
+	// asks again after a failure, and says so.
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		s.xaraProgram()
+	}()
 }
 
 // endListener stops a listener's modem and then the listener. The caller holds
@@ -317,25 +333,30 @@ func (l *modemListener) NewFollower() modem.Follower { return vara.New(time.Now)
 // seconds. It must not take op: an operator's action holds that while it waits
 // for the launcher to stop.
 func (l *modemListener) Plan(ctx context.Context) (modem.Start, error) {
-	start, err := l.plan(ctx)
+	start, every, err := l.plan(ctx)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.asked = ""
 	var refusal *modem.Refusal
 	if errors.As(err, &refusal) && ctx.Err() == nil {
-		l.refused = refusal
+		l.failure = &failure{problem: refusal.Reason, radio: refusal.Radio, every: every}
 	}
 	return start, err
 }
 
-func (l *modemListener) plan(ctx context.Context) (_ modem.Start, err error) {
+// plan is Plan. every says of a refusal that it belongs to no row of its own: it
+// is for no radio, or for one without a binding here.
+func (l *modemListener) plan(ctx context.Context) (_ modem.Start, every bool, err error) {
 	s, mode := l.s, modeNames[l.mode]
-	refuse := func(radio, format string, args ...any) (modem.Start, error) {
-		return modem.Start{}, &modem.Refusal{Radio: radio, Reason: fmt.Sprintf(format, args...)}
+	bound := false
+	refuse := func(radio, format string, args ...any) (modem.Start, bool, error) {
+		return modem.Start{}, !bound, &modem.Refusal{Radio: radio, Reason: fmt.Sprintf(format, args...)}
 	}
 
 	pat := s.patClient()
-	config, err := pat.Config(ctx)
+	limited, cancel := context.WithTimeout(ctx, s.o.Timings.ModemPatWait)
+	defer cancel()
+	config, err := pat.Config(limited)
 	switch {
 	case isAnswer(err):
 		return refuse("", "Pat's config cannot be read: %v", err)
@@ -359,7 +380,8 @@ func (l *modemListener) plan(ctx context.Context) (_ modem.Start, err error) {
 
 	s.mu.Lock()
 	r, missing := s.radio(entry.Rig)
-	b, bound := s.binding(l.modem, l.mode, entry.Rig)
+	b, has := s.binding(l.modem, l.mode, entry.Rig)
+	bound = has && missing == nil
 	if missing == nil {
 		// Together with the reading: whoever changes the radio later finds this
 		// plan, and stops it.
@@ -391,6 +413,7 @@ func (l *modemListener) plan(ctx context.Context) (_ modem.Start, err error) {
 	if err := s.awaitAnswer(ctx, r); err != nil {
 		return refuse(r.Name, "%s does not answer: %v", r.Name, err)
 	}
+	s.tellUntold(r, l.String())
 	if config.MyCall() == "" {
 		return refuse(r.Name, "Pat's config has no callsign")
 	}
@@ -429,7 +452,7 @@ func (l *modemListener) plan(ctx context.Context) (_ modem.Start, err error) {
 	}
 	key := strings.Join(append([]string{program.Path}, args...), "\x00")
 	if m := l.live(key); m != nil {
-		return m.start, nil // nothing more is taken for a start that will be dropped
+		return m.start, false, nil // nothing more is taken for a start that will be dropped
 	}
 
 	first, err := s.firstModemPort()
@@ -460,7 +483,7 @@ func (l *modemListener) plan(ctx context.Context) (_ modem.Start, err error) {
 	l.mu.Lock()
 	l.starts = append(l.starts, m)
 	l.mu.Unlock()
-	return m.start, nil
+	return m.start, false, nil
 }
 
 // live is the start with this key whose modem is not gone yet, or nil.
@@ -478,6 +501,7 @@ func (l *modemListener) started(radio string, p *proc.Proc) {
 	l.mu.Lock()
 	m := l.starts[len(l.starts)-1]
 	m.ran = true
+	l.failure = nil // of a connect before this one
 	l.mu.Unlock()
 	l.s.recorded(l.s.run.add(runEntry{Radio: radio, PID: p.PID(), TCPPort: m.ports[0], Program: m.start.Spec.Path, Modem: l.modem}))
 }
@@ -492,7 +516,12 @@ func (l *modemListener) after(m *modemStart) {
 		l.s.tellToReceive(m.radio)
 	}
 	l.s.modemPorts.give(m.ports)
+	// The launcher keeps the problem of before when it did not take up the start.
+	forgotten := !ran && l.launcher.State().Problem == ""
 	l.mu.Lock()
+	if forgotten {
+		l.failure = nil
+	}
 	l.starts = slices.DeleteFunc(l.starts, func(other *modemStart) bool { return other == m })
 	l.mu.Unlock()
 	l.giveUnused(m.radio.Name)
@@ -509,13 +538,62 @@ func (l *modemListener) giveUnused(radio string) {
 }
 
 // tellToReceive ends a transmission that a modem may have left behind. It does
-// not ask first whether there is one: not every Hamlib can say.
+// not ask first whether there is one: not every Hamlib can say. A radio whose
+// rigctld does not answer is told when it does; see tellUntold.
 func (s *Service) tellToReceive(r store.Radio) {
-	if err := s.client(r).SetPTT(false); err != nil {
-		s.log.Add(r.Name, "radio could not be told to receive: %v", err)
+	err := s.client(r).SetPTT(false)
+	silent := noAnswer(err)
+	s.mu.Lock()
+	if silent {
+		s.untold[r.Name] = true
+	} else {
+		delete(s.untold, r.Name)
+	}
+	s.mu.Unlock()
+	if silent {
+		s.log.Add(r.Name, "radio could not be told to receive: %v; it is told when its rigctld answers", err)
 		return
 	}
-	s.log.Add(r.Name, "radio told to receive")
+	s.logTold(r.Name, err)
+}
+
+func (s *Service) logTold(radio string, err error) {
+	if err != nil {
+		s.log.Add(radio, "radio could not be told to receive: %v", err)
+		return
+	}
+	s.log.Add(radio, "radio told to receive")
+}
+
+// tellUntold tells a radio to receive that tellToReceive could not reach, now
+// that its rigctld answers. It leaves a radio alone that a listener other than
+// the one named has: that would cut off its modem's transmission.
+func (s *Service) tellUntold(r store.Radio, listener string) {
+	// Whoever takes the radio while it is being told waits here, before its modem
+	// is started.
+	s.telling.Lock()
+	defer s.telling.Unlock()
+	s.mu.Lock()
+	untold := s.untold[r.Name]
+	s.mu.Unlock()
+	if holder := s.claims.holder(r.Name); !untold || holder != "" && holder != listener {
+		return
+	}
+	err := s.client(r).SetPTT(false)
+	if noAnswer(err) {
+		return // the next time, then
+	}
+	s.mu.Lock()
+	delete(s.untold, r.Name)
+	s.mu.Unlock()
+	s.logTold(r.Name, err)
+}
+
+// noAnswer reports whether a command to a rigctld failed for want of an answer,
+// and not because the answer was a refusal.
+func noAnswer(err error) bool {
+	var network net.Error
+	return errors.As(err, &network) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // awaitAnswer waits up to ModemRigWait until the rigctld of a radio says the
@@ -783,27 +861,41 @@ func (l *modemListener) radioNow(st modem.State) string {
 	return st.Radio
 }
 
+// failed is the failure that the launcher's state tells of; its problem is ""
+// when there is none. One that is not kept is that of the last modem. The caller
+// holds l.mu.
+func (l *modemListener) failed(st modem.State) failure {
+	if l.failure != nil && l.failure.problem == st.Problem {
+		return *l.failure
+	}
+	return failure{problem: st.Problem, radio: st.Radio}
+}
+
+// moveFailures keeps what failed for a radio with it under its new name, or
+// with to "" shows it no more, as the binding it was for is gone or another.
+func (l *modemListener) moveFailures(radio, to string) {
+	st := l.launcher.State()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	f := l.failed(st)
+	if f.problem == "" || f.radio != radio {
+		return
+	}
+	f.radio, f.every = to, f.every && to != ""
+	l.failure = &f
+}
+
 // show puts what the launcher does into the views of this listener's bindings.
 func (l *modemListener) show(views []BindingView) {
 	st := l.launcher.State()
 	now := l.radioNow(st)
 
-	// The last connect that failed was for the radio of the last modem, unless
-	// it was refused.
-	failed := st.Radio
 	l.mu.Lock()
-	if l.refused != nil && l.refused.Reason == st.Problem {
-		failed = l.refused.Radio
-	}
+	failed := l.failed(st)
 	l.mu.Unlock()
-	mine := func(v BindingView) bool { return v.Modem == l.modem && v.Mode == l.mode }
-	// A refusal for no radio, or for one that has no binding here, has no row of
-	// its own: then every row has it.
-	everywhere := !slices.ContainsFunc(views, func(v BindingView) bool { return mine(v) && v.Radio == failed })
-
 	for i := range views {
 		v := &views[i]
-		if !mine(*v) {
+		if v.Modem != l.modem || v.Mode != l.mode {
 			continue
 		}
 		switch {
@@ -816,8 +908,8 @@ func (l *modemListener) show(views []BindingView) {
 		case v.State == modemUnusable:
 		case st.ListenError != "":
 			v.State, v.Detail = modemUnusable, fmt.Sprintf("patcc cannot listen for Pat at %s: %s", l.addr, st.ListenError)
-		case st.Problem != "" && (everywhere || v.Radio == failed):
-			v.State, v.Detail = modemCannotStart, st.Problem
+		case failed.problem != "" && (failed.every || v.Radio == failed.radio):
+			v.State, v.Detail = modemCannotStart, failed.problem
 		}
 		if v.Radio == st.Radio {
 			v.Command, v.Output = st.Command, st.Output

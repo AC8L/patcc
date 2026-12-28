@@ -77,6 +77,7 @@ func Options(t testing.TB, hamlibDir, patAddr string) service.Options {
 			ReloadPoll:   10 * time.Millisecond,
 			ReloadWait:   10 * time.Second,
 			RigctldWait:  5 * time.Second,
+			ModemPatWait: 2 * time.Second,
 			ModemRigWait: 2 * time.Second,
 			ModemReady:   10 * time.Second,
 			Modem: modem.Timings{

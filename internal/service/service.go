@@ -33,8 +33,10 @@ type Timings struct {
 	PatPoll, PatStopGrace         time.Duration
 	ReloadPoll, ReloadWait        time.Duration // the pause between questions to a Pat that reloads, and the limit for all
 	RigctldWait                   time.Duration // how long Pat's reading of its rigs waits for a rigctld that is starting
-	ModemRigWait, ModemReady      time.Duration // at a connect of Pat's: for an answer of the radio, and then of the modem
-	Modem                         modem.Timings
+	// At a connect of Pat's: for its config, for an answer of the radio, and then
+	// of the modem. Together they stay under the 15 s after which Pat gives up.
+	ModemPatWait, ModemRigWait, ModemReady time.Duration
+	Modem                                  modem.Timings
 }
 
 // DefaultTimings are the timings used outside tests.
@@ -51,6 +53,7 @@ func DefaultTimings() Timings {
 		ReloadPoll:   200 * time.Millisecond,
 		ReloadWait:   10 * time.Second,
 		RigctldWait:  10 * time.Second,
+		ModemPatWait: time.Second,
 		ModemRigWait: 3 * time.Second,
 		ModemReady:   10 * time.Second,
 		Modem:        modem.DefaultTimings(),
@@ -89,6 +92,14 @@ type Service struct {
 	// check before a start. It is never taken while holding mu.
 	checking sync.Mutex
 
+	// asking is held while the program xara is asked what it can do, so that a
+	// second caller finds the answer. It is never taken while holding mu.
+	asking sync.Mutex
+
+	// telling is held while a radio is told to receive later than it should have
+	// been; see tellUntold. It is never taken while holding mu.
+	telling sync.Mutex
+
 	// starting is held for reading from the question whether a supervisor's
 	// Hamlib is still in use until its rigctld is started, and for writing
 	// while the Hamlibs in use are replaced. It is taken before mu.
@@ -117,6 +128,7 @@ type Service struct {
 	// saidUnusable is why the log has said that patcc does not listen for a
 	// modem.
 	saidUnusable map[modemMode]string
+	untold       map[string]bool     // the radios, by name, still to be told to receive; see tellToReceive
 	hints        map[bindingKey]bool // bindings added in this run and not yet seen in use by Pat
 
 	// What the service does with Pat in the background ends with bg.
@@ -189,6 +201,7 @@ func New(o Options) (*Service, error) {
 		saidLacking:  map[string]bool{},
 		listeners:    map[modemMode]*modemListener{},
 		saidUnusable: map[modemMode]string{},
+		untold:       map[string]bool{},
 		hints:        map[bindingKey]bool{},
 	}, nil
 }

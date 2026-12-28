@@ -165,6 +165,7 @@ func (s *Service) Bind(in BindingInput) error {
 		s.mu.Unlock()
 		s.log.Add(b.Radio, "XARA bound for %s by the operator: receive %q, transmit %q, drive %s",
 			modeNames[b.Mode], b.CaptureName, b.PlaybackName, cmp.Or(b.Drive, "XARA's own"))
+		s.forgetFailure(b)
 		s.listenForPat()
 		return nil
 	}
@@ -188,6 +189,7 @@ func (s *Service) Bind(in BindingInput) error {
 	if running != nil {
 		running.launcher.StopNow(true)
 	}
+	s.forgetFailure(b)
 	return nil
 }
 
@@ -228,6 +230,7 @@ func (s *Service) Unbind(modem, mode, radio string, confirm bool) error {
 	if running := s.runningFor(b); running != nil {
 		running.launcher.StopNow(true)
 	}
+	s.forgetFailure(b)
 	s.listenForPat()
 	return nil
 }
@@ -237,6 +240,14 @@ func noBinding(modem, mode, radio string) error {
 }
 
 func keyOf(b store.Binding) bindingKey { return bindingKey{modemMode{b.Modem, b.Mode}, b.Radio} }
+
+// forgetFailure ends the showing of what failed for a binding that is new,
+// changed or removed.
+func (s *Service) forgetFailure(b store.Binding) {
+	if l := s.listener(b.Modem, b.Mode); l != nil {
+		l.moveFailures(b.Radio, "")
+	}
+}
 
 // runningFor is the listener whose modem runs, or is being started, for this
 // binding, or nil.
@@ -394,6 +405,14 @@ func (s *Service) xaraProgram() (xara.Program, bool, error) {
 		}
 	}
 	if known.Path == path {
+		return known, carried, nil
+	}
+	s.asking.Lock()
+	defer s.asking.Unlock()
+	s.mu.Lock()
+	known = s.xaraKnown
+	s.mu.Unlock()
+	if known.Path == path { // another caller has asked meanwhile
 		return known, carried, nil
 	}
 	ctx, cancel := context.WithTimeout(s.bg, xaraAskLimit)

@@ -28,6 +28,7 @@ type Server struct {
 	puts, reloads      int
 	reloadTime         time.Duration
 	awayUntil          time.Time // while it reloads
+	delay              time.Duration
 }
 
 // New is a pretend Pat whose config is configJSON. It panics if that is not one
@@ -68,8 +69,14 @@ func (s *Server) Handler() http.Handler {
 	handler := http.NewCrossOriginProtection().Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
-		away := time.Now().Before(s.awayUntil)
+		away, delay := time.Now().Before(s.awayUntil), s.delay
 		s.mu.Unlock()
+		if delay > 0 {
+			select {
+			case <-time.After(delay):
+			case <-r.Context().Done(): // who asked did not wait
+			}
+		}
 		if away {
 			panic(http.ErrAbortHandler) // the connection ends without an answer
 		}
@@ -85,6 +92,14 @@ func (s *Server) SetReloadTime(d time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reloadTime = d
+}
+
+// SetDelay sets how long each later request waits for its answer, as with a Pat
+// that is busy.
+func (s *Server) SetDelay(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.delay = d
 }
 
 // SetSession sets what the status says about a radio session.

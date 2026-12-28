@@ -42,6 +42,7 @@ type station struct {
 	hf, fm string // where patcc listens
 
 	s      *service.Service
+	pat    *fakepat.Server
 	patURL string
 }
 
@@ -110,7 +111,7 @@ func (st *station) prepare() {
 	if err != nil {
 		st.t.Fatal(err)
 	}
-	_, st.patURL = testkit.NewPat(st.t, string(data))
+	st.pat, st.patURL = testkit.NewPat(st.t, string(data))
 	if _, set := st.env["PATCC_PAT_ADDR"]; !set {
 		st.env["PATCC_PAT_ADDR"] = st.patURL
 	}
@@ -956,33 +957,28 @@ func TestUsedByPatAndHint(t *testing.T) {
 	refused(t, err, "not_found", "Second", "VARA FM")
 }
 
-func TestLeftoverXaraStopped(t *testing.T) {
-	st := newStation(t, testkit.XaraOptions{})
-	port, rigPort := testkit.FreePort(t), st.file.Radios[0].TCPPort
-	start := func(path string, port int, args ...string) (int, <-chan struct{}) {
-		t.Helper()
-		cmd := exec.Command(path, args...)
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		done := make(chan struct{})
-		go func() { cmd.Wait(); close(done) }()
-		t.Cleanup(func() { cmd.Process.Kill(); <-done })
-		for end := time.Now().Add(patience); !accepts("127.0.0.1:" + strconv.Itoa(port)); time.Sleep(5 * time.Millisecond) {
-			if time.Now().After(end) {
-				t.Fatalf("%s does not listen", path)
-			}
-		}
-		return cmd.Process.Pid, done
+// byHand starts a program as an earlier run of patcc did, and waits until it
+// listens.
+func byHand(t *testing.T, path string, port int, args ...string) (pid int, gone <-chan struct{}) {
+	t.Helper()
+	cmd := exec.Command(path, args...)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
 	}
-	rigctld := filepath.Join(st.hamlib.Dir, "rigctld")
-	modemPID, gone := start(st.xara.Path, port, "--call", "N0CALL", "--port", strconv.Itoa(port))
-	rigPID, _ := start(rigctld, rigPort, "-m", "1", "-t", strconv.Itoa(rigPort))
+	done := make(chan struct{})
+	go func() { cmd.Wait(); close(done) }()
+	t.Cleanup(func() { cmd.Process.Kill(); <-done })
+	for end := time.Now().Add(patience); !accepts("127.0.0.1:" + strconv.Itoa(port)); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%s does not listen", path)
+		}
+	}
+	return cmd.Process.Pid, done
+}
 
-	data, err := json.Marshal([]runEntry{
-		{Radio: "Test", PID: rigPID, TCPPort: rigPort, Program: rigctld},
-		{Radio: "Test", PID: modemPID, TCPPort: port, Program: st.xara.Path, Modem: "xara"},
-	})
+func (st *station) leaveRunFile(entries ...runEntry) {
+	st.t.Helper()
+	data, err := json.Marshal(entries)
 	if err == nil {
 		err = os.MkdirAll(st.o.StateDir, 0o700)
 	}
@@ -990,8 +986,21 @@ func TestLeftoverXaraStopped(t *testing.T) {
 		err = os.WriteFile(filepath.Join(st.o.StateDir, "run.json"), data, 0o600)
 	}
 	if err != nil {
-		t.Fatal(err)
+		st.t.Fatal(err)
 	}
+}
+
+func TestLeftoverXaraStopped(t *testing.T) {
+	st := newStation(t, testkit.XaraOptions{})
+	port, rigPort := testkit.FreePort(t), st.file.Radios[0].TCPPort
+	rigctld := filepath.Join(st.hamlib.Dir, "rigctld")
+	modemPID, gone := byHand(t, st.xara.Path, port, "--call", "N0CALL", "--port", strconv.Itoa(port))
+	rigPID, _ := byHand(t, rigctld, rigPort, "-m", "1", "-t", strconv.Itoa(rigPort))
+
+	st.leaveRunFile(
+		runEntry{Radio: "Test", PID: rigPID, TCPPort: rigPort, Program: rigctld},
+		runEntry{Radio: "Test", PID: modemPID, TCPPort: port, Program: st.xara.Path, Modem: "xara"},
+	)
 	st.prepare()
 	st.s = testkit.Start(t, st.o)
 	select {
@@ -1050,7 +1059,7 @@ func TestCloseStopsXara(t *testing.T) {
 
 func TestDefaultModemTimings(t *testing.T) {
 	d := service.DefaultTimings()
-	if d.ModemRigWait != 3*time.Second || d.ModemReady != 10*time.Second || d.Modem != modem.DefaultTimings() {
+	if d.ModemPatWait != time.Second || d.ModemRigWait != 3*time.Second || d.ModemReady != 10*time.Second || d.Modem != modem.DefaultTimings() {
 		t.Errorf("timings %+v", d)
 	}
 }

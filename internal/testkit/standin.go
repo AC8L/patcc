@@ -46,7 +46,7 @@ const notesName = "testkit.json"
 
 type notes struct {
 	Runs     string   // file to which rigctld adds its arguments when run, and pat its XDG variables
-	Commands string   // file to which rigctld adds each command it gets
+	Commands string   // file to which rigctld adds each command it gets, and xara each question
 	Version  string   // what rigctld says after "Hamlib", and pat after "Pat v"
 	Models   []string // lines that rigctl lists as well
 	Broken   string   // what rigctl says before it fails; "" to list its models
