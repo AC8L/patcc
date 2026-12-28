@@ -13,7 +13,7 @@
   <a href="https://github.com/AC8L/patcc/actions/workflows/ci.yml"><img src="https://github.com/AC8L/patcc/actions/workflows/ci.yml/badge.svg" alt="Build patcc packages"></a>
   <a href="https://github.com/AC8L/patcc/releases"><img src="https://img.shields.io/github/v/release/AC8L/patcc?include_prereleases&label=release" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/runs%20on-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-555" alt="Runs on macOS, Linux and Windows">
+  <img src="https://img.shields.io/badge/runs%20on-macOS%20%C2%B7%20Linux%20%C2%B7%20Raspberry%20Pi%20%C2%B7%20Windows-555" alt="Runs on macOS, Linux, Raspberry Pi and Windows">
 </p>
 
 <p align="center">
