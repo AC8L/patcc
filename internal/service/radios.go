@@ -107,7 +107,7 @@ func (s *Service) EditRadio(name string, in RadioInput, confirm bool) (RadioView
 		return RadioView{}, refuse("invalid", "%s is bound (%s), and XARA cannot key through a rigctld in VFO mode; "+
 			"remove the binding before giving the radio a Default VFO", name, strings.Join(bound, ", "))
 	}
-	if err := s.askFirst(confirm, "change "+name); err != nil {
+	if err := s.askFirst(confirm, name, "change "+name); err != nil {
 		return RadioView{}, err
 	}
 	r := in.apply(old)
@@ -142,7 +142,7 @@ func (s *Service) Move(name string, port int, confirm bool) (RadioView, error) {
 	if err != nil {
 		return RadioView{}, err
 	}
-	if err := s.askFirst(confirm, "move "+name); err != nil {
+	if err := s.askFirst(confirm, name, "move "+name); err != nil {
 		return RadioView{}, err
 	}
 	r := old
@@ -206,6 +206,13 @@ func (s *Service) change(old, r store.Radio) (RadioView, error) {
 			s.pat.first[r.Name] = true // when it is ready under its new name
 		}
 		s.forgetPat(old.Name)
+		for _, m := range modemModes {
+			was := bindingKey{m, old.Name}
+			if s.hints[was] {
+				delete(s.hints, was)
+				s.hints[bindingKey{m, r.Name}] = true
+			}
+		}
 		s.mu.Unlock()
 	}
 	if len(fields) > 0 {
@@ -221,6 +228,7 @@ func (s *Service) change(old, r store.Radio) (RadioView, error) {
 	if moved {
 		s.log.Add(r.Name, "port changed %d -> %d by the operator", old.TCPPort, r.TCPPort)
 	}
+	s.stopModems(old.Name)
 	s.stopRadio(old.Name, "settings changed")
 	s.start(r.Name, "settings changed")
 	if old.InPat && (renamed || retold) {
@@ -255,12 +263,17 @@ func (s *Service) RemoveRadio(name string, confirm bool) error {
 	}
 	s.mu.Lock()
 	s.forgetPat(name)
+	for _, m := range modemModes {
+		delete(s.hints, bindingKey{m, name})
+	}
 	s.mu.Unlock()
 	s.log.Add(name, "radio removed by the operator")
 	if len(bound) > 0 {
 		s.log.Add(name, "its bindings removed with it: %s", strings.Join(bound, ", "))
 	}
+	s.stopModems(name)
 	s.stopRadio(name, "radio removed")
+	s.listenForPat()
 	if r.InPat {
 		s.removeRig(name)
 	}
@@ -284,7 +297,7 @@ func (s *Service) SetOn(name string, on, confirm bool) error {
 		return nil
 	}
 	if !on {
-		if err := s.askFirst(confirm, "switch off "+name); err != nil {
+		if err := s.askFirst(confirm, name, "switch off "+name); err != nil {
 			return err
 		}
 	}
@@ -296,6 +309,7 @@ func (s *Service) SetOn(name string, on, confirm bool) error {
 		s.start(name, "switched on")
 	} else {
 		s.log.Add(name, "switched off by the operator")
+		s.stopModems(name)
 		s.stopRadio(name, "switched off")
 	}
 	return nil
@@ -319,9 +333,10 @@ func (s *Service) Restart(name string, confirm bool) error {
 	if err := s.usable(r); err != nil {
 		return err
 	}
-	if err := s.askFirst(confirm, "restart "+name); err != nil {
+	if err := s.askFirst(confirm, name, "restart "+name); err != nil {
 		return err
 	}
+	s.stopModems(name)
 	s.stopRadio(name, "restart by the operator")
 	s.start(name, "restart by the operator")
 	return nil

@@ -127,12 +127,7 @@ func withPolicy(next http.Handler) http.Handler {
 // another site whose name has been pointed at this machine (DNS rebinding)
 // passes the cross-origin protection, but still sends its own name.
 func checkHost(hostname string, next http.Handler) http.Handler {
-	names := []string{"localhost"}
-	if hostname != "" {
-		short := strings.TrimSuffix(strings.ToLower(hostname), ".local")
-		first, _, _ := strings.Cut(hostname, ".")
-		names = append(names, short, short+".local", first, first+".local")
-	}
+	names := service.HostNames(hostname)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, err := net.SplitHostPort(r.Host)
 		if err != nil { // no port

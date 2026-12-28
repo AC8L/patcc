@@ -43,10 +43,12 @@ type BindingInput struct {
 	Modem, Mode, Radio                       string
 	Capture, Playback, Drive, FMWidth, Extra *string // nil leaves the value of a binding that exists
 	Registered                               *bool
+	Confirm                                  bool // for a change while the binding's modem runs
 }
 
 // Bind binds a modem to a radio, or changes the binding that the radio has for
-// that modem and mode. It starts no modem.
+// that modem and mode. It starts no modem; patcc listens for Pat from then on. A
+// change needs Confirm while the binding's modem runs, which it stops.
 func (s *Service) Bind(in BindingInput) error {
 	end, err := s.begin()
 	if err != nil {
@@ -142,6 +144,10 @@ func (s *Service) Bind(in BindingInput) error {
 	if exists && b == old {
 		return nil
 	}
+	running := s.runningFor(b)
+	if running != nil && !in.Confirm {
+		return refuse("needs_confirm", "%s; confirm to stop it and change its binding", running.about(b.Radio))
+	}
 
 	err = s.update(func(f *store.File) {
 		if i := slices.IndexFunc(f.Bindings, sameBinding(b.Modem, b.Mode, b.Radio)); i >= 0 {
@@ -154,8 +160,12 @@ func (s *Service) Bind(in BindingInput) error {
 		return err
 	}
 	if !exists {
+		s.mu.Lock()
+		s.hints[keyOf(b)] = true
+		s.mu.Unlock()
 		s.log.Add(b.Radio, "XARA bound for %s by the operator: receive %q, transmit %q, drive %s",
 			modeNames[b.Mode], b.CaptureName, b.PlaybackName, cmp.Or(b.Drive, "XARA's own"))
+		s.listenForPat()
 		return nil
 	}
 	var fields []string
@@ -175,10 +185,14 @@ func (s *Service) Bind(in BindingInput) error {
 		}
 	}
 	s.log.Add(b.Radio, "binding of %s changed by the operator: %s", bindingName(b), strings.Join(fields, ", "))
+	if running != nil {
+		running.launcher.StopNow(true)
+	}
 	return nil
 }
 
-// Unbind removes a binding. It always needs confirm.
+// Unbind removes a binding and stops its modem if that runs. It always needs
+// confirm.
 func (s *Service) Unbind(modem, mode, radio string, confirm bool) error {
 	end, err := s.begin()
 	if err != nil {
@@ -190,10 +204,15 @@ func (s *Service) Unbind(modem, mode, radio string, confirm bool) error {
 	b, found := s.binding(modem, mode, radio)
 	s.mu.Unlock()
 	if !found {
-		return refuse("not_found", "%s has no binding of %s for %s", radio, modem, cmp.Or(modeNames[mode], mode))
+		return noBinding(modem, mode, radio)
 	}
+	running := s.runningFor(b)
 	if !confirm {
-		return refuse("needs_confirm", "confirm to remove the binding of %s of %s", bindingName(b), radio)
+		about := ""
+		if running != nil {
+			about = running.about(radio) + "; "
+		}
+		return refuse("needs_confirm", "%sconfirm to remove the binding of %s of %s", about, bindingName(b), radio)
 	}
 	err = s.update(func(f *store.File) {
 		f.Bindings = slices.DeleteFunc(f.Bindings, sameBinding(modem, mode, radio))
@@ -201,7 +220,30 @@ func (s *Service) Unbind(modem, mode, radio string, confirm bool) error {
 	if err != nil {
 		return err
 	}
+	s.mu.Lock()
+	delete(s.hints, keyOf(b))
+	s.mu.Unlock()
 	s.log.Add(radio, "binding of %s removed by the operator", bindingName(b))
+	// Looked for again: Pat may have connected since the question.
+	if running := s.runningFor(b); running != nil {
+		running.launcher.StopNow(true)
+	}
+	s.listenForPat()
+	return nil
+}
+
+func noBinding(modem, mode, radio string) error {
+	return refuse("not_found", "%s has no binding of %s for %s", radio, modem, cmp.Or(modeNames[mode], mode))
+}
+
+func keyOf(b store.Binding) bindingKey { return bindingKey{modemMode{b.Modem, b.Mode}, b.Radio} }
+
+// runningFor is the listener whose modem runs, or is being started, for this
+// binding, or nil.
+func (s *Service) runningFor(b store.Binding) *modemListener {
+	if l := s.listener(b.Modem, b.Mode); l != nil && l.busyWith(b.Radio) {
+		return l
+	}
 	return nil
 }
 
@@ -256,51 +298,58 @@ func bindingName(b store.Binding) string {
 // variable, else the setting, else the usual one. It is "" for a modem or mode
 // that there is not.
 func (s *Service) modemAddr(modem, mode string) string {
-	if modem != modemXara {
+	if modem != modemXara || modeNames[mode] == "" {
 		return ""
 	}
-	s.mu.Lock()
-	set := s.file.Settings
-	s.mu.Unlock()
-	switch mode {
-	case modeHF:
-		return cmp.Or(s.o.Env("PATCC_XARA_HF_ADDR"), set.XaraHFAddr, defaultXaraHFAddr)
-	case modeFM:
-		return cmp.Or(s.o.Env("PATCC_XARA_FM_ADDR"), set.XaraFMAddr, defaultXaraFMAddr)
-	}
-	return ""
+	addr, _ := s.setModemAddr(s.Settings(), mode)
+	return addr
 }
 
 // checkModemSettings refuses addresses and a port that patcc could not listen
 // at. A blank address is the usual one, and is compared as that.
 func checkModemSettings(in store.Settings) error {
-	var ports []int
-	for _, a := range []struct{ mode, addr string }{
-		{modeHF, cmp.Or(in.XaraHFAddr, defaultXaraHFAddr)},
-		{modeFM, cmp.Or(in.XaraFMAddr, defaultXaraFMAddr)},
-	} {
-		host, text, err := net.SplitHostPort(a.addr)
-		port, notNumber := strconv.Atoi(text)
-		switch {
-		case err != nil || notNumber != nil || host == "" || strings.Contains(host, "/") || port < 1:
-			return refuse("invalid", "XARA's %s address must be HOST:PORT, such as %s, not %q",
-				modeNames[a.mode], defaultXaraHFAddr, a.addr)
-		case port >= maxPort:
-			return refuse("invalid", "XARA's %s address may have a port of at most %d, as the data port is the next",
-				modeNames[a.mode], maxPort-1)
-		case port == patModemPort:
-			return refuse("invalid", "XARA's %s address cannot have port %d: a default Pat points VARA HF, VARA FM "+
-				"and Pactor PTB all there, and patcc could not tell which of them a connection is for",
-				modeNames[a.mode], patModemPort)
-		}
-		ports = append(ports, port)
+	hf, err := checkModemAddr(modeHF, cmp.Or(in.XaraHFAddr, defaultXaraHFAddr))
+	if err != nil {
+		return err
 	}
-	if apart := ports[0] - ports[1]; apart >= -1 && apart <= 1 {
-		return refuse("invalid", "XARA's VARA HF and VARA FM addresses must have ports at least two apart, "+
-			"as each takes its port and the next; they are %d and %d", ports[0], ports[1])
+	fm, err := checkModemAddr(modeFM, cmp.Or(in.XaraFMAddr, defaultXaraFMAddr))
+	if err != nil {
+		return err
+	}
+	if err := checkApart(hf, fm); err != nil {
+		return err
 	}
 	if p := in.FirstModemPort; p != 0 && (p < minPort || p >= maxPort) {
 		return refuse("invalid", "the first modem port must be a number from %d to %d", minPort, maxPort-1)
+	}
+	return nil
+}
+
+// checkModemAddr refuses an address that patcc could not listen at for a mode,
+// and returns the port of one that it could.
+func checkModemAddr(mode, addr string) (int, error) {
+	host, text, err := net.SplitHostPort(addr)
+	port, notNumber := strconv.Atoi(text)
+	switch {
+	case err != nil || notNumber != nil || host == "" || strings.Contains(host, "/") || port < 1:
+		return 0, refuse("invalid", "XARA's %s address must be HOST:PORT, such as %s, not %q",
+			modeNames[mode], defaultXaraHFAddr, addr)
+	case port >= maxPort:
+		return 0, refuse("invalid", "XARA's %s address may have a port of at most %d, as the data port is the next",
+			modeNames[mode], maxPort-1)
+	case port == patModemPort || port+1 == patModemPort:
+		return 0, refuse("invalid", "XARA's %s address cannot have port %d or the one before it, as the data port is the next: "+
+			"a default Pat points VARA HF, VARA FM and Pactor PTB all to port %d, and patcc could not tell which of them "+
+			"a connection is for", modeNames[mode], patModemPort, patModemPort)
+	}
+	return port, nil
+}
+
+// checkApart refuses ports of the two listeners that would meet.
+func checkApart(hf, fm int) error {
+	if apart := hf - fm; apart >= -1 && apart <= 1 {
+		return refuse("invalid", "XARA's VARA HF and VARA FM addresses must have ports at least two apart, "+
+			"as each takes its port and the next; they are %d and %d", hf, fm)
 	}
 	return nil
 }

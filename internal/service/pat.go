@@ -47,7 +47,8 @@ type patState struct {
 	session   bool
 	known     bool // whether the config could be read, and so rigs holds
 	rigs      []patapi.Rig
-	writes    int // counts them, so that a config read before one is not used after it
+	vara      map[string]patapi.VaraEntry // the entries of modeNames, if known
+	writes    int                         // counts them, so that a config read before one is not used after it
 
 	reloading bool // a reload is being sent or waited for, and readPat asks nothing
 
@@ -74,6 +75,15 @@ type patState struct {
 	first map[string]bool
 }
 
+// read keeps what patcc looks at of Pat's config. The caller holds mu.
+func (p *patState) read(config patapi.Config) {
+	p.rigs = config.Rigs()
+	p.vara = map[string]patapi.VaraEntry{}
+	for mode := range modeNames {
+		p.vara[mode] = config.Vara(mode)
+	}
+}
+
 // reached notes whether Pat answered, and with what error if so, and reports
 // whether that is news. The caller holds mu.
 func (p *patState) reached(ok bool, answer string) (news bool) {
@@ -87,7 +97,7 @@ func (p *patState) reached(ok bool, answer string) (news bool) {
 func (p *patState) forget() {
 	p.writes++
 	p.asked, p.reachable, p.answer = false, false, ""
-	p.session, p.known, p.rigs = false, false, nil
+	p.session, p.known, p.rigs, p.vara = false, false, nil, nil
 }
 
 // reloadOwed says whether Pat is still to be reloaded. The caller holds mu.
@@ -243,7 +253,8 @@ func (s *Service) lookAtPat() {
 		return // out of date
 	}
 	news := s.pat.reached(err == nil || answer != "", answer)
-	s.pat.session, s.pat.known, s.pat.rigs = status.Session(), known, config.Rigs()
+	s.pat.session, s.pat.known = status.Session(), known
+	s.pat.read(config)
 	s.mu.Unlock()
 
 	switch {
@@ -275,13 +286,20 @@ func patError(c patapi.Client, err error) error {
 	return refuse("pat_unreachable", "Pat cannot be reached at %s: %v", c.Base, err)
 }
 
-// askFirst refuses an action without confirm while Pat reports a session or
-// does not say whether it has one. Pat is asked now: what was read last may be
-// older than the session.
-func (s *Service) askFirst(confirm bool, action string) error {
-	return s.askFirstAt(s.patClient(), confirm, action)
+// askFirst refuses an action on a radio without confirm while a modem runs on it,
+// and while Pat reports a session or does not say whether it has one. Pat is asked
+// now: what was read last may be older than the session.
+func (s *Service) askFirst(confirm bool, radio, action string) error {
+	if confirm {
+		return nil
+	}
+	if about := join(s.aboutModems(radio), s.sessionAt(s.patClient())); about != "" {
+		return refuse("needs_confirm", "%s; confirm to %s", about, action)
+	}
+	return nil
 }
 
+// askFirstAt is askFirst for the Pat at c itself.
 func (s *Service) askFirstAt(c patapi.Client, confirm bool, action string) error {
 	if confirm {
 		return nil
@@ -312,7 +330,7 @@ func (s *Service) sessionAt(c patapi.Client) string {
 // without a rig.
 func (s *Service) askBeforeRemoval(r store.Radio) error {
 	msg := fmt.Sprintf("confirm to remove %s", r.Name)
-	if about := s.sessionAt(s.patClient()); about != "" {
+	if about := join(s.aboutModems(r.Name), s.sessionAt(s.patClient())); about != "" {
 		msg = about + "; " + msg
 	}
 	if bound := s.boundTo(r.Name); len(bound) > 0 {
@@ -592,7 +610,8 @@ func (s *Service) patTook(c patapi.Client, name string, config patapi.Config) (l
 	s.mu.Lock()
 	s.pat.writes++
 	news := s.pat.reached(true, "")
-	s.pat.known, s.pat.rigs = true, config.Rigs()
+	s.pat.known = true
+	s.pat.read(config)
 	s.pat.owed[name] = true
 	delete(s.pat.notes, name)
 	delete(s.pat.found, name)

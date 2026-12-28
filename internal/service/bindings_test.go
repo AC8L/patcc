@@ -496,6 +496,7 @@ func TestSettingsRefuse8300(t *testing.T) {
 	}{
 		{store.Settings{XaraHFAddr: "127.0.0.1:8300"}, "VARA HF, VARA FM and Pactor PTB"},
 		{store.Settings{XaraFMAddr: "localhost:8300"}, "VARA HF, VARA FM and Pactor PTB"},
+		{store.Settings{XaraHFAddr: "127.0.0.1:8299"}, "data port is the next"},
 		{store.Settings{XaraHFAddr: "8400"}, "HOST:PORT"},
 		{store.Settings{XaraHFAddr: ":8400"}, "HOST:PORT"},
 		{store.Settings{XaraHFAddr: "http://127.0.0.1:8400"}, "HOST:PORT"},

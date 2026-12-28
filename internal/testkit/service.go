@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/AC8L/patcc/internal/fakepat"
+	"github.com/AC8L/patcc/internal/modem"
 	"github.com/AC8L/patcc/internal/service"
 	"github.com/AC8L/patcc/internal/testport"
 )
@@ -51,6 +52,11 @@ func Options(t testing.TB, hamlibDir, patAddr string) service.Options {
 		"PATCC_HAMLIB_DIR": hamlibDir,
 		"PATCC_FIRST_PORT": strconv.Itoa(FreePort(t)),
 	}
+	// Never the default addresses of the modems: something may listen there.
+	modems := FreePort(t)
+	env["PATCC_XARA_HF_ADDR"] = "127.0.0.1:" + strconv.Itoa(modems)
+	env["PATCC_XARA_FM_ADDR"] = "127.0.0.1:" + strconv.Itoa(modems+2)
+	env["PATCC_FIRST_MODEM_PORT"] = strconv.Itoa(FreePort(t))
 	if patAddr == "" { // never the default address
 		env["PATCC_PAT_ADDR"] = NoPat
 	}
@@ -71,6 +77,15 @@ func Options(t testing.TB, hamlibDir, patAddr string) service.Options {
 			ReloadPoll:   10 * time.Millisecond,
 			ReloadWait:   10 * time.Second,
 			RigctldWait:  5 * time.Second,
+			ModemRigWait: 2 * time.Second,
+			ModemReady:   10 * time.Second,
+			Modem: modem.Timings{
+				Retry:       20 * time.Millisecond,
+				Grace:       500 * time.Millisecond,
+				IdleRelease: 30 * time.Second,
+				StopGrace:   3 * time.Second,
+				ListenRetry: 50 * time.Millisecond,
+			},
 		},
 	}
 }

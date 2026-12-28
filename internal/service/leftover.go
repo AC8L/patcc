@@ -22,13 +22,14 @@ import (
 const runFileName = "run.json"
 
 // runEntry is one program that patcc started and has not stopped: the rigctld
-// of a radio, or Pat.
+// of a radio, a modem, or Pat.
 type runEntry struct {
 	Radio   string `json:"radio"` // "" for Pat, as in the log
 	PID     int    `json:"pid"`
-	TCPPort int    `json:"tcp_port"`           // 0 for Pat
+	TCPPort int    `json:"tcp_port"`           // 0 for Pat; of a modem, its command port
 	VFOMode bool   `json:"vfo_mode,omitempty"` // the rigctld takes a VFO with every command
 	Program string `json:"program,omitempty"`  // the file that runs; "" in an older patcc's entry
+	Modem   string `json:"modem,omitempty"`    // "xara"; "" for a rigctld and for Pat
 }
 
 // runFile records the running programs, so that the next patcc knows of them if
@@ -100,31 +101,40 @@ func (s *Service) recorded(err error) {
 	}
 }
 
-// stopLeftovers stops each rigctld that an earlier run started and did not
-// stop. A Pat of that run is left alone. They are dealt with side by side, as a
-// silent rigctld takes seconds. It returns the entries of the earlier run whose
-// program still runs afterwards, a Pat among them, and why they are not known
-// if the run file cannot be read.
+// stopLeftovers stops each modem and each rigctld that an earlier run started
+// and did not stop. A Pat of that run is left alone. The modems come first: a
+// radio is told to receive through its rigctld. Those of a kind are dealt with
+// side by side, as a silent rigctld takes seconds. It returns the entries of the
+// earlier run whose program still runs afterwards, a Pat among them, and why
+// they are not known if the run file cannot be read.
 func (s *Service) stopLeftovers() ([]runEntry, error) {
 	entries, err := s.run.load()
 	if err != nil {
 		s.log.Add("", "a rigctld left over from an earlier run cannot be looked for: %v", err)
 	}
-	var wg sync.WaitGroup
-	for _, e := range entries {
-		wg.Go(func() {
-			if s.stopLeftover(e) {
-				s.recorded(s.run.remove(e.PID))
+	for _, modems := range []bool{true, false} {
+		var wg sync.WaitGroup
+		for _, e := range entries {
+			if (e.Modem != "") != modems {
+				continue
 			}
-		})
+			wg.Go(func() {
+				if s.stopLeftover(e) {
+					s.recorded(s.run.remove(e.PID))
+				}
+			})
+		}
+		wg.Wait()
 	}
-	wg.Wait()
 	return alive(entries), err
 }
 
 // stopLeftover reports whether the entry is dealt with, and so leaves the run
 // file.
 func (s *Service) stopLeftover(e runEntry) bool {
+	if e.Modem != "" {
+		return s.stopLeftoverModem(e)
+	}
 	if e.Radio == "" {
 		// A Pat that runs from a carried set stays in the run file, or the
 		// start after this one would remove the set from under it.
@@ -146,6 +156,24 @@ func (s *Service) stopLeftover(e runEntry) bool {
 		return false
 	}
 	s.log.Add(e.Radio, "leftover rigctld of an earlier run (process %d, port %d) stopped", e.PID, e.TCPPort)
+	return true
+}
+
+// stopLeftoverModem is stopLeftover for a modem.
+func (s *Service) stopLeftoverModem(e runEntry) bool {
+	name := strings.ToUpper(e.Modem)
+	if !isOurModem(proc.CommandLine(e.PID), e.Program, e.TCPPort) {
+		s.log.Add(e.Radio, "the %s of an earlier run (process %d) is no longer there; nothing stopped", name, e.PID)
+		return true
+	}
+	if err := stopPID(e.PID, s.o.Timings.StopGrace); err != nil {
+		s.log.Add(e.Radio, "leftover %s of an earlier run (process %d) could not be stopped: %v", name, e.PID, err)
+		return false
+	}
+	s.log.Add(e.Radio, "leftover %s of an earlier run (process %d, port %d) stopped", name, e.PID, e.TCPPort)
+	if r, err := s.lookup(e.Radio); err == nil {
+		s.tellToReceive(r)
+	}
 	return true
 }
 
@@ -183,7 +211,18 @@ func isPat(commandLine string) bool {
 // that patcc started on the port. The process id alone says nothing: the system
 // may have given it to another program since.
 func isOurRigctld(commandLine string, tcpPort int) bool {
-	if !strings.Contains(commandLine, "rigctld") {
+	return isOurs(commandLine, "rigctld", "-t", tcpPort)
+}
+
+// isOurModem is isOurRigctld for a modem that was started from the file program.
+func isOurModem(commandLine, program string, tcpPort int) bool {
+	return program != "" && isOurs(commandLine, filepath.Base(program), "--port", tcpPort)
+}
+
+// isOurs reports whether a command line holds the program's name, and the port
+// after the option.
+func isOurs(commandLine, name, option string, tcpPort int) bool {
+	if !strings.Contains(commandLine, name) {
 		return false
 	}
 	if runtime.GOOS == "windows" {
@@ -192,7 +231,7 @@ func isOurRigctld(commandLine string, tcpPort int) bool {
 	}
 	words := strings.Fields(commandLine)
 	for i, word := range words[:len(words)-1] {
-		if word == "-t" && words[i+1] == strconv.Itoa(tcpPort) {
+		if word == option && words[i+1] == strconv.Itoa(tcpPort) {
 			return true
 		}
 	}

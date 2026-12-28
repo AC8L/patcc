@@ -460,7 +460,8 @@ func TestSettings(t *testing.T) {
 	}
 	// The variables that the service runs with and that go before a setting.
 	wantEnv := map[string]string{}
-	for _, name := range []string{"PATCC_PAT_ADDR", "PATCC_HAMLIB_DIR", "PATCC_FIRST_PORT"} {
+	for _, name := range []string{"PATCC_PAT_ADDR", "PATCC_HAMLIB_DIR", "PATCC_FIRST_PORT",
+		"PATCC_XARA_HF_ADDR", "PATCC_XARA_FM_ADDR", "PATCC_FIRST_MODEM_PORT"} {
 		wantEnv[name] = a.o.Env(name)
 	}
 	if !maps.Equal(shown.Env, wantEnv) || shown.Settings != (store.Settings{}) {
