@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -343,7 +344,19 @@ func TestEntryText(t *testing.T) {
 }
 
 func TestSettingsModemOptions(t *testing.T) {
-	s, svc := serve(t, withoutEnv("PATCC_XARA_BIN", "PATCC_XARA_HF_ADDR", "PATCC_XARA_FM_ADDR", "PATCC_FIRST_MODEM_PORT"))
+	// testkit.Start wants the addresses of the listeners set, so they go after it.
+	var started atomic.Bool
+	s, svc := serve(t, func(o *service.Options) {
+		with, without := o.Env, *o
+		withoutEnv("PATCC_XARA_BIN", "PATCC_XARA_HF_ADDR", "PATCC_XARA_FM_ADDR", "PATCC_FIRST_MODEM_PORT")(&without)
+		o.Env = func(name string) string {
+			if started.Load() {
+				return without.Env(name)
+			}
+			return with(name)
+		}
+	})
+	started.Store(true)
 	contains(t, s.ok("settings"), "The xara program", "XARA's VARA HF address", "not set (127.0.0.1:8400)",
 		"XARA's VARA FM address", "not set (127.0.0.1:8500)", "First modem port", "not set (8320)")
 
