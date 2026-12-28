@@ -46,31 +46,32 @@ service.
 - macOS, Linux or Windows. Linux includes Raspberry Pi OS on a Raspberry Pi, down to the first Pi and the
   Zero, which the 32-bit archive is for. The text of each [release](https://github.com/AC8L/patcc/releases) says
   which archive is for which system, and the oldest system it is made for.
-- Nothing else for a patcc from a release: it carries Hamlib and Pat inside.
-- [Go](https://go.dev/) 1.26 or later, only to build patcc from source; see [Build and start](#build-and-start)
-  for what such a patcc needs besides.
+- Nothing else: patcc carries Hamlib and Pat inside.
+- [Go](https://go.dev/) 1.26 or later, only to build patcc from source.
 
-## Build and start
+## Install and start
+
+All in one: the archive of a release holds patcc with Hamlib and Pat inside it. Nothing else needs to be installed.
+
+1. Download the archive for your system from the [releases](https://github.com/AC8L/patcc/releases) and unpack
+   it.
+2. In its folder run `./patcc http`, on Windows `patcc.exe http`.
+
+Or build the same from source, on macOS or Linux:
 
 ```
 git clone https://github.com/AC8L/patcc.git
 cd patcc
-go build
+./make.bash
 ./patcc http
 ```
 
-On Windows the program is `patcc.exe`. In the commands below, `patcc` stands for the program you built: type
-`./patcc` in its folder, or copy it to a folder on your PATH.
+`./make.bash` builds patcc with the released Hamlib, the Hamlib for the Lab599 TX-500MP and Pat inside. It takes
+several minutes the first time. [Hamlib and Pat](HAMLIB_AND_PAT.md#building-patcc-with-or-without-them) says
+what it needs, and how to build a patcc without Hamlib, without Pat or without both.
 
-A patcc that you build this way carries nothing, so it needs Hamlib and Pat installed. `patcc components` says
-what yours carries.
-
-- [Hamlib](https://hamlib.github.io/), for `rigctl` and `rigctld`.
-  - macOS: `brew install hamlib`
-  - Debian, Raspberry Pi OS: `sudo apt install libhamlib-utils`
-  - Windows: unpack the Windows build from the Hamlib project's releases, and give its `bin` folder in
-    patcc's settings.
-- Pat, for the rig to be added to.
+In the commands below, `patcc` stands for the program: type `./patcc` in its folder, or copy it to a folder on
+your PATH.
 
 Leave `patcc http` running and open <http://127.0.0.1:8090/>. Press **Add a radio**, choose the serial port
 and the model, and press **Save and start**. When the radio answers, its frequency appears and the rig is
@@ -87,12 +88,13 @@ where nobody logs in, use `patcc install --boot`.
 
 ## Hamlib and Pat
 
-A patcc from a release carries Hamlib and Pat, and uses them unless you name others: "Hamlib's folder" and "The
-`pat` program" under **Patcc Settings**. A Pat that already runs is used as it is. A patcc that carries none uses
+patcc carries Hamlib and Pat, and uses them unless you name others: "Hamlib's folder" and "The `pat` program"
+under **Patcc Settings**. A Pat that already runs is used as it is. A patcc that was built to carry none uses
 those on the PATH. `patcc components` names what yours carries.
 
 [Hamlib and Pat](HAMLIB_AND_PAT.md) has the rest: the order in which they are chosen, how to use your own, the
-second Hamlib for the Lab599 TX-500MP, and where the carried programs are unpacked.
+second Hamlib for the Lab599 TX-500MP, where the carried programs are unpacked, and how to build patcc with or
+without them.
 
 ## Commands
 

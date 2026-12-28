@@ -37,6 +37,7 @@ go vet ./...
 go test ./...
 scripts/dev-run.sh    # a trial run with a pretend Pat, its own folders and its own ports; Ctrl-C ends it
 scripts/dev-run.sh --carried    # the same with a patcc that carries stand-ins for two Hamlibs and a Pat
+./make.bash           # builds ./patcc with the real Hamlibs and Pat inside; minutes the first time
 ```
 
 Run the first three before every commit. The tests use the installed Hamlib if there is one.
@@ -47,7 +48,7 @@ from Pat's source for the test. It gets its own config, folders, log and port.
 ## Carried programs
 
 patcc can carry third-party programs inside itself. `internal/carried` embeds the folder
-`internal/carried/payload/`, which holds only `.keep` in the repository, so a source build, a plain `go build`,
+`internal/carried/payload/`, which holds only `.keep` in the repository, so a plain `go build`
 carries nothing and needs no build option. A build that carries programs places them there before `go build`:
 `manifest.json`, which names the components and lists each file with its SHA-256 and size, and for each file
 `files/COMPONENT/NAME.gz`. Git ignores them. The pack command writes that payload:
@@ -58,7 +59,7 @@ go run ./internal/carried/cmd/pack -manifest FILE -from DIR -out internal/carrie
 
 `-manifest` is the manifest without its `files`; `-from` holds the built files as `COMPONENT/NAME` for the
 manifest's components, and what is in those folders is carried; `-out` receives the payload. Do not leave a
-payload in the working tree: every build from it would carry it. `scripts/dev-run.sh --carried` packs in a copy.
+payload in the working tree: every build from it would carry it. `scripts/dev-run.sh --carried` and `make.bash` pack in a copy.
 
 `patcc carried-check` is for the build, and `patcc help` does not list it. It unpacks what the program carries
 into a temporary folder, which it removes again, runs the programs there, and fails if they are not as the
@@ -87,6 +88,14 @@ WR-3100, WR-3150, WR-3500, WR-3700 and WR-G313 are left out, because the licence
 does not go together with that of other parts of Hamlib: `build-hamlib.sh` builds without them there, and fails if
 they get in. Hamlib itself has none of them on macOS, and only WR-G313 on Windows. This is said here only: the owner
 took it out of the releases' text.
+
+**`make.bash`**, at the top as in Pat's repo, is the build for a person: it builds the programs for the computer
+it runs on with `build.sh` (on Linux in a container of the workflow's Debian, on a Mac after `prepare.sh --check`,
+which installs nothing), keeps them in `.build/`, packs them in a copy of the folder and builds `./patcc` there.
+`--without-hamlib` and `--without-pat` go on to `build.sh`; with both it is `go build`. A person who builds gets
+Hamlib and Pat inside unless they ask otherwise: keep it so. The README shows the short way only, and
+`HAMLIB_AND_PAT.md` has the options and what the build needs. The workflow's job `make` proves it on Linux and
+macOS. `scripts/make_test.sh` tests it with stand-ins and compares its Debian with the workflow's.
 
 **What the build trusts**, besides the sums and commits in the list:
 
@@ -137,6 +146,8 @@ The full build has these jobs. `carried`, `build` and `check` run once for each 
 - `build`: places the carried programs inside patcc, and packs the archive with `THIRD-PARTY.md` and `licenses/`
 - `check`: runs the carried programs from the packed archive with `patcc carried-check`, and `needs.sh` on each
 - `release-check`: runs `check-release.sh` on all archives and source archives, as `release` does
+- `make`: runs `./make.bash` on Linux and on macOS, as a person who builds from source does, and on Linux with
+  each option too
 
 A draft build's archives stay with the run for 7 days. Its program says `<VERSION>-draft.<run number>`, a release's
 says `<VERSION>`, and one built with `go build` on your own computer says `<VERSION>-dev`.
