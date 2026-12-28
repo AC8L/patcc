@@ -1,4 +1,4 @@
-name: CI
+name: Build patcc packages
 
 # The changes job decides which build a run gets (scripts/ci-mode.sh);
 # every other job runs or is skipped by that answer. A run started by hand
