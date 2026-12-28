@@ -391,6 +391,11 @@ build_arm armv6 -march=armv6 -mfpu=vfp -mfloat-abi=hard
 expect 0 "" "$tmp/armv6" linux/arm "a program for ARMv6 with hardware floating point passes"
 build_arm armv7 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=hard
 expect 1 "for the processor \"v7\"" "$tmp/armv7" linux/arm "a program for ARMv7 fails and names the processor"
+# These say ARMv6 too, so that only the floating point gives them away.
+build_arm vfpv3 -march=armv6 -mfpu=vfpv3-d16 -mfloat-abi=hard
+expect 1 "for the floating point \"VFPv3-D16\"" "$tmp/vfpv3" linux/arm "a program for ARMv6 with VFPv3 fails and names it"
+build_arm neon -march=armv6 -mfpu=neon -mfloat-abi=hard
+expect 1 "uses NEON" "$tmp/neon" linux/arm "a program for ARMv6 with NEON fails"
 build_arm soft -march=armv6 -mfloat-abi=soft
 expect 1 "not built for hardware floating point" "$tmp/soft" linux/arm "a program without hardware floating point fails"
 expect 1 "not a program for $target" "$tmp/armv6" "$target" "a 32-bit Arm program is not one for $target"

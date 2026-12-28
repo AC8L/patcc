@@ -8,11 +8,12 @@
 # says why when one of them is not on the list for TARGET, when a Linux
 # program needs a newer glibc than 2.31 (the one of Debian 11 and Raspberry
 # Pi OS 11), when a program for linux/arm is not for ARMv6 with hardware
-# floating point, when a macOS program needs a newer macOS than 12, when a
-# program for windows/amd64 needs a newer Windows than 10 and one for
-# windows/386 a newer one than 7, when a Windows program lacks one of the
-# protections that are named at the end of check_windows, and when FILE is not a
-# program for TARGET. A file for several processors is not one.
+# floating point, or is for a later floating point than VFPv2 or for NEON, when
+# a macOS program needs a newer macOS than 12, when a program for windows/amd64
+# needs a newer Windows than 10 and one for windows/386 a newer one than 7, when
+# a Windows program lacks one of the protections that are named at the end of
+# check_windows, and when FILE is not a program for TARGET. A file for several
+# processors is not one.
 # It exits 2 for a TARGET that it does not know.
 #
 # COMPONENT is the id of the carried program that FILE belongs to. It counts for
@@ -430,6 +431,18 @@ if [ "$target" = linux/arm ]; then
 	fi
 	if [ "$(attribute Tag_ABI_VFP_args)" != "VFP registers" ]; then
 		echo "needs.sh: $file is not built for hardware floating point" >&2
+		failed=1
+	fi
+	# Its floating point is VFPv2 without NEON. A part made for a later one can
+	# be in a file that says ARMv6.
+	floating=$(attribute Tag_FP_arch)
+	if [ -n "$floating" ] && [ "$floating" != VFPv2 ]; then
+		echo "needs.sh: $file is for the floating point \"$floating\", and the first Raspberry Pi has VFPv2" >&2
+		failed=1
+	fi
+	neon=$(attribute Tag_Advanced_SIMD_arch)
+	if [ -n "$neon" ]; then
+		echo "needs.sh: $file uses NEON ($neon), which the first Raspberry Pi does not have" >&2
 		failed=1
 	fi
 fi
