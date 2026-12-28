@@ -99,16 +99,18 @@ Pat at http://localhost:8080: running, started by patcc (Pat 1.1.0, carried by p
 
 ## Building patcc with or without them
 
-`./make.bash`, in the folder of the source, builds a patcc for the computer it runs on with Hamlib and Pat
-inside: the released Hamlib, the Hamlib for the Lab599 TX-500MP and Pat, in the same versions and built by the
-same scripts as in an archive of a release. The result is `./patcc`. Options leave programs out:
+`./make.bash`, in the folder of the source, builds a patcc for the computer it runs on with Hamlib, Pat and the
+[XARA](XARA.md) modem inside: the released Hamlib, the Hamlib for the Lab599 TX-500MP, Pat and XARA, in the same
+versions and built by the same scripts as in an archive of a release. The result is `./patcc`. Options leave
+programs out:
 
 | Command | The patcc that it builds |
 | --- | --- |
-| `./make.bash` | carries Hamlib and Pat |
-| `./make.bash --without-pat` | carries Hamlib, and uses the Pat that is installed |
-| `./make.bash --without-hamlib` | carries Pat, and uses the Hamlib that is installed |
-| `./make.bash --without-hamlib --without-pat` | carries nothing, and uses the Hamlib and the Pat that are installed |
+| `./make.bash` | carries Hamlib, Pat and XARA |
+| `./make.bash --without-hamlib` | carries Pat and XARA, and uses the Hamlib that is installed |
+| `./make.bash --without-pat` | carries Hamlib and XARA, and uses the Pat that is installed |
+| `./make.bash --without-xara` | carries Hamlib and Pat, and uses the XARA that is installed |
+| `./make.bash --without-hamlib --without-pat --without-xara` | carries nothing, and uses the Hamlib, the Pat and the XARA that are installed |
 
 `--without-hamlib` leaves out both Hamlibs, so a Lab599 TX-500MP then needs an installed Hamlib that has its
 model. `go build` builds the same patcc as the last line, on Windows too.
@@ -123,7 +125,11 @@ that patcc carries, it needs more:
 - Elsewhere they cannot be built this way: on Windows, on a Mac with an Intel processor and on a 32-bit
   Raspberry Pi OS. Take the archive of a release there, or build a patcc that carries nothing.
 
-The first build takes several minutes: it fetches and builds libusb, two Hamlibs and Pat. They are kept in
+No Rust has to be installed for XARA: the build fetches its own, about 200 MB, into a folder that it removes. On
+Linux the built patcc needs the system's ALSA library, libasound, to pass its check: the package `libasound2`, or
+`libasound2t64` on newer systems.
+
+The first build takes several minutes: it fetches and builds libusb, two Hamlibs, Pat and XARA. They are kept in
 `.build/` and are built again only when their sources, the build scripts or the options change, so a later build
 is quick. At its end `make.bash` has the new patcc run what it carries, and fails if a program does not start or
 is not the version it should be.

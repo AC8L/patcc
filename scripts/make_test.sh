@@ -29,7 +29,7 @@ for tool in sha256sum shasum; do
 done
 
 # go says which computer this is from MACHINE, and writes a patcc that logs
-# what it is asked.
+# what it is asked, and that fails when CHECK_FAILS is set.
 cat >"$tmp/bin/go" <<'GO'
 #!/usr/bin/env bash
 echo "go $* [GOOS=${GOOS-} CGO_ENABLED=${CGO_ENABLED-}]" >>"$LOG"
@@ -39,7 +39,7 @@ case "$1 ${2-}" in
 "env GOEXE") [ "$GOOS" != windows ] || echo .exe ;;
 "run ./internal/carried/cmd/pack") echo "payload: $(ls -A internal/carried/payload | tr '\n' ' ')" >>"$LOG" ;;
 "build -o")
-	printf '#!/usr/bin/env bash\necho "patcc $*" >>"$LOG"\n' >"$3"
+	printf '#!/usr/bin/env bash\necho "patcc $*" >>"$LOG"\n[ -z "${CHECK_FAILS-}" ]\n' >"$3"
 	chmod +x "$3"
 	;;
 esac
@@ -75,6 +75,7 @@ make() {
 	shift 2
 	: >"$tmp/log"
 	env -i PATH="$path" LOG="$tmp/log" MACHINE="$machine" TMPDIR="$tmp" GOOS=plan9 GOFLAGS=-x \
+		CHECK_FAILS="${CHECK_FAILS-}" \
 		bash "$tmp/top/make.bash" "$@" >"$tmp/said" 2>&1
 }
 
@@ -91,21 +92,21 @@ if make linux/amd64 docker --help && said "Usage: ./make.bash" && ! said "set -e
 	ok "--help says how it is used and builds nothing"
 else bad "--help"; fi
 
-if make linux/amd64 docker --without-hamlib --without-pat && logged "go build -o patcc . [GOOS=linux CGO_ENABLED=0]" &&
-	! logged docker && ! logged "go run" && said "carries nothing" && [ -x "$tmp/top/patcc" ]; then
-	ok "without both it is a plain build, for this computer"
-else bad "without both"; fi
+if make linux/amd64 docker --without-hamlib --without-pat --without-xara && logged "go build -o patcc . [GOOS=linux CGO_ENABLED=0]" &&
+	! logged docker && ! logged "go run" && said "carries nothing, and uses the Hamlib, the Pat and the XARA that are installed" && [ -x "$tmp/top/patcc" ]; then
+	ok "without all three it is a plain build, for this computer"
+else bad "without all three"; fi
 rm -f "$tmp/top/patcc"
 
-if make windows/amd64 docker --without-hamlib --without-pat && [ -x "$tmp/top/patcc.exe" ]; then
-	ok "without both on Windows it builds patcc.exe"
-else bad "without both on Windows"; fi
+if make windows/amd64 docker --without-hamlib --without-pat --without-xara && [ -x "$tmp/top/patcc.exe" ]; then
+	ok "without all three on Windows it builds patcc.exe"
+else bad "without all three on Windows"; fi
 rm -f "$tmp/top/patcc.exe"
 
 for machine in windows/amd64 darwin/amd64 linux/arm; do
 	if make "$machine" docker; then
 		bad "$machine: it did not fail"
-	elif ! said "cannot be built on $machine" || ! said "/releases" || ! said "--without-hamlib --without-pat"; then
+	elif ! said "cannot be built on $machine" || ! said "/releases" || ! said "--without-hamlib --without-pat --without-xara"; then
 		bad "$machine: it does not say what to do instead"
 	elif [ -e "$tmp/top/.build" ] || logged docker; then
 		bad "$machine: it began to build"
@@ -128,7 +129,7 @@ elif ! logged "pack -manifest $built/manifest.in.json -from $built -out internal
 	bad "all in one: the programs are not packed"
 elif ! logged "payload: .keep " || [ ! -f "$tmp/top/internal/carried/payload/manifest.json" ]; then
 	bad "all in one: the payload that was left got in, or the folder's own was touched"
-elif ! logged "patcc carried-check" || [ ! -x "$tmp/top/patcc" ] || ! said "carries Hamlib and Pat"; then
+elif ! logged "patcc carried-check" || [ ! -x "$tmp/top/patcc" ] || ! said "carries Hamlib, Pat and XARA"; then
 	bad "all in one: patcc is not checked or not there"
 elif [ ! -s "$built.key" ]; then
 	bad "all in one: no key is kept"
@@ -144,14 +145,41 @@ if make linux/arm64 docker && logged docker; then
 else bad "a changed script"; fi
 
 if make linux/arm64 docker --without-pat && logged " make.bash linux/arm64 --without-pat" &&
-	logged "$built-without-pat:/out" && said "carries Hamlib, and uses the Pat that is installed"; then
+	logged "$built-without-pat:/out" && said "carries Hamlib and XARA, and uses the Pat that is installed"; then
 	ok "--without-pat goes to the container, into a folder of its own"
 else bad "--without-pat"; fi
 
 if make linux/arm64 docker --without-hamlib && logged " make.bash linux/arm64 --without-hamlib" &&
-	said "carries Pat, and uses the Hamlib that is installed"; then
+	said "carries Pat and XARA, and uses the Hamlib that is installed"; then
 	ok "--without-hamlib goes to the container"
 else bad "--without-hamlib"; fi
+
+if make linux/arm64 docker --without-xara && logged " make.bash linux/arm64 --without-xara" &&
+	logged "$built-without-xara:/out" && said "carries Hamlib and Pat, and uses the XARA that is installed"; then
+	ok "--without-xara goes to the container, into a folder of its own"
+else bad "--without-xara"; fi
+
+if make linux/arm64 docker --without-hamlib --without-pat &&
+	logged " make.bash linux/arm64 --without-hamlib --without-pat" &&
+	said "carries XARA, and uses the Hamlib and the Pat that are installed"; then
+	ok "two options leave one program"
+else bad "two options"; fi
+
+libasound="XARA needs the system's libasound: the package libasound2, or libasound2t64 on newer systems. Or build without XARA: ./make.bash --without-xara"
+rm -f "$tmp/top/patcc"
+if CHECK_FAILS=1 make linux/arm64 docker; then
+	bad "a failed check on Linux: it did not fail"
+elif ! logged "patcc carried-check" || ! said "$libasound"; then
+	bad "a failed check on Linux: libasound2 and --without-xara are not named"
+elif [ -e "$tmp/top/patcc" ]; then
+	bad "a failed check on Linux: it left a patcc"
+else ok "a failed check on Linux names libasound2 and --without-xara, and leaves no patcc"; fi
+
+if CHECK_FAILS=1 make linux/arm64 docker --without-xara; then
+	bad "a failed check without XARA: it did not fail"
+elif ! logged "patcc carried-check" || said libasound || [ -e "$tmp/top/patcc" ]; then
+	bad "a failed check without XARA"
+else ok "the same without XARA does not name libasound"; fi
 
 workflow=$(sed -n 's/.*&debian11 //p' "$here/../.github/workflows/ci.yml")
 if [ -n "$system" ] && [ "$system" = "$workflow" ]; then

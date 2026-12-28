@@ -102,10 +102,11 @@ took it out of the releases' text.
 **`make.bash`**, at the top as in Pat's repo, is the build for a person: it builds the programs for the computer
 it runs on with `build.sh` (on Linux in a container of the workflow's Debian, on a Mac after `prepare.sh --check`,
 which installs nothing), keeps them in `.build/`, packs them in a copy of the folder and builds `./patcc` there.
-`--without-hamlib` and `--without-pat` go on to `build.sh`; with both it is `go build`. A person who builds gets
-Hamlib and Pat inside unless they ask otherwise: keep it so. The README shows the short way only, and
-`HAMLIB_AND_PAT.md` has the options and what the build needs. The workflow's job `make` proves it on Linux and
-macOS. `scripts/make_test.sh` tests it with stand-ins and compares its Debian with the workflow's.
+`--without-hamlib`, `--without-pat` and `--without-xara` go on to `build.sh`; with all three it is `go build`. A
+person who builds gets Hamlib, Pat and XARA inside unless they ask otherwise: keep it so. The README shows the
+short way only, and `HAMLIB_AND_PAT.md` has the options and what the build needs. The workflow's job `make`
+proves it on Linux and macOS. `scripts/make_test.sh` tests it with stand-ins and compares its Debian with the
+workflow's.
 
 **What the build trusts**, besides the sums and commits in the list:
 
