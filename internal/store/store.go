@@ -14,8 +14,14 @@ import (
 // FileName is the name of the stored file inside the config folder.
 const FileName = "radios.json"
 
-// version is the version of the file format that this patcc reads and writes.
-const version = 1
+// The versions of the file format. A file is written as versionModems only when
+// it holds something of modems. An older patcc refuses a version it does not
+// know, so it cannot quietly drop that; a file without it stays one that an
+// older patcc reads, so an operator can still go back.
+const (
+	version       = 1
+	versionModems = 2
+)
 
 // Radio is one radio as the operator set it up.
 type Radio struct {
@@ -42,6 +48,23 @@ type Radio struct {
 	PatSeen string `json:"pat_seen,omitempty"`
 }
 
+// Binding is a modem bound to a radio for one of Pat's modes, as the operator
+// set it up.
+type Binding struct {
+	Modem       string `json:"modem"` // "xara"
+	Mode        string `json:"mode"`  // "varahf" or "varafm", Pat's own names
+	Radio       string `json:"radio"`
+	Capture     string `json:"capture"`                // the device's id, as the modem names it
+	CaptureName string `json:"capture_name,omitempty"` // its name when it was chosen, for the list
+	Playback    string `json:"playback"`
+	// PlaybackName is the playback device's name when it was chosen.
+	PlaybackName string `json:"playback_name,omitempty"`
+	Drive        string `json:"drive"`              // dB as typed; "" is the modem's own
+	FMWidth      string `json:"fm_width,omitempty"` // "narrow" or "wide"; for varafm
+	Registered   bool   `json:"registered"`
+	Extra        string `json:"extra"`
+}
+
 // Settings are the settings of patcc itself.
 type Settings struct {
 	PatAddr   string `json:"pat_addr"`
@@ -49,13 +72,19 @@ type Settings struct {
 	HamlibDir string `json:"hamlib_dir"`
 	WithPat   bool   `json:"with_pat"`
 	FirstPort int    `json:"first_port"`
+
+	XaraBin        string `json:"xara_bin,omitempty"`
+	XaraHFAddr     string `json:"xara_hf_addr,omitempty"`     // "" is 127.0.0.1:8400
+	XaraFMAddr     string `json:"xara_fm_addr,omitempty"`     // "" is 127.0.0.1:8500
+	FirstModemPort int    `json:"first_modem_port,omitempty"` // 0 is 8320
 }
 
 // File is the content of the stored file.
 type File struct {
-	Version  int      `json:"version"` // 1
-	Settings Settings `json:"settings"`
-	Radios   []Radio  `json:"radios"`
+	Version  int       `json:"version"` // 1, or 2 with modems
+	Settings Settings  `json:"settings"`
+	Radios   []Radio   `json:"radios"`
+	Bindings []Binding `json:"bindings,omitempty"`
 
 	// PatReloadOwed: Pat's config was changed and Pat has not read it again yet.
 	PatReloadOwed bool `json:"pat_reload_owed"`
@@ -76,8 +105,8 @@ func Load(dir string) (File, error) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		return File{}, fmt.Errorf("%s is damaged: %w", path, err)
 	}
-	if f.Version != version {
-		return File{}, fmt.Errorf("%s is version %d; this patcc reads version %d", path, f.Version, version)
+	if f.Version != version && f.Version != versionModems {
+		return File{}, fmt.Errorf("%s is version %d; this patcc reads version %d", path, f.Version, versionModems)
 	}
 	return f, nil
 }
@@ -86,6 +115,10 @@ func Load(dir string) (File, error) {
 // if Save fails, what was there before is still there.
 func Save(dir string, f File) error {
 	f.Version = version
+	s := f.Settings
+	if len(f.Bindings) > 0 || s.XaraBin != "" || s.XaraHFAddr != "" || s.XaraFMAddr != "" || s.FirstModemPort != 0 {
+		f.Version = versionModems
+	}
 	data, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return err

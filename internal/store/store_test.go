@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -154,6 +155,79 @@ func TestModelName(t *testing.T) {
 	}
 }
 
+// bound is sample with one binding of each mode, as a file that holds modems
+// is read back.
+func bound() File {
+	f := sample()
+	f.Version = 2
+	f.Bindings = []Binding{
+		{Modem: "xara", Mode: "varahf", Radio: "TX-500 (shack)", Capture: "AppleUSBAudioEngine:C-Media: USB, Audio:1,2",
+			CaptureName: "USB Audio", Playback: "out-1", PlaybackName: "Speaker", Drive: "4.5", Registered: true, Extra: "--x=1"},
+		{Modem: "xara", Mode: "varafm", Radio: "Радио", Capture: "in-2", Playback: "out-2", FMWidth: "narrow"},
+	}
+	return f
+}
+
+func TestBindingsRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	want := bound()
+	want.Settings.XaraBin = "/opt/xara/bin/xara"
+	want.Settings.XaraHFAddr = "127.0.0.1:45910"
+	want.Settings.XaraFMAddr = "127.0.0.1:45920"
+	want.Settings.FirstModemPort = 45930
+	if err := Save(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Load = %+v, want %+v", got, want)
+	}
+}
+
+// A file that holds nothing of modems keeps version 1, so that an operator can
+// go back to an older patcc.
+func TestVersionRisesOnlyWithModems(t *testing.T) {
+	for name, c := range map[string]struct {
+		change  func(*File)
+		version int
+	}{
+		"no modems":        {func(*File) {}, 1},
+		"empty bindings":   {func(f *File) { f.Bindings = []Binding{} }, 1},
+		"a binding":        {func(f *File) { f.Bindings = []Binding{{Modem: "xara", Mode: "varahf"}} }, 2},
+		"xara_bin":         {func(f *File) { f.Settings.XaraBin = "/opt/xara" }, 2},
+		"xara_hf_addr":     {func(f *File) { f.Settings.XaraHFAddr = "127.0.0.1:45910" }, 2},
+		"xara_fm_addr":     {func(f *File) { f.Settings.XaraFMAddr = "127.0.0.1:45920" }, 2},
+		"first_modem_port": {func(f *File) { f.Settings.FirstModemPort = 45930 }, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			f := sample()
+			f.Version = 3 - c.version // Save decides, not what f holds
+			c.change(&f)
+			if err := Save(dir, f); err != nil {
+				t.Fatal(err)
+			}
+			got, err := Load(dir)
+			if err != nil || got.Version != c.version {
+				t.Errorf("Load = %+v, %v; want version %d", got, err, c.version)
+			}
+		})
+	}
+}
+
+func TestLoadsBothVersions(t *testing.T) {
+	for _, v := range []int{1, 2} {
+		dir := t.TempDir()
+		writeFile(t, dir, fmt.Sprintf(`{"version":%d,"radios":[]}`, v))
+		if f, err := Load(dir); err != nil || f.Version != v {
+			t.Errorf("Load of version %d = %+v, %v", v, f, err)
+		}
+	}
+}
+
 func TestSaveSetsVersion(t *testing.T) {
 	dir := t.TempDir()
 	if err := Save(dir, File{}); err != nil {
@@ -186,10 +260,10 @@ func TestLoadDamagedFails(t *testing.T) {
 
 func TestLoadNewerVersionFails(t *testing.T) {
 	dir := t.TempDir()
-	path := writeFile(t, dir, `{"version":2}`)
+	path := writeFile(t, dir, `{"version":3}`)
 	_, err := Load(dir)
-	if err == nil || !strings.Contains(err.Error(), "version 2") || !strings.Contains(err.Error(), path) {
-		t.Errorf("Load error = %v, want one naming %s and version 2", err, path)
+	if err == nil || !strings.Contains(err.Error(), "version 3") || !strings.Contains(err.Error(), path) {
+		t.Errorf("Load error = %v, want one naming %s and version 3", err, path)
 	}
 }
 
