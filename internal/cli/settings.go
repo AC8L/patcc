@@ -56,7 +56,7 @@ func runSettings(env *Env, args []string) int {
 		}
 	}
 	if change {
-		data, err = cl.do(http.MethodPut, path, settingsSent(s.Settings))
+		data, err = cl.do(http.MethodPut, path, settingsSent(s.Settings, c.flags.Changed))
 		s = shownSettings{} // the answer tells them all
 	}
 	return c.show(cl, data, err, &s, func() { printSettings(env, s) })
@@ -72,16 +72,32 @@ type shownSettings struct {
 }
 
 // settingsSent is the settings as a request holds them. A setting of the modems
-// that is not sent stays as it is, so a blank one is sent too; the fields here
-// go before those of the same names inside Settings, which leave a blank out.
-func settingsSent(s store.Settings) any {
-	return struct {
+// that is not sent stays as it is, so one is sent only when its flag was given,
+// and then also when it is blank. The fields here go before those of the same
+// names inside Settings, which are therefore never sent.
+func settingsSent(s store.Settings, given func(flag string) bool) any {
+	text := func(flag string, value *string) *string {
+		if given(flag) {
+			return value
+		}
+		return nil
+	}
+	body := struct {
 		store.Settings
-		XaraBin        string `json:"xara_bin"`
-		XaraHFAddr     string `json:"xara_hf_addr"`
-		XaraFMAddr     string `json:"xara_fm_addr"`
-		FirstModemPort int    `json:"first_modem_port"`
-	}{s, s.XaraBin, s.XaraHFAddr, s.XaraFMAddr, s.FirstModemPort}
+		XaraBin        *string `json:"xara_bin,omitempty"`
+		XaraHFAddr     *string `json:"xara_hf_addr,omitempty"`
+		XaraFMAddr     *string `json:"xara_fm_addr,omitempty"`
+		FirstModemPort *int    `json:"first_modem_port,omitempty"`
+	}{
+		Settings:   s,
+		XaraBin:    text("xara-bin", &s.XaraBin),
+		XaraHFAddr: text("xara-hf-addr", &s.XaraHFAddr),
+		XaraFMAddr: text("xara-fm-addr", &s.XaraFMAddr),
+	}
+	if given("first-modem-port") {
+		body.FirstModemPort = &s.FirstModemPort
+	}
+	return body
 }
 
 // printSettings prints each setting as it is in force. A setting that a

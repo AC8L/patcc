@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
@@ -150,6 +151,48 @@ func TestSettingsRefused(t *testing.T) {
 	}
 	if got := svc.Settings(); got != (store.Settings{}) {
 		t.Errorf("a refused change left %+v", got)
+	}
+}
+
+// A setting that is not given is not sent: it may have been changed since it was
+// read, and an older patcc refuses a setting that it does not know.
+func TestSettingsSendsOnlyGivenModemSettings(t *testing.T) {
+	var sent map[string]json.RawMessage
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			sent = nil
+			if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+				t.Error(err)
+			}
+		}
+		w.Write([]byte(`{"xara_bin":"/x","xara_hf_addr":"h:1","xara_fm_addr":"f:3","first_modem_port":9000}`))
+	}))
+	t.Cleanup(server.Close)
+	modems := []string{"xara_bin", "xara_hf_addr", "xara_fm_addr", "first_modem_port"}
+	for _, c := range []struct {
+		args        []string
+		name, value string // the one setting of the modems that is sent
+	}{
+		{[]string{"--first-port", "5000"}, "", ""},
+		{[]string{"--xara-bin", ""}, "xara_bin", `""`},
+		{[]string{"--xara-hf-addr", "h:5"}, "xara_hf_addr", `"h:5"`},
+		{[]string{"--xara-fm-addr", ""}, "xara_fm_addr", `""`},
+		{[]string{"--first-modem-port", "0"}, "first_modem_port", `0`},
+	} {
+		sent = nil
+		args := append([]string{"settings", "--addr", strings.TrimPrefix(server.URL, "http://")}, c.args...)
+		if code, _, errOut := run(args...); code != 0 || sent == nil {
+			t.Fatalf("%v: code %d, err %q, sent %v", c.args, code, errOut, sent)
+		}
+		for _, name := range modems {
+			want := ""
+			if name == c.name {
+				want = c.value
+			}
+			if got := string(sent[name]); got != want {
+				t.Errorf("%v: %s is sent as %q, want %q", c.args, name, got, want)
+			}
+		}
 	}
 }
 

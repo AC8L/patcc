@@ -389,8 +389,18 @@ func entryText(e service.PatEntryView, reachable bool) string {
 			text += fmt.Sprintf(", rig %q", e.Rig)
 		}
 	}
+	// Pat's other entries that point where patcc listens for this one. patcc
+	// refuses connections there while one does.
 	if len(e.Conflict) > 0 {
-		text += "; conflict: " + strings.Join(e.Conflict, " and ") + " of Pat have the same address"
+		points := "points"
+		if len(e.Conflict) > 1 {
+			points = "point"
+		}
+		if e.Modem != "" { // this entry points there too
+			points = "also " + points
+		}
+		text += fmt.Sprintf("; %s of Pat %s at %s's %s address, so connections there are refused",
+			strings.Join(e.Conflict, " and "), points, strings.ToUpper(modemXara), modeNames[e.Mode])
 	}
 	if e.Owed {
 		// The command that applies it is named in the line about Pat.

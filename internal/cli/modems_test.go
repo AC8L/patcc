@@ -327,8 +327,14 @@ func TestEntryText(t *testing.T) {
 		{service.PatEntryView{}, true, "no address and no rig"},
 		{service.PatEntryView{Addr: "localhost:8300", Rig: "B", Owed: true}, true,
 			`address localhost:8300, rig "B"; Pat not reloaded yet`},
-		{service.PatEntryView{Addr: "x:1", Modem: "xara", Conflict: []string{"VARA FM", "Pactor PTB"}}, true,
-			"address x:1, no rig; conflict: VARA FM and Pactor PTB of Pat have the same address"},
+		// Conflict holds the other sections that point at patcc's listener.
+		{service.PatEntryView{Mode: "varahf", Modem: "xara", Radio: "A", Conflict: []string{"Pactor PTB"}}, true,
+			"XARA on A; Pactor PTB of Pat also points at XARA's VARA HF address, so connections there are refused"},
+		{service.PatEntryView{Mode: "varahf", Addr: "x:1", Modem: "xara", Conflict: []string{"Pactor PTB", "VARA FM"}}, true,
+			"address x:1, no rig; Pactor PTB and VARA FM of Pat also point at XARA's VARA HF address, so connections there are refused"},
+		// This entry points elsewhere.
+		{service.PatEntryView{Mode: "varafm", Addr: "localhost:8300", Conflict: []string{"VARA HF"}}, true,
+			"address localhost:8300, no rig; VARA HF of Pat points at XARA's VARA FM address, so connections there are refused"},
 	} {
 		if got := entryText(c.entry, c.reachable); got != c.want {
 			t.Errorf("%+v: %q, want %q", c.entry, got, c.want)
