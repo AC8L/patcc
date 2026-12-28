@@ -118,9 +118,13 @@ for name in $(compgen -e); do
 	esac
 done
 export PATH="$work/rust/bin:$PATH" CARGO_HOME="$work/cargo" RUSTFLAGS="--remap-path-prefix=$above=/build"
-# The oldest macOS that the program starts on, and the SDK that target.sh found.
+# For macOS: the oldest one that the program starts on, and the SDK that
+# target.sh found. XARA asks for no debugging information, so cargo would strip
+# it, with the toolchain's own tool, which cannot run here: it does not find its
+# library. cargo only warns then. This script strips the program itself, with
+# the system's strip.
 case $target in
-darwin/*) export MACOSX_DEPLOYMENT_TARGET=12.0 SDKROOT="$sdk" ;;
+darwin/*) export MACOSX_DEPLOYMENT_TARGET=12.0 SDKROOT="$sdk" CARGO_PROFILE_RELEASE_STRIP=false ;;
 esac
 said=$(rustc --version) || die "the Rust that was fetched does not run"
 echo "$said"
