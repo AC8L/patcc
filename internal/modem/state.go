@@ -30,7 +30,7 @@ type State struct {
 	Page         string    // the address of the running modem's own page, or ""
 	Command      []string  // of the last start: the program and its arguments
 	Output       []string  // of the last modem
-	Problem      string    // why the last connect was refused or the modem ended; "" after a good start
+	Problem      string    // why the last connect was refused or the modem ended; "" from the next start on
 }
 
 // board holds the launcher's state for readers in other goroutines. Its lock is
@@ -48,11 +48,12 @@ func (b *board) set(change func(*State)) {
 	change(&b.state)
 }
 
-// taken notes a start that is about to be made.
+// taken notes a start that is about to be made. What the one before it came to
+// may have been for another radio.
 func (b *board) taken(s Start) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.state.Radio = s.Radio
+	b.state.Radio, b.state.Problem = s.Radio, ""
 	b.state.Command = append([]string{s.Spec.Path}, s.Spec.Args...)
 	b.proc = nil
 }

@@ -523,6 +523,29 @@ func TestOtherErrorOfPlan(t *testing.T) {
 	}
 }
 
+// What a start says of itself must not be mixed with what the one before it came
+// to, which may have been for another radio.
+func TestNewStartForgetsTheProblem(t *testing.T) {
+	r, o := newRig(t, "--fail")
+	r.listen(o)
+	checkClosed(t, r.dial(0))
+	if s := r.untilIdle(); s.Problem == "" {
+		t.Fatal("no problem after a failure")
+	}
+	r.mu.Lock()
+	r.args = []string{"--slow", "1m"}
+	r.change = func(s *Start) { s.Radio, s.Key = "Other", "two" }
+	r.mu.Unlock()
+	r.dial(0)
+	r.until("started", func(s State) bool { return s.Radio == "Other" })
+	if err := r.l.StopNow(true); err != nil {
+		t.Fatal(err)
+	}
+	if s := r.untilIdle(); s.Problem != "" {
+		t.Errorf("the problem of %s is %q", s.Radio, s.Problem)
+	}
+}
+
 func TestSlowModemWithinReady(t *testing.T) {
 	r, o := newRig(t, "--slow", "300ms")
 	r.listen(o)
