@@ -167,9 +167,9 @@ their newer releases). If XARA cannot start for want of it, the section or the r
 ## Using another xara program
 
 This patcc carries no XARA, so you need a `xara` program of your own. Link705 keeps XARA's source and the drive
-change together, with the script that builds it, in its folder
-[`third_party/xara`](https://github.com/AC8L/Link705/tree/main/third_party/xara); the README there names where XARA
-itself is maintained.
+change in its folder [`third_party/xara`](https://github.com/AC8L/Link705/tree/main/third_party/xara) and builds
+them with its [`scripts/build-xara.sh`](https://github.com/AC8L/Link705/blob/main/scripts/build-xara.sh); the README
+in that folder names where XARA itself is maintained.
 
 patcc takes the first of these that there is:
 
