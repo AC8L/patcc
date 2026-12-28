@@ -617,6 +617,9 @@ func (o *owner) end(why string) {
 
 // inWords writes a time for the log: "5 minutes" and not "5m0s".
 func inWords(d time.Duration) string {
+	if d == time.Minute {
+		return "1 minute"
+	}
 	if d > time.Minute && d%time.Minute == 0 {
 		return strconv.Itoa(int(d/time.Minute)) + " minutes"
 	}

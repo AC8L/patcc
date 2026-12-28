@@ -1174,3 +1174,18 @@ func TestSessionLogged(t *testing.T) {
 		t.Errorf("%d lines about the end", n)
 	}
 }
+
+func TestInWords(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		time.Minute:            "1 minute",
+		5 * time.Minute:        "5 minutes",
+		15 * time.Second:       "15s",
+		90 * time.Second:       "1m30s",
+		500 * time.Millisecond: "500ms",
+		0:                      "0s",
+	} {
+		if got := inWords(d); got != want {
+			t.Errorf("inWords(%d) = %q, want %q", d, got, want)
+		}
+	}
+}

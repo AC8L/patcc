@@ -317,3 +317,15 @@ func TestSaveCreatesPrivateFolderAndFile(t *testing.T) {
 		}
 	}
 }
+
+// The refusal of a newer file says what this patcc does read.
+func TestRefusalNamesTheVersionsRead(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(`{"version": 3}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(dir)
+	if err == nil || !strings.HasSuffix(err.Error(), "is version 3; this patcc reads versions 1 and 2") {
+		t.Errorf("error %v", err)
+	}
+}

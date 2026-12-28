@@ -106,7 +106,7 @@ func Load(dir string) (File, error) {
 		return File{}, fmt.Errorf("%s is damaged: %w", path, err)
 	}
 	if f.Version != version && f.Version != versionModems {
-		return File{}, fmt.Errorf("%s is version %d; this patcc reads version %d", path, f.Version, versionModems)
+		return File{}, fmt.Errorf("%s is version %d; this patcc reads versions %d and %d", path, f.Version, version, versionModems)
 	}
 	return f, nil
 }
