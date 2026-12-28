@@ -69,7 +69,9 @@ func (s *Service) readEntry(v *PatEntryView, m modemMode, addr string) {
 	}
 	v.Modem = m.modem
 	r, err := s.radio(entry.Rig)
-	if _, bound := s.binding(m.modem, m.mode, entry.Rig); bound && err == nil && r.InPat {
+	// InPat stays set when the rig is removed in Pat.
+	has := slices.ContainsFunc(s.pat.rigs, func(rig patapi.Rig) bool { return rig.Name == entry.Rig })
+	if _, bound := s.binding(m.modem, m.mode, entry.Rig); bound && err == nil && r.InPat && has {
 		v.Radio = r.Name
 	}
 }
@@ -114,6 +116,10 @@ func (s *Service) Use(mode, modem, radio string) error {
 	}
 
 	_, err = s.writePat(entryName(mode), func(c patapi.Config) (string, error) {
+		// InPat stays set when the rig is removed in Pat, so the config is asked.
+		if _, has := c.Rig(rig); rig != "" && !has {
+			return "", refuse("invalid", "rig %q is no longer in Pat: it was removed or renamed there; add %s to Pat again", rig, radio)
+		}
 		have := c.Vara(mode)
 		if have.Rig == rig && (addr == "" || have.Addr == addr) {
 			return "", nil

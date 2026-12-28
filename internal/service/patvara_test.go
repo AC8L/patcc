@@ -278,3 +278,30 @@ func listenAt(t *testing.T, addr string) net.Listener {
 	}
 	return l
 }
+
+// A rig that the operator removes on Pat's Configure page leaves the radio
+// stored as in Pat.
+func TestUseRefusesRigGoneFromPat(t *testing.T) {
+	st := newStation(t, testkit.XaraOptions{})
+	st.start()
+	st.edit(func(c patapi.Config) { c.RemoveRig("Test") })
+	puts := st.pat.Puts()
+	refused(t, st.s.Use("varahf", "xara", "Test"), "invalid",
+		`rig "Test" is no longer in Pat: it was removed or renamed there`, "add Test to Pat again")
+	if st.pat.Puts() != puts || st.stored("varahf")["rig"] != "" || st.logged("set to XARA") != 0 {
+		t.Errorf("%d puts more, Pat has %v, log: %q", st.pat.Puts()-puts, st.stored("varahf"), lines(t, st.o, "Pat"))
+	}
+}
+
+func TestEntryWithRigGoneFromPat(t *testing.T) {
+	st := newStation(t, testkit.XaraOptions{})
+	st.start()
+	st.entry("varahf", func(v service.PatEntryView) bool { return v.Radio == "Test" })
+	// The rig alone, so that the entry still names it.
+	st.edit(func(c patapi.Config) { delete(c["hamlib_rigs"].(map[string]any), "Test") })
+	st.until("seen to be gone", func() bool { return view(t, st.s, "Test").Pat == "not_in_pat" })
+	v := st.entry("varahf", func(service.PatEntryView) bool { return true })
+	if v.Rig != "Test" || v.Modem != "xara" || v.Radio != "" {
+		t.Errorf("the entry is %+v", v)
+	}
+}
