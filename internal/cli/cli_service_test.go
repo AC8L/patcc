@@ -24,7 +24,6 @@ import (
 
 	"github.com/AC8L/patcc/internal/eventlog"
 	"github.com/AC8L/patcc/internal/httpapi"
-	"github.com/AC8L/patcc/internal/netport"
 	"github.com/AC8L/patcc/internal/proc"
 	"github.com/AC8L/patcc/internal/service"
 	"github.com/AC8L/patcc/internal/store"
@@ -791,10 +790,7 @@ func launchProgram(t *testing.T, args []string, env ...string) *program {
 		t.Fatalf("go build: %v: %s", err, out)
 	}
 
-	firstPort, err := netport.NextFree(45900, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	firstPort := testkit.FreePort(t)
 	home := t.TempDir()
 	p := &program{t: t, state: t.TempDir(), stderr: make(chan string, 1000), done: make(chan struct{})}
 	p.cmd = exec.Command(bin, append([]string{"http", "-a", "127.0.0.1:0"}, args...)...)
