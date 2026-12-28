@@ -11,6 +11,11 @@ The manual for operators is the two pages in `man/`, `patcc.1` and `patcc-http.1
 setting changes, change them, the README and the texts of `patcc help` (`internal/cli/helptext.go`) with it.
 `mandoc -T lint man/*.1` must print nothing.
 
+`scripts/release-notes.md` is the text that every release shows above its files: what the files are, the oldest
+system of each archive, what was not tried, and how to check a download. `scripts/release-notes.sh` puts it after
+the list of changes. Change it when a platform, an oldest system or the contents of an archive change. Links in it
+need full addresses.
+
 Documents are placed as in Pat's repo: manual pages in `man/`, the other documents at the top, and no `docs`
 folder.
 
@@ -75,6 +80,12 @@ comment at the top of each says how it is used and how it fails:
 | `notices.sh` | Writes `THIRD-PARTY.md` and `licenses/` of an archive, from the manifest and what `modules.sh` found in patcc |
 | `sources.sh` | Makes the source archives of a release: one for each GPL or LGPL source of the list, and one for each program with such a part linked in |
 | `check-release.sh` | Fails if a release lacks a platform of `third_party/platforms.txt`, an archive's licence texts or a source archive |
+
+**WiNRADiO receivers.** The carried Hamlibs lack some models that Hamlib has. On Linux WR-1000, WR-1500, WR-1550,
+WR-3100, WR-3150, WR-3500, WR-3700 and WR-G313 are left out, because the licence of a file for their Linux driver
+does not go together with that of other parts of Hamlib: `build-hamlib.sh` builds without them there, and fails if
+they get in. Hamlib itself has none of them on macOS, and only WR-G313 on Windows. This is said here only: the owner
+took it out of the releases' text.
 
 **What the build trusts**, besides the sums and commits in the list:
 
