@@ -194,6 +194,18 @@ func TestPageHasBindingsSection(t *testing.T) {
 	}
 }
 
+// Without a binding it is no fault that there is no xara, so the reason is red
+// only once the script finds a binding.
+func TestNoXaraIsRedOnlyWithABinding(t *testing.T) {
+	if !strings.Contains(read(t, "index.html"), `<p id="no-xara-reason" class="text-muted">`) {
+		t.Error("the reason is not muted at first")
+	}
+	want := "setClass($('no-xara-reason'), state.bindings.length > 0 ? 'text-danger' : 'text-muted');"
+	if !strings.Contains(read(t, "bindings.js"), want) {
+		t.Errorf("bindings.js lacks %s", want)
+	}
+}
+
 // A script that looks up an id the page does not have fails only in a browser.
 func TestScriptsFindTheirElements(t *testing.T) {
 	index := read(t, "index.html")

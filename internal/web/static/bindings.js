@@ -78,6 +78,8 @@ function renderXara() {
   const none = !x.available && !x.asking;
   show($('no-xara'), none);
   setText($('no-xara-reason'), x.error);
+  // It is a fault only for somebody who has a binding.
+  setClass($('no-xara-reason'), state.bindings.length > 0 ? 'text-danger' : 'text-muted');
   show($('xara-asking'), x.asking);
   show($('binding-add-open'), x.available);
   show($('no-bindings'), state.bindings.length === 0);

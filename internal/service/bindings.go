@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -504,9 +503,9 @@ func (s *Service) AudioDevices() (xara.Devices, error) {
 		var said []byte
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			said = bytes.TrimSpace(exit.Stderr)
+			said = exit.Stderr
 		}
-		return xara.Devices{}, refuse("invalid", "xara could not list the sound devices: %v: %s", err, said)
+		return xara.Devices{}, refuse("invalid", "xara could not list the sound devices: %v", xara.Failure(ctx, err, said))
 	}
 	return xara.ParseDevices(string(out)), nil
 }

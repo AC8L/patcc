@@ -62,6 +62,12 @@ func TestProbe(t *testing.T) {
 			t.Errorf("error %v", err)
 		}
 	})
+	t.Run("fails silently", func(t *testing.T) {
+		path := script(t, "exit 1\n")
+		if _, err := probe(t, path); err == nil || !strings.HasSuffix(err.Error(), "--version: exit status 1") {
+			t.Errorf("error %q", err)
+		}
+	})
 	t.Run("missing", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "xara")
 		if _, err := probe(t, path); err == nil || !strings.Contains(err.Error(), path) {
@@ -73,7 +79,7 @@ func TestProbe(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
 		start := time.Now()
-		if _, err := Probe(ctx, path); err == nil || !strings.Contains(err.Error(), path) {
+		if _, err := Probe(ctx, path); err == nil || !strings.HasSuffix(err.Error(), path+" --version: it did not end in time") {
 			t.Errorf("error %v", err)
 		}
 		if took := time.Since(start); took > 10*time.Second {

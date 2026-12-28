@@ -486,6 +486,16 @@ func saveBound(t *testing.T, o *service.Options, settings store.Settings) {
 	saveStore(t, *o, store.File{Settings: settings, Radios: []store.Radio{r}, Bindings: []store.Binding{b}})
 }
 
+// A xara that says nothing leaves no loose end in the reason.
+func TestAudioDevicesFailSilently(t *testing.T) {
+	s, _, _ := scripted(t, goodXara+"\n[ $1 != --list-devices ] || exit 3", nil)
+	_, err := s.AudioDevices()
+	refused(t, err, "invalid")
+	if want := "xara could not list the sound devices: exit status 3"; err == nil || err.Error() != want {
+		t.Errorf("error %q, want %q", err, want)
+	}
+}
+
 // settled is what Xara says once the program has told of itself, or failed to.
 func settled(t *testing.T, s *service.Service) (v service.XaraView) {
 	t.Helper()

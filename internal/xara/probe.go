@@ -3,6 +3,7 @@ package xara
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -42,10 +43,22 @@ func ask(ctx context.Context, path, option string) (stdout, stderr string, err e
 	// A process that the program started may hold the output open after it.
 	cmd.WaitDelay = time.Second
 	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil {
-			err = ctx.Err()
-		}
-		return "", "", fmt.Errorf("%s %s: %w: %s", path, option, err, bytes.TrimSpace(errOut.Bytes()))
+		return "", "", fmt.Errorf("%s %s: %w", path, option, Failure(ctx, err, errOut.Bytes()))
 	}
 	return out.String(), errOut.String(), nil
+}
+
+// Failure is the error of a run of xara that ctx limited, in words for the
+// operator, with what the program wrote to stderr if that is anything.
+func Failure(ctx context.Context, err error, stderr []byte) error {
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded): // err is that of the kill
+		err = errors.New("it did not end in time")
+	case ctx.Err() != nil:
+		err = ctx.Err()
+	}
+	if said := bytes.TrimSpace(stderr); len(said) > 0 {
+		return fmt.Errorf("%w: %s", err, said)
+	}
+	return err
 }
