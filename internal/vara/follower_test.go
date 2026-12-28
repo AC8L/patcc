@@ -136,6 +136,19 @@ func TestLineSplitAcrossWrites(t *testing.T) {
 	}
 }
 
+// The bytes go on to the other side after they are read here.
+func TestLeavesTheBytesAsTheyAre(t *testing.T) {
+	f, _ := newFollower()
+	const sent = "connect n0call w3xyz\rListen On\r\x00\xff\nIAMALIVE\rdisconnected\r"
+	for _, read := range []func([]byte){f.FromClient, f.FromModem} {
+		p := []byte(sent)
+		read(p)
+		if string(p) != sent {
+			t.Errorf("the bytes are %q now", p)
+		}
+	}
+}
+
 func TestGarbage(t *testing.T) {
 	f, c := newFollower()
 	want := c.pass()

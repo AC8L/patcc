@@ -868,6 +868,26 @@ func TestModemStop(t *testing.T) {
 	}
 }
 
+// A patcc whose operator has radios and no binding leaves the program xara
+// alone and keeps its file in the version that an older patcc reads.
+func TestNoBindingAsksXaraNothing(t *testing.T) {
+	st := newStation(t, testkit.XaraOptions{})
+	st.file.Bindings, st.file.Settings.XaraBin = nil, ""
+	st.env["PATCC_XARA_BIN"] = st.xara.Path // there is one to be found
+	st.start()
+	if err := st.s.SetOn("Test", false, true); err != nil {
+		t.Fatal(err)
+	}
+	st.s.Close() // waits for what runs in the background
+	if asked, runs := st.xara.Asked(t), st.xara.Runs(t); len(asked) != 0 || len(runs) != 0 {
+		t.Errorf("xara was asked %q and started %q", asked, runs)
+	}
+	f, err := store.Load(st.o.ConfigDir)
+	if err != nil || f.Version != 1 || f.Radios[0].On {
+		t.Errorf("stored version %d, radios %+v, %v", f.Version, f.Radios, err)
+	}
+}
+
 func TestNoBindingNoListener(t *testing.T) {
 	st := newStation(t, testkit.XaraOptions{})
 	st.file.Bindings = nil

@@ -1,12 +1,17 @@
 package service
 
 import (
+	"bufio"
+	"io"
 	"net"
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/AC8L/patcc/internal/eventlog"
 	"github.com/AC8L/patcc/internal/store"
 	"github.com/AC8L/patcc/internal/testport"
 )
@@ -175,5 +180,48 @@ func TestIsOurModem(t *testing.T) {
 	}
 	if isOurModem("anything --port 21000", "", port) {
 		t.Error("an entry without a program is a modem's")
+	}
+}
+
+// A radio still to be told to receive is left alone while another listener has
+// it: the command would cut off that modem's transmission.
+func TestUntoldRadioThatAnotherModemHasIsLeft(t *testing.T) {
+	port := testport.Block(t)
+	l, err := net.Listen("tcp", address(port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	got := make(chan string, 4)
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			if line, err := bufio.NewReader(conn).ReadString('\n'); err == nil {
+				got <- strings.TrimSpace(line)
+				io.WriteString(conn, "RPRT 0\n")
+			}
+			conn.Close()
+		}
+	}()
+	log, err := eventlog.Open(eventlog.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{log: log, untold: map[string]bool{"QMX+": true}}
+	s.o.Timings.RigTimeout = 5 * time.Second
+	r := store.Radio{Name: "QMX+", TCPPort: port}
+
+	s.claims.take(r.Name, "XARA for VARA FM")
+	s.tellUntold(r, "") // as when its rigctld answers again
+	s.tellUntold(r, "XARA for VARA HF")
+	if len(got) != 0 || !s.untold[r.Name] {
+		t.Fatalf("told %d times while another modem had the radio", len(got))
+	}
+	s.tellUntold(r, "XARA for VARA FM") // before its own modem is started
+	if len(got) != 1 || <-got != "T 0" || s.untold[r.Name] {
+		t.Error("the listener that has the radio did not tell it")
 	}
 }

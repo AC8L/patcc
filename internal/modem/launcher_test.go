@@ -467,6 +467,29 @@ func TestSecondClientOnOnePort(t *testing.T) {
 	ask(t, first, "VERSION", "VERSION,1")
 }
 
+// Nothing waits for the end of a line, or for more bytes, before it goes on.
+func TestPassesPartOfALineAtOnce(t *testing.T) {
+	r, o := newRig(t, "--echo")
+	r.listen(o)
+	for index := range 2 {
+		c := r.dial(index)
+		c.SetReadDeadline(time.Now().Add(patience))
+		// The next piece is sent only when this one has come back.
+		for _, piece := range []string{"VERS", "ION\rBW23", "\x00\xff\n", "00\r"} {
+			if _, err := c.Write([]byte(piece)); err != nil {
+				t.Fatalf("port %d: %v", index, err)
+			}
+			got := make([]byte, len(piece))
+			if _, err := io.ReadFull(c, got); err != nil {
+				t.Fatalf("port %d, after %q: %v", index, piece, err)
+			}
+			if string(got) != piece {
+				t.Errorf("port %d: got %q, want %q", index, got, piece)
+			}
+		}
+	}
+}
+
 func TestPassesBytesUnchanged(t *testing.T) {
 	r, o := newRig(t, "--echo")
 	r.listen(o)

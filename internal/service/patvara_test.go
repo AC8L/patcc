@@ -64,7 +64,15 @@ func unchosen(t *testing.T) *station {
 func TestUseWritesAddrAndRig(t *testing.T) {
 	st := unchosen(t)
 	st.start()
+	before := st.pat.Stored()
 	st.use("varahf", "Test")
+
+	// Nothing of Pat's config is changed but the address and the rig.
+	entry := before["varahf"].(map[string]any)
+	entry["addr"], entry["rig"] = st.hf, "Test"
+	if after := st.pat.Stored(); !reflect.DeepEqual(after, before) {
+		t.Errorf("Pat has %v, want %v", after, before)
+	}
 
 	got := st.stored("varahf")
 	if got["addr"] != st.hf || got["rig"] != "Test" || got["ptt_ctrl"] != true || got["later"] != "kept" || fmt.Sprint(got["bandwidth"]) != "500" {
