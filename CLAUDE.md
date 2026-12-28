@@ -87,6 +87,7 @@ comment at the top of each says how it is used and how it fails:
 | `prepare.sh`, `build.sh` | Set up the build system, and build all programs for one platform there. They call `target.sh`, `fetch.sh`, `kept.sh`, `build-hamlib.sh`, `build-pat.sh`, `modules.sh`, `licence.sh` and `raspbian.sh` |
 | `kept.sh` | Fails if a text of `third_party/licenses/` is not the one in the source |
 | `modules.sh` | Names what Go put into a built program, for Pat and for patcc itself, with the licence texts |
+| `crates.sh` | Names the crates that cargo put into XARA, with the licence texts |
 | `needs.sh` | Fails if a program needs more than the oldest system it is for has, or if one for Windows lacks a protection |
 | `check-armv6.sh` | Shows that the 32-bit Raspberry Pi programs ran on the first Pi's processor |
 | `notices.sh` | Writes `THIRD-PARTY.md` and `licenses/` of an archive, from the manifest and what `modules.sh` found in patcc |
