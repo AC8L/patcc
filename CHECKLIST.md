@@ -259,3 +259,54 @@ the file and what it says, and try again with that file allowed: that is not a f
    page. The radio is in Pat within a few seconds.
 5. Press Ctrl-C in the console window.
    **See:** patcc ends, and the Task Manager shows no `rigctld.exe` and no `pat.exe`.
+
+## 14. Modems
+
+For XARA on macOS or Linux, with a `xara` program named under **Patcc Settings** or on the PATH; see
+[XARA](XARA.md). Steps 2 and 3, and step 13 where it repeats them, drive a QMX above 0 dB and need a `xara` that
+knows `--drive-max-db`, which comes with Link705's change; XARA as released does not. To see whether the one in use
+has it, run it with `--help`, which then names `--drive-max-db`; the line for XARA in the box under the bar says
+where that program is. The steps with another station transmit over the air: check the drive and the power on the
+dummy load first. Below, NAME is a radio that is in Pat.
+
+1. Run `patcc audio`, and on the page press **Add a binding**.
+   **See:** both name the same sound devices, the radio's among them.
+2. With a QMX or QMX+, bind it for VARA HF with its sound card, leave the drive at 4, and choose it in the line
+   "Pat's VARA HF uses" with **Set in Pat**. Connect from Pat over VARA HF, with the dummy load connected.
+   **See:** the row goes from "starting" to "running", the radio transmits, and the power meter shows full power.
+3. Connect the antenna and run a session through a gateway from Pat.
+   **See:** the row says "in a session since" with the time, messages go through, and after the session the radio
+   receives.
+4. With another radio, bind it and leave the drive blank, choose it for Pat's VARA HF and run a session.
+   **See:** the row says "drive -5 dB", the command shown when the arrow opens the row has no `--drive-db`, and
+   the session goes through.
+5. With two radios bound for VARA HF, choose one, then the other, then "No radio", each with **Set in Pat**, and
+   connect from Pat after each.
+   **See:** the line says "now in Pat" with the address and that rig, the radio chosen is the one that transmits,
+   and with "No radio" the connect fails and no XARA starts.
+6. Make the same three choices on Pat's Configure page under VARA HF, with `127.0.0.1:8400` as the modem's
+   address, and restart Pat each time.
+   **See:** patcc's line shows each choice, and the connects do as in step 5.
+7. In Pat choose, under VARA HF, a rig of a radio that has no binding, and connect.
+   **See:** the connect fails, the rows of the bindings and the log give the reason, and no radio transmits.
+8. During a session press **Stop** in the row and answer No, then press it again and answer Yes.
+   **See:** it asks first. After No the session goes on. After Yes XARA is gone, the connect ends in Pat and the
+   radio receives.
+9. While XARA runs, stop patcc with Ctrl-C.
+   **See:** patcc ends, no `xara` that it started is left (`ps ax | grep xara`), and the radio receives.
+10. While XARA runs, unplug the radio's USB cable, with the power switch at hand, and plug it in again.
+    **See:** the radio's row says "radio unplugged". Note whether XARA ends and what its row and the radio do. Once
+    the radio is back, it receives.
+11. Connect from Pat, disconnect, and connect again within a second.
+    **See:** the second connect is served by the XARA that still runs: the log has no "XARA stopped" and no second
+    "XARA started" between the two. If Pat closed its modem connection in between, the log says that XARA "still
+    runs and is used".
+12. On a Mac where the program has not used the microphone before, connect from Pat.
+    **See:** macOS asks about the microphone. Note which program it names. After Allow a connect works. Note
+    whether it asks again after an upgrade, and what it names when patcc was started at login.
+13. Run steps 2 to 4 and 9 on a Raspberry Pi.
+    **See:** the same.
+14. With a radio of patcc's that does FM, bind it for VARA FM, choose it for Pat's VARA FM and run a link with
+    another station that uses the same FM width.
+    **See:** the line for VARA FM shows `127.0.0.1:8500`, the command shown when the arrow opens the row has
+    `--fm` with that width, and the link works.

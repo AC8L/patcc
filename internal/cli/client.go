@@ -216,6 +216,14 @@ func radioPath(name, action string) (string, error) {
 	return "/api/radios/" + url.PathEscape(name) + action, nil
 }
 
+// bindingPath is the path of the binding of a modem and mode to a radio.
+func bindingPath(modem, mode, radio string) (string, error) {
+	if radio == "." || radio == ".." {
+		return "", noRadio(radio)
+	}
+	return "/api/bindings/" + url.PathEscape(modem) + "/" + url.PathEscape(mode) + "/" + url.PathEscape(radio), nil
+}
+
 func noRadio(name string) error { return fmt.Errorf("there is no radio %q", name) }
 
 // isTerminal says whether someone can be asked. It is replaced in tests.

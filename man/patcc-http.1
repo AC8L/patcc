@@ -1,4 +1,4 @@
-.TH PATCC 1 "2026-12-27" "" "patcc http"
+.TH PATCC 1 "2026-12-28" "" "patcc http"
 .SH NAME
 patcc http \- runs the patcc service and serves its page
 .SH SYNOPSIS
@@ -7,8 +7,8 @@ patcc http \- runs the patcc service and serves its page
 Runs the service until it is stopped: with Ctrl\-C in its terminal, with
 \fBpatcc stop\fP, or with \fIStop patcc\fP in the page's Action menu. The page
 and every other command only talk to this one. When it stops, it stops every
-rigctld that it started, and the Pat that it started. A Pat that you started
-yourself goes on running.
+rigctld that it started, the modems that it runs, and the Pat that it started.
+A Pat that you started yourself goes on running.
 .PP
 Open the page at http://127.0.0.1:8090/ in a browser.
 .TP
@@ -42,21 +42,23 @@ Opens Pat's page. It is there while Pat answers.
 The menu. \fIAdd a radio\fP opens the form for a new radio. \fIStart Pat\fP
 starts Pat when none answers. \fIStop Pat\fP stops the Pat that patcc started.
 \fIApply to Pat\fP has Pat read its config again. \fIStop patcc\fP stops
-patcc itself, after asking: every rigctld that it started and the Pat that it
-started stop with it, and the page no longer answers. Before it stops, patcc
-writes to its log how to start it again, and the page shows that line too.
-\fIPatcc Settings\fP opens
-the settings of patcc. \fIAbout patcc\fP shows the version and the logo, and
+patcc itself, after asking: every rigctld that it started, the Pat that it
+started and the modems that it runs stop with it, and the page no longer
+answers. Before it stops, patcc writes to its log how to start it again, and
+the page shows that line too. \fIPatcc Settings\fP opens the settings of
+patcc. \fIAbout patcc\fP shows the version and the logo, and
 lists the third\-party programs that this patcc carries. An entry in grey
 cannot be chosen now.
 .SS The box under the bar
 It names the Hamlib in use as Hamlib names itself, with its version, when it
 was built, its commit and its word size, and Hamlib's folder. While the carried
 Hamlibs are in use, it has a line for each instead, marked \fIcarried by
-patcc\fP, and for a Hamlib that serves some models only, their names. Under
-that is Pat's address with one of these. A Pat that patcc carries and started
-is marked so, with its version. While Pat answers, the address is a link
-that opens Pat's page, as \fIOpen Pat\fP does.
+patcc\fP, and for a Hamlib that serves some models only, their names. When
+there is a xara that can be used, a line names XARA and where it is, with its
+version once there is a binding; without one patcc does not run xara to ask.
+Under that is Pat's address with one of these. A Pat that patcc carries and
+started is marked so, with its version. While Pat answers, the address is a
+link that opens Pat's page, as \fIOpen Pat\fP does.
 .TP
 running, started by patcc
 patcc started this Pat and stops it when patcc stops.
@@ -116,7 +118,8 @@ frequency appears and patcc adds the rig to Pat. Then choose the rig for a
 transport, such as VARA HF, on Pat's Configure page; the radio's row has a
 link to it. To let the modem key the radio, give the modem the address in the
 row. Or tick \fIPTT control\fP for the transport in Pat, and Pat keys through
-the rig.
+the rig. XARA that patcc starts needs neither: see \fIModem to Radio
+Bindings\fP below.
 .SS The state of a radio
 .TP
 a frequency, or ready
@@ -176,8 +179,54 @@ radio.
 Rigs that you added in Pat itself, such as a radio reached over the network.
 patcc lists them and never changes them.
 .SS Modem to Radio Bindings
-Under construction. The settings of the modems, and which radio each modem
-uses, will be here. Nothing can be set yet.
+A binding is the XARA modem set up for one radio, for Pat's VARA HF or VARA
+FM. XARA speaks VARA's protocol and Pat has no entry named XARA, so in Pat it
+is VARA HF or VARA FM throughout. patcc does not carry XARA yet: it uses the
+xara program that the settings name, or the one on the PATH. XARA runs on
+macOS and Linux, not on Windows. The file XARA.md of the project has more.
+.PP
+\fIAdd a binding\fP opens the form: the mode, the radio, the sound devices to
+receive from and to transmit to, the \fITX drive\fP in dB, for VARA FM the
+\fIFM width\fP, whether you have a registered copy of VARA, and \fIExtra
+options\fP for xara. A radio with a Default VFO cannot be bound, as XARA
+cannot key through a rigctld in VFO mode. A blank drive is XARA's own, \-5 dB.
+A drive is at most 0, except for a radio model that patcc knows to need more,
+the QRP Labs QMX, and then only with a xara that knows
+\fB\-\-drive\-max\-db\fP.
+.PP
+Each row shows the mode, the radio, the receive device, the drive and the
+state of its modem: \fIidle\fP, \fIstarting\fP, \fIrunning\fP or \fIin a
+session\fP, \fIstopping\fP, or in red \fIcannot start\fP or \fIunusable\fP
+with the reason. While XARA runs there are \fIXARA's page\fP, to look at only,
+and \fIStop\fP. The arrow opens the row, with \fIEdit\fP, \fIRemove\fP, the
+command that patcc ran and what XARA printed last.
+.SS "Pat's VARA HF and VARA FM"
+Above the rows there is a line for each mode that has a binding. Choose the
+radio, or \fINo radio\fP, and press \fISet in Pat\fP: patcc writes the address
+where it listens for XARA and the radio's name as the rig into that entry of
+Pat's config; \fINo radio\fP writes an empty rig and leaves the address. The
+line shows what Pat's saved config holds now. While Pat has a session the
+change waits for \fIApply to Pat\fP. The same can be set on Pat's Configure
+page, under VARA HF or VARA FM: the address 127.0.0.1:8400 or 127.0.0.1:8500
+as the modem's address, and the radio as the rig. Restart Pat then, as that
+page offers.
+.SS "When the modem runs"
+patcc listens for Pat at the address of a mode, and on the next port, only
+while there is a binding of that mode. When Pat connects, patcc starts XARA
+with the callsign and, for VARA HF, the bandwidth that Pat has, and passes the
+bytes through unchanged. If XARA cannot be started the connect fails, and the
+log and the row say why. One radio serves one modem at a time: a radio bound
+for both modes serves whichever Pat connects to first, and the other is refused
+with the reason until the first has stopped.
+.PP
+XARA is stopped 15 seconds after Pat's last connection closed. patcc closes a
+connection that Pat keeps after 5 minutes without a session, but not while Pat
+listens for calls. It also stops XARA on \fIStop\fP, before the radio or the
+binding is changed, and when patcc stops. After XARA has ended for any reason,
+the radio is told to stop transmitting, or if it cannot be reached then, as
+soon as it answers. A radio that cannot be reached cannot be unkeyed by
+software: its own time-out timer is the last guard. A XARA that ends by itself
+is not started again until Pat connects again.
 .SS Patcc Settings
 The settings of patcc itself. Pat's own settings are on the Configure page of
 Pat.
@@ -197,6 +246,24 @@ patcc carries, and in a patcc that carries none, wherever rigctld is found.
 .TP
 \fIFirst port number for rigctld\fP
 A new radio gets the first free TCP port from here upward. Blank: 4532.
+.TP
+\fIThe xara program\fP
+The program that patcc starts as XARA. Blank: the xara that patcc carries, and
+in a patcc that carries none, the xara on the PATH. Variable: PATCC_XARA_BIN.
+.TP
+\fIXARA's VARA HF address\fP
+Where patcc listens for Pat's VARA HF, on this port and the next. Blank:
+127.0.0.1:8400. Variable: PATCC_XARA_HF_ADDR.
+.TP
+\fIXARA's VARA FM address\fP
+Where patcc listens for Pat's VARA FM, on this port and the next. Blank:
+127.0.0.1:8500. Variable: PATCC_XARA_FM_ADDR. Neither address may use port
+8300, where a Pat with default settings points VARA HF, VARA FM and Pactor PTB
+all, so that patcc could not tell which of them a connection is for.
+.TP
+\fIFirst port number for modems\fP
+A running modem gets free ports from here upward. Blank: 8320. Variable:
+PATCC_FIRST_MODEM_PORT.
 .TP
 \fIStart Pat with patcc\fP
 Starts Pat when patcc starts. Used the next time patcc starts.
@@ -249,6 +316,10 @@ PATH.
 To go back to the carried one, blank the setting the same way, and for Hamlib
 look for it again. A variable goes before the setting for as long as patcc runs
 with it.
+.SS Which xara is started
+The first of these that there is: the program of the variable PATCC_XARA_BIN;
+that of the setting \fIThe xara program\fP; the xara that patcc carries; the
+xara on the PATH. This patcc carries no XARA yet.
 .SS A second Hamlib
 A patcc that carries Hamlib may carry a second one for the Lab599 TX\-500MP, as
 model 2060: Hamlib's releases have had no model for that radio, and their model
@@ -279,7 +350,12 @@ If another program takes the port, the row says \fIport conflict\fP, in red.
 patcc does not choose another port by itself. Free the port, and patcc starts
 rigctld as soon as it is free; or press \fIChange port\fP and enter a number;
 or press \fIUse the next free port\fP. After a change, give the new address to
-a modem that keys through the old one. The rig in Pat is updated by patcc.
+a modem that you set up yourself and that keys through the old one; XARA as
+patcc starts it gets it by itself. The rig in Pat is updated by patcc.
+.PP
+The ports on which patcc listens for Pat are described under \fIModem to Radio
+Bindings\fP above. If another program has one, the section says so in red, and
+patcc tries again every few seconds; it never takes another port by itself.
 .SH "EDITS MADE IN PAT"
 A radio in patcc is a serial port of this machine behind 127.0.0.1 and a port
 number, and only that number can be changed. A rig in Pat can be much else,
@@ -316,8 +392,9 @@ listen, such as http://127.0.0.1:8085. Set PATCC_PAT_BIN to a small script
 that starts pat with folders of its own, by setting XDG_CONFIG_HOME,
 XDG_DATA_HOME and XDG_STATE_HOME: a pat that is started without them uses your
 real config, and empties your real log. Set the first port away from the ports
-of other radio programs, with \fBpatcc settings \-\-first\-port\fP. Then run
-\fBpatcc http \-\-with\-pat\fP.
+of other radio programs, with \fBpatcc settings \-\-first\-port\fP. If you try
+modems too, give XARA's two addresses and the first modem port other numbers
+than the usual ones. Then run \fBpatcc http \-\-with\-pat\fP.
 .PP
 Do not run \fBpatcc install\fP from such a copy: the service would not see the
 variables.

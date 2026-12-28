@@ -1,22 +1,25 @@
 # Notes for Claude Code sessions
 
 patcc ("Pat command and control") is a companion for [Pat](https://github.com/la5nta/pat), the Winlink
-client. It sets up and runs Hamlib's `rigctld` for each radio and adds it to Pat as a rig. Start with
-`README.md`. `HAMLIB_AND_PAT.md` is the part of it on which Hamlib and which Pat patcc uses, and on what it does
-with the ones it carries; the README has a few lines on that and a link.
+client. It sets up and runs Hamlib's `rigctld` for each radio and adds it to Pat as a rig, and it starts the XARA
+modem when Pat connects. Start with `README.md`. `HAMLIB_AND_PAT.md` is the part of it on which Hamlib and which
+Pat patcc uses, and on what it does with the ones it carries, and `XARA.md` the part on XARA; the README has a few
+lines on each and a link.
 
 **Status (2026-12-28): first version, a beta; tried with a real radio (a QRP Labs QMX) on macOS with Pat, not yet
-by hand on Windows or Linux, nor starting at login.** `CHECKLIST.md` is the list of checks to do by hand. Commit
-and push only when the owner asks.
+by hand on Windows or Linux, nor starting at login. The first modem, XARA, is in and has not been tried with a
+radio through patcc.** `CHECKLIST.md` is the list of checks to do by hand. Commit and push only when the owner
+asks.
 
 The manual for operators is the two pages in `man/`, `patcc.1` and `patcc-http.1`. When the page, a command or a
-setting changes, change them, the README, `HAMLIB_AND_PAT.md` and the texts of `patcc help`
+setting changes, change them, the README, `HAMLIB_AND_PAT.md`, `XARA.md` and the texts of `patcc help`
 (`internal/cli/helptext.go`) with it. `mandoc -T lint man/*.1` must print nothing.
 
 `scripts/release-notes.md` is the text that every release shows above its files: what the files are, the oldest
-system of each archive, what was not tried, and how to check a download. `scripts/release-notes.sh` puts it after
-the list of changes. Change it when a platform, an oldest system or the contents of an archive change. Links in it
-need full addresses.
+system of each archive, what was not tried, and how to check a download. Its table has a row for every file of a
+release, and the column "Best for" says which computer and system that file is the right one for, and which file
+to take instead where two could serve. `scripts/release-notes.sh` puts it after the list of changes. Change it
+when a platform, a file, an oldest system or the contents of an archive change. Links in it need full addresses.
 
 Documents are placed as in Pat's repo: manual pages in `man/`, and the other documents at the top. `docs/` holds
 no documents, only the README's pictures in `docs/screenshots/`.
@@ -156,10 +159,10 @@ The full build has these jobs. `carried`, `build` and `check` run once for each 
 A draft build's archives stay with the run for 7 days. Its program says `<VERSION>-draft.<run number>`, a release's
 says `<VERSION>`, and one built with `go build` on your own computer says `<VERSION>-dev`.
 
-**Documentation only** is this list and nothing else: `README.md`, `HAMLIB_AND_PAT.md`, `CHECKLIST.md`, `CLAUDE.md`
-and `.gitignore` at the top of the repository, and everything under `docs/`. These files reach no build and no
-archive. Anything that ends up in the program or in the archives is never on the list, such as the pages in
-`man/`, `LICENSE` and the page's files under `internal/web/static/`. When the answer is not clear, the build
+**Documentation only** is this list and nothing else: `README.md`, `HAMLIB_AND_PAT.md`, `XARA.md`, `CHECKLIST.md`,
+`CLAUDE.md` and `.gitignore` at the top of the repository, and everything under `docs/`. These files reach no
+build and no archive. Anything that ends up in the program or in the archives is never on the list, such as the
+pages in `man/`, `LICENSE` and the page's files under `internal/web/static/`. When the answer is not clear, the build
 runs.
 
 **A release** is made only by a push to `main`, as by a merge, that changes `VERSION`, so raise it. Adding the file is
@@ -221,6 +224,9 @@ are HTTP clients of it. Under `internal/`:
 - `carried`: the third-party programs placed inside patcc: the manifest, packing, unpacking and checking them
 - `netport`: finds free TCP ports
 - `proc`: runs, interrupts and stops one child process
+- `modem`: listens for Pat, starts a modem program when Pat connects, passes the bytes through and stops it
+- `vara`: follows VARA's command lines, to tell a session, listening and the last activity
+- `xara`: what is XARA's own: its command line, the drive rules, its device list and what a program file can do
 - `patapi`: the client of Pat's HTTP API, and changes to Pat's config
 - `install`: starting at login, with launchd or systemd
 - `fakepat`: a pretend Pat for tests and trial runs
@@ -242,6 +248,9 @@ the copies.
   to it can upset it. For `rigctld` tests use Hamlib model 1 (Dummy), which needs no port.
 - **Do not connect to radio control programs** already listening on the machine. They may drive a real
   transmitter.
+- **Trial runs name their own VARA addresses**, and never use port 8300, where a default Pat looks for its
+  modems, 8400 or 8500, patcc's usual addresses, where a station's own programs may be at work, or 8320, the
+  first port of a running modem.
 
 ## Checking web UI changes
 

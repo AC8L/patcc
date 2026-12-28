@@ -23,23 +23,29 @@ type apiState struct {
 	Hamlibs       []service.HamlibView
 	Pat           service.PatView
 	Radios        []service.RadioView
-	OpenToNetwork bool   `json:"open_to_network"`
-	LogError      string `json:"log_error"`
+	Bindings      []service.BindingView
+	PatEntries    []service.PatEntryView `json:"pat_entries"`
+	OpenToNetwork bool                   `json:"open_to_network"`
+	LogError      string                 `json:"log_error"`
 }
 
-// table prints rows in columns. A character that would move the cursor, as a
-// name in Pat's config could hold, is printed as a space.
-func table(w io.Writer, rows [][]string) {
-	t := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	clean := func(r rune) rune {
+// printable is text with a space for each character that would move the
+// cursor, as a name in Pat's config or a line of a program could hold.
+func printable(text string) string {
+	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return ' '
 		}
 		return r
-	}
+	}, text)
+}
+
+// table prints rows in columns, each cell printable.
+func table(w io.Writer, rows [][]string) {
+	t := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	for _, row := range rows {
 		for i, cell := range row {
-			row[i] = strings.Map(clean, cell)
+			row[i] = printable(cell)
 		}
 		fmt.Fprintln(t, strings.Join(row, "\t"))
 	}
@@ -170,6 +176,35 @@ func printStatus(env *Env, s apiState) {
 		table(env.Stdout, rows)
 	}
 	printOtherRigs(env, s.Pat.OtherRigs)
+	printModems(env, s)
+}
+
+// printPatEntries prints a line for each of Pat's entries for VARA that a
+// binding is for.
+func printPatEntries(env *Env, s apiState) {
+	if len(s.PatEntries) == 0 {
+		return
+	}
+	fmt.Fprintln(env.Stdout)
+	for _, e := range s.PatEntries {
+		fmt.Fprintln(env.Stdout, printable("Pat's "+modeNames[e.Mode]+": "+entryText(e, s.Pat.Reachable)))
+	}
+}
+
+// printModems prints Pat's entries and the bindings; without a binding,
+// nothing.
+func printModems(env *Env, s apiState) {
+	printPatEntries(env, s)
+	if len(s.Bindings) == 0 {
+		return
+	}
+	fmt.Fprintln(env.Stdout)
+	rows := [][]string{{"MODEM", "MODE", "RADIO", "RECEIVE", "TRANSMIT", "DRIVE", "STATE"}}
+	for _, b := range s.Bindings {
+		rows = append(rows, []string{strings.ToUpper(b.Modem), modeNames[b.Mode], b.Radio,
+			b.CaptureName, b.PlaybackName, cmp.Or(b.Drive, "-"), stateLine(b)})
+	}
+	table(env.Stdout, rows)
 }
 
 // printPatState prints Pat and what it has of each radio.
@@ -184,6 +219,7 @@ func printPatState(env *Env, s apiState) {
 		table(env.Stdout, rows)
 	}
 	printOtherRigs(env, s.Pat.OtherRigs)
+	printPatEntries(env, s)
 }
 
 func runStatus(env *Env, args []string) int {

@@ -3,6 +3,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/AC8L/patcc/internal/carried"
 	"github.com/AC8L/patcc/internal/eventlog"
+	"github.com/AC8L/patcc/internal/modem"
 	"github.com/AC8L/patcc/internal/patapi"
 	"github.com/AC8L/patcc/internal/proc"
 	"github.com/AC8L/patcc/internal/serialports"
@@ -30,6 +32,13 @@ type Timings struct {
 	PatPoll, PatStopGrace         time.Duration
 	ReloadPoll, ReloadWait        time.Duration // the pause between questions to a Pat that reloads, and the limit for all
 	RigctldWait                   time.Duration // how long Pat's reading of its rigs waits for a rigctld that is starting
+	// At a connect of Pat's: for its config, for an answer of the radio, and then
+	// of the modem. Together they stay under the 15 s after which Pat gives up.
+	ModemPatWait, ModemRigWait, ModemReady time.Duration
+	Modem                                  modem.Timings
+	// XaraAskAgain is how old a failed question to the program xara is when
+	// the view asks again; 0 is the usual time.
+	XaraAskAgain time.Duration
 }
 
 // DefaultTimings are the timings used outside tests.
@@ -46,6 +55,10 @@ func DefaultTimings() Timings {
 		ReloadPoll:   200 * time.Millisecond,
 		ReloadWait:   10 * time.Second,
 		RigctldWait:  10 * time.Second,
+		ModemPatWait: time.Second,
+		ModemRigWait: 3 * time.Second,
+		ModemReady:   10 * time.Second,
+		Modem:        modem.DefaultTimings(),
 	}
 }
 
@@ -53,6 +66,7 @@ func DefaultTimings() Timings {
 type Options struct {
 	ConfigDir, StateDir string
 	ListenAddr          string                       // patcc's own page address
+	Hostname            string                       // this machine's name; "" means os.Hostname
 	Env                 func(string) string          // nil means os.Getenv
 	LookPath            func(string) (string, error) // nil means exec.LookPath
 	LogOut              io.Writer                    // second destination of the log; may be nil
@@ -68,6 +82,10 @@ type Service struct {
 	log *eventlog.Log
 	run runFile
 
+	// These have locks of their own, which are held for nothing else.
+	claims     claims     // which modem has which radio
+	modemPorts portsGiven // to modems that run or are being started
+
 	// op is held for the whole of one operator action, so that two of them do
 	// not mix. It is taken before mu.
 	op sync.Mutex
@@ -75,6 +93,14 @@ type Service struct {
 	// checking is held while carried files are written: by unpacking and by the
 	// check before a start. It is never taken while holding mu.
 	checking sync.Mutex
+
+	// asking is held while the program xara is asked what it can do, so that a
+	// second caller finds the answer. It is never taken while holding mu.
+	asking sync.Mutex
+
+	// telling is held while a radio is told to receive later than it should have
+	// been; see tellUntold. It is never taken while holding mu.
+	telling sync.Mutex
 
 	// starting is held for reading from the question whether a supervisor's
 	// Hamlib is still in use until its rigctld is started, and for writing
@@ -95,9 +121,17 @@ type Service struct {
 	saidLacking map[string]bool
 	portsErr    string
 	pat         patState
-	patRun      *patRun    // nil unless patcc runs Pat
-	patChild    *proc.Proc // the newest Pat that patcc started; kept for its output
-	patCarried  bool       // patChild is the Pat that patcc carries
+	patRun      *patRun     // nil unless patcc runs Pat
+	patChild    *proc.Proc  // the newest Pat that patcc started; kept for its output
+	patCarried  bool        // patChild is the Pat that patcc carries
+	xaraSeen    xaraOutcome // of the last question to the program xara
+	xaraAsking  bool        // the view has a question under way
+	listeners   map[modemMode]*modemListener
+	// saidUnusable is why the log has said that patcc does not listen for a
+	// modem.
+	saidUnusable map[modemMode]string
+	untold       map[string]bool     // the radios, by name, still to be told to receive; see tellToReceive
+	hints        map[bindingKey]bool // bindings added in this run and not yet seen in use by Pat
 
 	// What the service does with Pat in the background ends with bg.
 	bg     context.Context
@@ -122,6 +156,9 @@ func New(o Options) (*Service, error) {
 	}
 	if o.LookPath == nil {
 		o.LookPath = exec.LookPath
+	}
+	if o.Hostname == "" {
+		o.Hostname, _ = os.Hostname() // without it, an address or localhost still does
 	}
 	if o.Timings == (Timings{}) {
 		o.Timings = DefaultTimings()
@@ -163,15 +200,20 @@ func New(o Options) (*Service, error) {
 		sups:    map[string]*supervisor{},
 		hamlibs: []hamlibUse{notYet},
 
-		saidLacking: map[string]bool{},
+		saidLacking:  map[string]bool{},
+		listeners:    map[modemMode]*modemListener{},
+		saidUnusable: map[modemMode]string{},
+		untold:       map[string]bool{},
+		hints:        map[bindingKey]bool{},
 	}, nil
 }
 
 // Start stops what an earlier run left behind, finds Hamlib (unpacking the one
 // patcc carries, if that is to be used), removes what an older patcc unpacked,
-// starts the radios that are switched on, begins to follow Pat and, if that is
-// wanted, starts Pat. When ctx ends, every rigctld and that Pat are stopped as
-// by Close. A second call does nothing.
+// starts the radios that are switched on, listens for the modems that are bound
+// to radios, begins to follow Pat and, if that is wanted, starts Pat. When ctx
+// ends, every modem, every rigctld and that Pat are stopped as by Close. A
+// second call does nothing.
 func (s *Service) Start(ctx context.Context) {
 	s.op.Lock()
 	defer s.op.Unlock()
@@ -191,6 +233,7 @@ func (s *Service) Start(ctx context.Context) {
 	s.findHamlib(s.bg) // ends with ctx, and with Close
 	s.removeOlder(running, unknown)
 	s.startIdle("patcc started")
+	s.listenForPat()
 	if s.withPat() {
 		s.radiosTried()
 		if err := s.startPat("patcc started"); err != nil && !isSilent(err) { // that is logged
@@ -199,12 +242,13 @@ func (s *Service) Start(ctx context.Context) {
 	}
 }
 
-// Close stops every rigctld the service started, after telling a radio that
-// transmits to stop, and then the Pat it started. It returns when they are gone
-// and an operator action under way is over. It may be called again.
+// Close stops every modem and then every rigctld the service started, after
+// telling a radio that transmits to stop, and then the Pat it started. It
+// returns when they are gone and an operator action under way is over. It may be
+// called again.
 func (s *Service) Close() {
 	s.mu.Lock()
-	s.closed = true // from here on startRadio, startPat and ready start nothing
+	s.closed = true // from here on startRadio, startListener, startPat and ready start nothing
 	pat := s.patRun
 	var sups []*supervisor
 	for _, v := range s.sups {
@@ -212,7 +256,7 @@ func (s *Service) Close() {
 	}
 	s.mu.Unlock()
 
-	s.stopBg()
+	s.stopBg() // it ends the modems, for which each rigctld waits
 	for _, v := range sups {
 		v.cancel(errClosed)
 	}
@@ -253,6 +297,7 @@ func (s *Service) update(change func(*store.File)) error {
 func (s *Service) updateLocked(change func(*store.File)) error {
 	f := s.file
 	f.Radios = slices.Clone(f.Radios)
+	f.Bindings = slices.Clone(f.Bindings)
 	change(&f)
 	if err := store.Save(s.o.ConfigDir, f); err != nil {
 		return err
@@ -263,6 +308,19 @@ func (s *Service) updateLocked(change func(*store.File)) error {
 
 // ListenAddr is patcc's own page address, as given in Options.
 func (s *Service) ListenAddr() string { return s.o.ListenAddr }
+
+// HostNames are the names by which a machine called hostname can be reached and
+// that no other site can have. patcc's page answers to these, and so do the pages
+// of the modems it starts. A machine that does not tell its name has localhost.
+func HostNames(hostname string) []string {
+	names := []string{"localhost"}
+	if hostname != "" {
+		short := strings.TrimSuffix(strings.ToLower(hostname), ".local")
+		first, _, _ := strings.Cut(hostname, ".")
+		names = append(names, short, short+".local", first, first+".local")
+	}
+	return names
+}
 
 // LogError is why the last event could not be written to the log file, or "".
 func (s *Service) LogError() string {
@@ -280,7 +338,8 @@ func (s *Service) Settings() store.Settings {
 }
 
 // settingVars are the variables that go before a stored setting.
-var settingVars = []string{"PATCC_PAT_ADDR", "PATCC_PAT_BIN", "PATCC_HAMLIB_DIR", "PATCC_WITH_PAT", "PATCC_FIRST_PORT"}
+var settingVars = []string{"PATCC_PAT_ADDR", "PATCC_PAT_BIN", "PATCC_HAMLIB_DIR", "PATCC_WITH_PAT", "PATCC_FIRST_PORT",
+	"PATCC_XARA_BIN", "PATCC_XARA_HF_ADDR", "PATCC_XARA_FM_ADDR", "PATCC_FIRST_MODEM_PORT"}
 
 // SettingsEnv are the variables that the service runs with and that go before
 // a stored setting, with their values. It is never nil.
@@ -299,7 +358,8 @@ func (s *Service) SettingsEnv() map[string]string {
 func (s *Service) WithPatOption() bool { return s.o.WithPat }
 
 // UpdateSettings replaces the stored settings. A blank value means the default.
-// It starts and stops nothing.
+// It starts and stops nothing, but patcc listens for a modem at its new address
+// from then on. While that modem runs, a new address is refused.
 func (s *Service) UpdateSettings(in store.Settings) error {
 	end, err := s.begin()
 	if err != nil {
@@ -310,6 +370,9 @@ func (s *Service) UpdateSettings(in store.Settings) error {
 	in.PatAddr = strings.TrimSpace(in.PatAddr)
 	in.PatBin = strings.TrimSpace(in.PatBin)
 	in.HamlibDir = strings.TrimSpace(in.HamlibDir)
+	in.XaraBin = strings.TrimSpace(in.XaraBin)
+	in.XaraHFAddr = strings.TrimSpace(in.XaraHFAddr)
+	in.XaraFMAddr = strings.TrimSpace(in.XaraFMAddr)
 	if in.PatAddr != "" {
 		if _, err := patapi.Normalize(in.PatAddr); err != nil {
 			return refuse("invalid", "%v", err)
@@ -317,6 +380,16 @@ func (s *Service) UpdateSettings(in store.Settings) error {
 	}
 	if in.FirstPort != 0 && (in.FirstPort < minPort || in.FirstPort > maxPort) {
 		return refuse("invalid", "the first port must be a number from %d to %d", minPort, maxPort)
+	}
+	if err := checkModemSettings(in); err != nil {
+		return err
+	}
+	addrs, _ := s.modemAddrs(in)
+	for _, l := range s.modemListeners() {
+		st := l.launcher.State()
+		if l.addr != addrs[l.modemMode] && st.Phase != modemIdle {
+			return refuse("invalid", "%s; stop it before changing its address", l.about(cmp.Or(l.radioNow(st), "a radio")))
+		}
 	}
 
 	old, base := s.Settings(), s.patClient().Base
@@ -335,6 +408,10 @@ func (s *Service) UpdateSettings(in store.Settings) error {
 		{"Hamlib's folder", "PATCC_HAMLIB_DIR", in.HamlibDir != old.HamlibDir, false, true},
 		{"start Pat with patcc", "PATCC_WITH_PAT", in.WithPat != old.WithPat, false, false},
 		{"the first port", "PATCC_FIRST_PORT", in.FirstPort != old.FirstPort, false, false},
+		{"the xara program", "PATCC_XARA_BIN", in.XaraBin != old.XaraBin, false, false},
+		{"XARA's VARA HF address", "PATCC_XARA_HF_ADDR", in.XaraHFAddr != old.XaraHFAddr, false, false},
+		{"XARA's VARA FM address", "PATCC_XARA_FM_ADDR", in.XaraFMAddr != old.XaraFMAddr, false, false},
+		{"the first modem port", "PATCC_FIRST_MODEM_PORT", in.FirstModemPort != old.FirstModemPort, false, false},
 	} {
 		switch {
 		case !f.changed:
@@ -360,6 +437,7 @@ func (s *Service) UpdateSettings(in store.Settings) error {
 		s.mu.Unlock()
 	}
 	s.log.Add("", "settings changed by the operator: %s", strings.Join(fields, ", "))
+	s.listenForPat()
 	return nil
 }
 

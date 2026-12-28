@@ -107,10 +107,20 @@ func init() {
 			"Show what patcc did, and when", runLog},
 		"pat": {"patcc pat [start | stop [--yes] | add NAME | apply]",
 			"Show Pat's state, start or stop Pat, or give it a radio", runPat},
-		"settings": {"patcc settings [--pat-addr URL] [--pat-bin PATH] [--hamlib-dir DIR] [--first-port N] [--with-pat[=false]]",
+		"settings": {"patcc settings [--pat-addr URL] [--pat-bin PATH] [--hamlib-dir DIR] [--first-port N] [--with-pat[=false]] [--xara-bin PATH] [--xara-hf-addr HOST:PORT] [--xara-fm-addr HOST:PORT] [--first-modem-port N]",
 			"Show patcc's settings, or change those that are given", runSettings},
 		"hamlib": {"patcc hamlib rescan",
 			"Look for Hamlib again, as after installing it or changing its folder", runHamlib},
+		"audio": {"patcc audio",
+			"List the sound devices that a modem can use", runAudio},
+		"bind": {"patcc bind RADIO --mode hf|fm [--capture ID] [--playback ID] [--drive D] [--fm-width narrow|wide] [--registered[=false]] [--extra \"ARGS\"] [--yes]",
+			"Bind XARA to a radio, or change the binding", runBind},
+		"unbind": {"patcc unbind RADIO --mode hf|fm [--yes]",
+			"Remove a radio's binding of XARA", runUnbind},
+		"modem": {"patcc modem RADIO [stop [--yes]]",
+			"Show a radio's modem, or stop it", runModem},
+		"use": {"patcc use hf|fm RADIO|none [--modem xara]",
+			"Choose the radio for Pat's VARA HF or VARA FM", runUse},
 	} {
 		commands[name] = cmd
 	}

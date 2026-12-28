@@ -448,7 +448,11 @@ func (v *supervisor) watch(ctx context.Context, child *proc.Proc) ending {
 	for {
 		select {
 		case <-ctx.Done():
-			v.end(child, stopReason(ctx).Error())
+			why := stopReason(ctx)
+			if errors.Is(why, errClosed) { // patcc ends: the modems come first
+				v.s.modemsGone()
+			}
+			v.end(child, why.Error())
 			return stoppedByPatcc
 
 		case <-child.Done():
@@ -476,6 +480,7 @@ func (v *supervisor) watch(ctx context.Context, child *proc.Proc) ending {
 				}
 				failed = 0
 				v.publish(stateReady, "", freq)
+				v.s.tellUntold(v.radio, "")
 				v.s.ready(v.radio.Name)
 			}
 			ask.Reset(t.FreqPoll)

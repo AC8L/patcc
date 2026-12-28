@@ -1,10 +1,12 @@
 package service
 
 import (
+	"cmp"
 	"fmt"
 
 	"github.com/AC8L/patcc/internal/hamlib"
 	"github.com/AC8L/patcc/internal/store"
+	"github.com/AC8L/patcc/internal/xara"
 )
 
 // The states of a radio.
@@ -29,6 +31,10 @@ type RadioView struct {
 	Command   []string `json:"command"`    // rigctld and its arguments
 	Pat       string   `json:"pat"`        // "in_pat", "not_in_pat", "differs", "unknown", "pending"
 	Hamlib    string   `json:"hamlib"`     // the Hamlib that runs, or would run, it; "" when none is in use
+	// What a binding of this radio starts its drive at, "" when at XARA's own,
+	// and the most it may be: see xara.Limit.
+	DriveStart string `json:"drive_start"`
+	DriveMost  int    `json:"drive_most"`
 }
 
 // Radios returns every radio in the order in which they were added. It reads
@@ -64,6 +70,7 @@ func (s *Service) view(r store.Radio) RadioView {
 		Address:   address(r.TCPPort),
 		Command:   command(inst, r),
 	}
+	v.DriveStart, v.DriveMost = xara.Limit(r.Model, cmp.Or(r.ModelIs, s.modelName(r.Model)))
 	if u := s.use(r.Model); u != nil {
 		v.Hamlib = u.name()
 	}

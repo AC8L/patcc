@@ -66,6 +66,7 @@ body {
 
 /* The bar stays at the top, so what the menu leads to stops below it. */
 #add,
+#binding-add,
 #settings {
   scroll-margin-top: 65px;
 }
@@ -163,6 +164,59 @@ details[open] > summary .glyphicon-chevron-right,
 .rig-heading {
   margin: 12px 0 6px;
   font-size: 14px;
+}
+
+/* Modem to Radio Bindings: a line for each of Pat's entries, and a row for each
+   binding, made as a radio's. */
+.entry-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.entry-label {
+  width: 140px;
+  margin: 0;
+}
+
+.entry-line .entry-choice {
+  width: 220px;
+}
+
+.entry-now {
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.entry-notes > * {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.binding-line {
+  display: grid;
+  grid-template-columns: 16px 1.2fr 0.8fr 1.4fr 1fr 1.2fr 1.3fr 196px;
+  gap: 4px 10px;
+  align-items: center;
+}
+
+.binding-line > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The reason names the path of a program. */
+#no-xara,
+#bindings form [data-is="error"],
+#binding-add [data-is="error"] {
+  overflow-wrap: anywhere;
+}
+
+/* The unit beside the drive. */
+.input-group.drive {
+  width: 220px;
 }
 
 /* Output and log */
@@ -329,6 +383,32 @@ dialog p {
 
   .rig-label::after {
     content: ":";
+  }
+
+  .binding-line {
+    grid-template-columns: 16px 1fr auto;
+  }
+
+  .binding-line > * {
+    grid-column: 2 / -1;
+  }
+
+  .binding-line > :empty {
+    display: none;
+  }
+
+  .binding-line > .rig-mark {
+    grid-area: 1 / 1;
+  }
+
+  .binding-line > :nth-child(2) {
+    grid-area: 1 / 2;
+  }
+
+  /* With "XARA's page" and "Stop" beside it, the name would have no room. */
+  .binding-line > .rig-buttons {
+    grid-column: 2 / -1;
+    justify-content: flex-start;
   }
 }
 

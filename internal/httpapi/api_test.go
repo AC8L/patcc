@@ -158,8 +158,8 @@ func TestStateShape(t *testing.T) {
 	a := newAPI(t, testkit.RigOK, `{}`, nil)
 	eventually(t, func() bool { return a.state().Pat.Reachable })
 	data := a.into(200, "GET", "/api/state", "", nil)
-	if got, want := keys(t, data), []string{"carried_dir", "components", "hamlib", "hamlibs", "log_error",
-		"open_to_network", "pat", "radios", "version"}; !slices.Equal(got, want) {
+	if got, want := keys(t, data), []string{"bindings", "carried_dir", "components", "hamlib", "hamlibs", "log_error",
+		"open_to_network", "pat", "pat_entries", "radios", "version", "xara"}; !slices.Equal(got, want) {
 		t.Errorf("keys %v, want %v", got, want)
 	}
 	for _, want := range []string{`"version":"test"`, `"radios":[]`, `"other_rigs":[]`, `"output":[]`, `"log_error":""`} {
@@ -420,6 +420,33 @@ func TestLog(t *testing.T) {
 	}
 }
 
+// The page and the commands do not know the settings of modems: what they send
+// leaves those as they are, and a blank one that is sent goes back to the default.
+func TestSettingsKeepsThoseOfModems(t *testing.T) {
+	a := newAPI(t, testkit.RigOK, `{}`, nil)
+	var got store.Settings
+	a.into(200, "PUT", "/api/settings",
+		`{"xara_bin":"/opt/xara","xara_hf_addr":"127.0.0.1:9000","xara_fm_addr":"127.0.0.1:9100","first_modem_port":9200}`, &got)
+	want := store.Settings{XaraBin: "/opt/xara", XaraHFAddr: "127.0.0.1:9000", XaraFMAddr: "127.0.0.1:9100", FirstModemPort: 9200}
+	if got != want {
+		t.Fatalf("stored %+v, want %+v", got, want)
+	}
+
+	got = store.Settings{}
+	a.into(200, "PUT", "/api/settings", `{"pat_addr":"","pat_bin":"","hamlib_dir":"","with_pat":true,"first_port":5000}`, &got)
+	want.WithPat, want.FirstPort = true, 5000
+	if got != want {
+		t.Errorf("stored %+v, want %+v", got, want)
+	}
+
+	got = store.Settings{}
+	a.into(200, "PUT", "/api/settings",
+		`{"xara_bin":"","xara_hf_addr":"","xara_fm_addr":"","first_modem_port":0,"with_pat":true,"first_port":5000}`, &got)
+	if want = (store.Settings{WithPat: true, FirstPort: 5000}); got != want {
+		t.Errorf("stored %+v, want %+v", got, want)
+	}
+}
+
 func TestSettings(t *testing.T) {
 	a := newAPI(t, testkit.RigOK, `{}`, nil)
 	var shown struct {
@@ -427,13 +454,15 @@ func TestSettings(t *testing.T) {
 		Env map[string]string
 	}
 	data := a.into(200, "GET", "/api/settings", "", &shown)
-	want := []string{"env", "first_port", "hamlib_dir", "pat_addr", "pat_bin", "with_pat", "with_pat_option"}
+	want := []string{"env", "first_modem_port", "first_port", "hamlib_dir", "pat_addr", "pat_bin", "with_pat",
+		"with_pat_option", "xara_bin", "xara_fm_addr", "xara_hf_addr"}
 	if got := keys(t, data); !slices.Equal(got, want) {
 		t.Errorf("keys %v, want %v", got, want)
 	}
 	// The variables that the service runs with and that go before a setting.
 	wantEnv := map[string]string{}
-	for _, name := range []string{"PATCC_PAT_ADDR", "PATCC_HAMLIB_DIR", "PATCC_FIRST_PORT"} {
+	for _, name := range []string{"PATCC_PAT_ADDR", "PATCC_HAMLIB_DIR", "PATCC_FIRST_PORT",
+		"PATCC_XARA_HF_ADDR", "PATCC_XARA_FM_ADDR", "PATCC_FIRST_MODEM_PORT"} {
 		wantEnv[name] = a.o.Env(name)
 	}
 	if !maps.Equal(shown.Env, wantEnv) || shown.Settings != (store.Settings{}) {

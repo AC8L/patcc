@@ -51,6 +51,21 @@ func lastSeen(r store.Radio) string {
 	return asSeen(asWritten(r))
 }
 
+// rigNotKept says why the rig of a radio in this config of Pat's is not the one
+// that patcc keeps there, "" if it is. A radio's InPat says only how that was when
+// patcc last dealt with the rig.
+func rigNotKept(c patapi.Config, r store.Radio) string {
+	rig, has := c.Rig(r.Name)
+	switch {
+	case !has:
+		return fmt.Sprintf("rig %q is no longer in Pat: it was removed or renamed there; add %s to Pat again", r.Name, r.Name)
+	case rig == asWritten(r) || asSeen(rig) == lastSeen(r): // the latter while Pat has yet to take a change
+		return ""
+	}
+	return fmt.Sprintf("rig %q was edited in Pat (now %s), so it is not the rig of patcc's radio %s; "+
+		"remove it in Pat and add %s to Pat again", r.Name, asSeen(rig), r.Name, r.Name)
+}
+
 // A rigEdit is what patcc finds in Pat about the rig of one of its radios and
 // has yet to deal with.
 type rigEdit struct {

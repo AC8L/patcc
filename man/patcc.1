@@ -1,4 +1,4 @@
-.TH PATCC 1 "2026-12-27" "" "patcc Overview"
+.TH PATCC 1 "2026-12-28" "" "patcc Overview"
 .SH NAME
 patcc \- Pat command and control: sets up and runs Hamlib's rigctld for the
 Winlink client Pat
@@ -10,6 +10,11 @@ Pat does not know any radio's CAT protocol. To tune or key a radio it asks a
 rigctld for each radio, keeps it running, and adds it to Pat as a rig. It can
 start Pat too.
 .PP
+It can also bind the XARA modem to a radio: it then starts XARA when Pat
+connects and stops it when Pat is done. Pat has no entry named XARA: XARA
+speaks VARA's protocol, so Pat is pointed at it under VARA HF or VARA FM, with
+\fIuse\fP, on patcc's page, or on Pat's Configure page.
+.PP
 The service is \fBpatcc http\fP. It serves a page in the browser, in the look
 of Pat, and every other command talks to it. See \fIpatcc\-http\fP(1) for the
 service and its page.
@@ -19,10 +24,12 @@ the Pat project.
 .SS Commands
 .TP
 \fIhttp\fP [\-a ADDRESS] [\-\-with\-pat]
-Run the service: the page and each radio's rigctld. See \fIpatcc\-http\fP(1).
+Run the service: the page, each radio's rigctld and the modems. See
+\fIpatcc\-http\fP(1).
 .TP
 \fIstatus\fP
-Show the radios, Hamlib and Pat.
+Show the radios, Hamlib and Pat. With a binding of a modem, also what Pat's
+VARA HF and VARA FM point at, and each binding with the state of its modem.
 .TP
 \fImodels\fP [TEXT]
 List Hamlib's radio models with their numbers, or those whose maker or name
@@ -55,11 +62,13 @@ the VFO the radio is on.
 .TP
 \fIedit\fP NAME [\-\-rename NEW] [options of add] [\-\-yes]
 Change a radio. What is not given stays as it is. It asks first while Pat has
-a Winlink session; \fB\-\-yes\fP answers in advance.
+a Winlink session; \fB\-\-yes\fP answers in advance. It asks too while the
+radio's modem runs, and stops that modem.
 .TP
 \fIremove\fP NAME [\-\-yes]
 Remove a radio, and its rig in Pat. It always asks first; \fB\-\-yes\fP
-answers in advance.
+answers in advance. A modem that runs on the radio is stopped, and the radio's
+bindings are removed with it.
 .TP
 \fIon\fP NAME
 Switch a radio on.
@@ -67,16 +76,18 @@ Switch a radio on.
 \fIoff\fP NAME [\-\-yes]
 Switch a radio off. It stays set up, and stays off when patcc starts the next
 time. It asks first while Pat has a Winlink session; \fB\-\-yes\fP answers in
-advance.
+advance. It asks too while the radio's modem runs, and stops that modem.
 .TP
 \fIrestart\fP NAME [\-\-yes]
 Start a radio's rigctld again. It asks first while Pat has a Winlink session;
-\fB\-\-yes\fP answers in advance.
+\fB\-\-yes\fP answers in advance. It asks too while the radio's modem runs,
+and stops that modem.
 .TP
 \fImove\fP NAME [\-\-to PORT] [\-\-yes]
 Move a radio's rigctld to another TCP port, the next free one if none is
 given, and give its rig in Pat the new address. It asks first while Pat has a
-Winlink session; \fB\-\-yes\fP answers in advance.
+Winlink session; \fB\-\-yes\fP answers in advance. It asks too while the
+radio's modem runs, and stops that modem.
 .TP
 \fIoutput\fP NAME
 Show what a radio's rigctld printed last.
@@ -86,19 +97,59 @@ Show what patcc did, and when, since it started; with a name, for that radio
 only.
 .TP
 \fIpat\fP [start | stop [\-\-yes] | add NAME | apply]
-Show Pat's state. \fBstart\fP starts Pat. \fBstop\fP stops the Pat that patcc
+Show Pat's state, and with a binding of a modem what Pat's VARA HF and VARA
+FM point at. \fBstart\fP starts Pat. \fBstop\fP stops the Pat that patcc
 started. \fBadd\fP gives Pat a radio as a rig. \fBapply\fP has Pat read its
 config again.
 .TP
 \fIsettings\fP [options]
 Show the settings as they are in force, or change those that are given:
 \fB\-\-pat\-addr\fP URL, \fB\-\-pat\-bin\fP PATH, \fB\-\-hamlib\-dir\fP DIR,
-\fB\-\-first\-port\fP N and \fB\-\-with\-pat\fP, or \fB\-\-with\-pat=false\fP.
+\fB\-\-first\-port\fP N, \fB\-\-with\-pat\fP (or \fB\-\-with\-pat=false\fP),
+\fB\-\-xara\-bin\fP PATH, \fB\-\-xara\-hf\-addr\fP HOST:PORT,
+\fB\-\-xara\-fm\-addr\fP HOST:PORT and \fB\-\-first\-modem\-port\fP N.
+A blank value, or the port 0, goes back to the usual.
 Where a variable of the service, or its option \-\-with\-pat, goes before a
 setting, the line says so.
 .TP
 \fIhamlib rescan\fP
 Look for Hamlib again, as after installing it or changing its folder.
+.TP
+\fIaudio\fP
+List the sound devices that xara finds, to receive from and to transmit to,
+each with its id, quoted to be copied, and its name.
+.TP
+\fIbind\fP RADIO \-\-mode hf|fm [options] [\-\-yes]
+Bind XARA to a radio for Pat's VARA HF or VARA FM. patcc then starts XARA when
+Pat connects and stops it when Pat is done. When the radio has that binding
+already, what is given is changed. The options are \fB\-\-capture\fP ID and
+\fB\-\-playback\fP ID, the sound devices, both needed for a new binding;
+\fB\-\-drive\fP D for the transmit drive in dB; \fB\-\-fm\-width\fP narrow
+or wide, for \-\-mode fm; \fB\-\-registered\fP, or
+\fB\-\-registered=false\fP; and \fB\-\-extra\fP "ARGS" for more arguments to
+xara. In a change, \-\-drive "" and \-\-extra "" clear the value. It asks first
+before it changes the binding of a modem that runs, which it stops;
+\fB\-\-yes\fP answers in advance. It does not set Pat: \fIuse\fP does.
+.TP
+\fIunbind\fP RADIO \-\-mode hf|fm [\-\-yes]
+Remove a radio's binding of XARA, and stop XARA if it runs for it. It always
+asks first; \fB\-\-yes\fP answers in advance.
+.TP
+\fImodem\fP RADIO
+Show each binding of a radio: the state of its modem, a session and who it is
+with, and, once XARA has run, its command line and the last lines that it
+printed. While it runs, the address of XARA's page is shown too.
+.TP
+\fImodem\fP RADIO stop [\-\-yes]
+Stop the modem that runs for a radio, and close Pat's connections to it. It
+asks first during a session; \fB\-\-yes\fP answers in advance.
+.TP
+\fIuse\fP hf|fm RADIO|none [\-\-modem xara]
+Choose the radio for Pat's VARA HF or VARA FM. Pat has no entry named XARA:
+XARA speaks VARA's protocol, so in Pat the radio is chosen under VARA HF or
+VARA FM, and this command sets exactly that, the address of the entry to
+where patcc listens for XARA and its rig to the radio. With \fBnone\fP the
+entry gets no rig and keeps its address.
 .TP
 \fIinstall\fP [\-\-with\-pat] [\-\-boot] [\-a ADDRESS]
 Start the service at login: with launchd on macOS, with systemd on Linux.
@@ -112,7 +163,8 @@ No longer start the service at login.
 Stop the running service, with every rigctld and the Pat that it started. It
 asks first. Before it stops, the service writes to its log how to start it
 again, and this command prints that line. A service set up by \fIinstall\fP
-stays stopped until the next login, or until it is started by hand.
+stays stopped until the next login, or until it is started by hand. A modem
+that patcc runs is stopped too.
 .TP
 \fIversion\fP
 Print the version.
@@ -171,6 +223,22 @@ that patcc carries, else wherever rigctld is found.
 Where the search for a free rigctld port begins. If not set: the setting, else
 4532.
 .TP
+\fIPATCC_XARA_BIN\fP
+The xara program to start. If not set: the setting, else the xara that patcc
+carries, else the xara on the PATH.
+.TP
+\fIPATCC_XARA_HF_ADDR\fP
+Where patcc listens for Pat's VARA HF, on this port and the next. If not set:
+the setting, else 127.0.0.1:8400.
+.TP
+\fIPATCC_XARA_FM_ADDR\fP
+Where patcc listens for Pat's VARA FM, on this port and the next. If not set:
+the setting, else 127.0.0.1:8500.
+.TP
+\fIPATCC_FIRST_MODEM_PORT\fP
+Where the search for the ports of a running modem begins. If not set: the
+setting, else 8320.
+.TP
 \fIPATCC_CONFIG_DIR\fP
 Folder of the stored radios and settings. If not set: patcc in the system's
 folder for settings.
@@ -181,7 +249,7 @@ programs. If not set: patcc in the system's folder for such files.
 .SH FILES
 .TP
 \fIradios.json\fP
-The radios and the settings, in the config folder.
+The radios, the bindings and the settings, in the config folder.
 .TP
 \fIpatcc.log\fP
 The log of this run and of earlier ones, in the state folder:
@@ -192,8 +260,9 @@ The log of this run and of earlier ones, in the state folder:
 The programs that patcc carries, unpacked, in the state folder.
 .PP
 Only one patcc can run with the same config or state folder. patcc changes
-Pat's config only through Pat's own HTTP API, and only the rigs that it
-created.
+Pat's config only through Pat's own HTTP API: the rigs that it created, and,
+when you choose a radio with \fIuse\fP, the address and the rig of Pat's VARA HF
+or VARA FM.
 .SH "EXIT STATUS"
 0 for done, 1 for could not, and 2 for a wrong command line.
 .SH EXAMPLES

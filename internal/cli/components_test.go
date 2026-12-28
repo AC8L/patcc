@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -82,7 +81,7 @@ func newSurroundings(t *testing.T, set carried.Set) surroundings {
 }
 
 func (s surroundings) run(args ...string) (code int, out, errOut string) {
-	var o, e bytes.Buffer
+	var o, e sharedBuffer
 	code = dispatch(&Env{Stdin: strings.NewReader(""), Stdout: &o, Stderr: &e,
 		Getenv:  func(name string) string { return s.env[name] },
 		Carried: func() (carried.Set, error) { return s.set, s.setErr },

@@ -1,7 +1,7 @@
 // Package testkit holds the stand-ins that tests of several packages share: a
-// pretend Hamlib, a pretend Pat (as a server and as a program), a set of them
-// packed as patcc carries programs, and the options of a Service that reaches
-// only these. It is imported by tests only, and by cmd/standin.
+// pretend Hamlib, a pretend Pat (as a server and as a program), a pretend xara,
+// a set of them packed as patcc carries programs, and the options of a Service
+// that reaches only these. It is imported by tests only, and by cmd/standin.
 //
 // The pretend Hamlib is the test binary itself, run under the names of Hamlib's
 // programs, so a package that uses it calls Main from its TestMain, or StandIn
@@ -31,6 +31,7 @@ import (
 const (
 	RigOK     = "ok"     // it answers as a radio that receives on 7.074 MHz
 	RigSilent = "silent" // it takes connections and commands and never answers
+	RigNoPTT  = "noptt"  // as RigOK, but it refuses to key the radio and to unkey it
 )
 
 const (
@@ -46,11 +47,12 @@ const notesName = "testkit.json"
 
 type notes struct {
 	Runs     string   // file to which rigctld adds its arguments when run, and pat its XDG variables
-	Commands string   // file to which rigctld adds each command it gets
+	Commands string   // file to which rigctld adds each command it gets, and xara each question
 	Version  string   // what rigctld says after "Hamlib", and pat after "Pat v"
 	Models   []string // lines that rigctl lists as well
 	Broken   string   // what rigctl says before it fails; "" to list its models
-	Trial    bool     // of a trial run: rigctld serves for hours, not for a minute
+	Trial    bool     // of a trial run: rigctld and xara serve for hours, not for a minute
+	Xara     XaraOptions
 }
 
 // besideNotes are the notes in the folder of the program that runs.
@@ -120,6 +122,9 @@ func standInAs() {
 		}
 		fmt.Printf("Pat v%s (stub)\n", n.Version)
 		os.Exit(0)
+	case "xara":
+		standInXara(n)
+		os.Exit(0)
 	}
 }
 
@@ -154,8 +159,11 @@ func rigctld(n notes) {
 	}
 	time.AfterFunc(life, func() { os.Exit(4) })
 	answers := map[string]string{"f": "7074000\n", "t": "0\n", "T 0": "RPRT 0\n"}
-	if os.Getenv(envMode) == RigSilent {
+	switch os.Getenv(envMode) {
+	case RigSilent:
 		answers = nil
+	case RigNoPTT:
+		answers["T 0"] = "RPRT -11\n"
 	}
 	if slices.Contains(args, "--vfo") { // then every command names the VFO
 		answers = map[string]string{"f currVFO": "7074000\n", "t currVFO": "0\n", "T currVFO 0": "RPRT 0\n"}
