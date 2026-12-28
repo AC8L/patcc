@@ -220,6 +220,8 @@ are HTTP clients of it. Under `internal/`:
 - `install`: starting at login, with launchd or systemd
 - `fakepat`: a pretend Pat for tests and trial runs
 - `testkit`: stand-ins shared by the tests of several packages
+- `testport`: the TCP ports that tests use by number. A test never asks the system for a free port to use a moment
+  later, and never picks a number of its own: the system may give such a port to any outgoing connection.
 
 `scripts/refresh-pat-css.sh` copies Pat's stylesheet and fonts, with their notices, from a build of Pat. Do not edit
 the copies.

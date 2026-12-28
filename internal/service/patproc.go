@@ -241,14 +241,15 @@ func (r *patRun) launch(ctx context.Context, why string) (*proc.Proc, error) {
 	if err != nil {
 		return nil, refuse("invalid", "the program pat could not be started: %v", err)
 	}
-	s.mu.Lock()
-	r.base, s.patChild, s.patCarried = c.Base, child, fromCarried
-	s.mu.Unlock()
-	s.recorded(s.run.add(runEntry{PID: child.PID(), Program: bin}))
+	// The log has the start before anything else can see the new program.
 	s.log.Add("", "Pat started: %s %s (%s)", bin, strings.Join(args, " "), why)
 	if everywhere(addr) {
 		s.log.Add("", "Pat listens on every network interface, so other machines can open its page; patcc gives it no password")
 	}
+	s.mu.Lock()
+	r.base, s.patChild, s.patCarried = c.Base, child, fromCarried
+	s.mu.Unlock()
+	s.recorded(s.run.add(runEntry{PID: child.PID(), Program: bin}))
 	return child, nil
 }
 

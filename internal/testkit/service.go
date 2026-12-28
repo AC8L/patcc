@@ -3,7 +3,6 @@ package testkit
 import (
 	"context"
 	"errors"
-	"net"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/AC8L/patcc/internal/fakepat"
 	"github.com/AC8L/patcc/internal/service"
+	"github.com/AC8L/patcc/internal/testport"
 )
 
 // NoPat is an address for Pat where nothing answers.
@@ -30,15 +30,11 @@ func NewPat(t testing.TB, config string) (*fakepat.Server, string) {
 	return pat, server.URL
 }
 
-// FreePort returns a TCP port of 127.0.0.1 that was free a moment ago.
+// FreePort returns a free TCP port of 127.0.0.1 with room for a few more after
+// it, which nothing else gets while the test runs.
 func FreePort(t testing.TB) int {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
+	return testport.Block(t)
 }
 
 // Options are the options of a Service that keeps its files in folders of the

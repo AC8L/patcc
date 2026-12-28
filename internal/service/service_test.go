@@ -15,15 +15,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/AC8L/patcc/internal/eventlog"
-	"github.com/AC8L/patcc/internal/netport"
 	"github.com/AC8L/patcc/internal/proc"
 	"github.com/AC8L/patcc/internal/rigctl"
 	"github.com/AC8L/patcc/internal/store"
+	"github.com/AC8L/patcc/internal/testport"
 )
 
 const (
@@ -189,20 +188,11 @@ func needHamlib(t *testing.T) string {
 	return filepath.Dir(path)
 }
 
-var portBlock atomic.Int32
-
-// testPort returns a free TCP port with room for a few more after it. The
-// numbers start at 45900, away from the radio control programs of this machine.
+// testPort returns a free TCP port with room for a few more after it, which
+// nothing else gets while the test runs.
 func testPort(t *testing.T) int {
 	t.Helper()
-	for range 300 {
-		port := 45900 + 10*int(portBlock.Add(1)%300)
-		if netport.Free(port) {
-			return port
-		}
-	}
-	t.Fatal("no free port for the test")
-	return 0
+	return testport.Block(t)
 }
 
 func hold(t *testing.T, port int) net.Listener {
