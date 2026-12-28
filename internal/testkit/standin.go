@@ -1,7 +1,7 @@
 // Package testkit holds the stand-ins that tests of several packages share: a
-// pretend Hamlib, a pretend Pat (as a server and as a program), a set of them
-// packed as patcc carries programs, and the options of a Service that reaches
-// only these. It is imported by tests only, and by cmd/standin.
+// pretend Hamlib, a pretend Pat (as a server and as a program), a pretend xara,
+// a set of them packed as patcc carries programs, and the options of a Service
+// that reaches only these. It is imported by tests only, and by cmd/standin.
 //
 // The pretend Hamlib is the test binary itself, run under the names of Hamlib's
 // programs, so a package that uses it calls Main from its TestMain, or StandIn
@@ -50,7 +50,8 @@ type notes struct {
 	Version  string   // what rigctld says after "Hamlib", and pat after "Pat v"
 	Models   []string // lines that rigctl lists as well
 	Broken   string   // what rigctl says before it fails; "" to list its models
-	Trial    bool     // of a trial run: rigctld serves for hours, not for a minute
+	Trial    bool     // of a trial run: rigctld and xara serve for hours, not for a minute
+	Xara     XaraOptions
 }
 
 // besideNotes are the notes in the folder of the program that runs.
@@ -119,6 +120,9 @@ func standInAs() {
 			addLine(n.Runs, name+"="+os.Getenv(name))
 		}
 		fmt.Printf("Pat v%s (stub)\n", n.Version)
+		os.Exit(0)
+	case "xara":
+		standInXara(n)
 		os.Exit(0)
 	}
 }
