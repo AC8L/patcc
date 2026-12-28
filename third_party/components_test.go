@@ -309,10 +309,19 @@ func TestXaraIsOneCommitOfLink705(t *testing.T) {
 		if len(commits) > 1 {
 			t.Errorf("the files of XARA are from %d commits, want one", len(commits))
 		}
-		for _, p := range s.Platforms {
-			if strings.HasPrefix(p, "windows/") {
-				t.Errorf("XARA is not built for %s", p)
+		// Without its platforms build.sh would build XARA for none, and
+		// check-release.sh would not miss it.
+		var want []string
+		for _, p := range builtFor(t) {
+			if !strings.HasPrefix(p, "windows/") {
+				want = append(want, p)
 			}
+		}
+		got := slices.Clone(s.Platforms)
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("xara is for the platforms %v, want all but Windows: %v", got, want)
 		}
 		return
 	}
