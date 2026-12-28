@@ -25,7 +25,7 @@ func read(t *testing.T, name string) string {
 
 func TestEmbeddedFiles(t *testing.T) {
 	for _, name := range []string{
-		"index.html", "app.js", "patcc.css", "css/style.css", "PAT-LICENSE",
+		"index.html", "app.js", "patcc.css", "css/style.css", "PAT-LICENSE", "PAT-WEB-LICENSES.md",
 		"patcc_logo.svg", "patcc_logo.png", "patcc_logo_192.png", "patcc_icon.png", "manifest.json",
 		"fonts/glyphicons-halflings-regular.eot",
 		"fonts/glyphicons-halflings-regular.ttf",
@@ -155,5 +155,26 @@ func TestManifest(t *testing.T) {
 	}
 	if strings.Contains(text, "://") {
 		t.Error("manifest.json names a host")
+	}
+}
+
+// Where the page shows what patcc carries.
+func TestPageNamesCarriedPrograms(t *testing.T) {
+	index, script := read(t, "index.html"), read(t, "app.js")
+	for _, want := range []string{
+		`<dt>Hamlib</dt>`,
+		`This radio runs on a Hamlib build that has it before Hamlib's release does.`,
+		`id="about-components"`,
+		`<p id="find-hamlib-carried" hidden>To use a Hamlib installed on this computer instead, enter its folder.</p>`,
+	} {
+		if !strings.Contains(index, want) {
+			t.Errorf("index.html lacks %s", want)
+		}
+	}
+	for _, want := range []string{"Blank: the Hamlib carried by patcc", "Blank: the Pat carried by patcc",
+		"built by: ${c.built_by}", "patcc unpacks them into ${dir}"} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js lacks %s", want)
+		}
 	}
 }

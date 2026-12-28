@@ -14,8 +14,8 @@ func runSettings(env *Env, args []string) int {
 	c := clientCmdline(env, "settings")
 	var given store.Settings
 	c.flags.StringVar(&given.PatAddr, "pat-addr", "", "Pat's address; blank is its usual address on this machine")
-	c.flags.StringVar(&given.PatBin, "pat-bin", "", "the pat program; blank is the pat on the PATH")
-	c.flags.StringVar(&given.HamlibDir, "hamlib-dir", "", "Hamlib's folder, used after \"patcc hamlib rescan\"; blank is wherever rigctld is found")
+	c.flags.StringVar(&given.PatBin, "pat-bin", "", "the pat program; blank is the Pat that patcc carries, else the pat on the PATH")
+	c.flags.StringVar(&given.HamlibDir, "hamlib-dir", "", "Hamlib's folder, used after \"patcc hamlib rescan\"; blank is the Hamlib that patcc carries, else wherever rigctld is found")
 	c.flags.IntVar(&given.FirstPort, "first-port", 0, "first port number for rigctld; 0 is the usual one")
 	c.flags.BoolVar(&given.WithPat, "with-pat", false, "start Pat with patcc, the next time patcc starts")
 	if _, code, ok := c.parse(args, 0, 0); !ok {
@@ -87,8 +87,8 @@ func printSettings(env *Env, s shownSettings) {
 	}
 	table(env.Stdout, [][]string{
 		row("Pat's address", "PATCC_PAT_ADDR", s.PatAddr, "not set (its usual address on this machine)"),
-		row("Pat program", "PATCC_PAT_BIN", s.PatBin, "not set (the pat on the PATH)"),
-		row("Hamlib's folder", "PATCC_HAMLIB_DIR", s.HamlibDir, "not set (wherever rigctld is found)"),
+		row("Pat program", "PATCC_PAT_BIN", s.PatBin, "not set (the Pat patcc carries, else the pat on the PATH)"),
+		row("Hamlib's folder", "PATCC_HAMLIB_DIR", s.HamlibDir, "not set (the Hamlib patcc carries, else wherever rigctld is found)"),
 		row("First port", "PATCC_FIRST_PORT", port, "not set (4532)"),
 		startPat,
 	})

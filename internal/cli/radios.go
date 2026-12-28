@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"net/http"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/AC8L/patcc/internal/carried"
 	"github.com/AC8L/patcc/internal/dirs"
 	"github.com/AC8L/patcc/internal/hamlib"
 	"github.com/AC8L/patcc/internal/serialports"
@@ -369,20 +371,31 @@ func runModels(env *Env, args []string) int {
 func localModels(env *Env) ([]byte, error) {
 	folder := env.Getenv("PATCC_HAMLIB_DIR")
 	if folder == "" {
-		// The stored file is only read. If it cannot be, the PATH will do.
+		// The stored file is only read. If it cannot be, it names no folder.
 		if config, err := dirs.Config(env.Getenv); err == nil {
 			if file, err := store.Load(config); err == nil {
 				folder = file.Settings.HamlibDir
 			}
 		}
 	}
-	inst, err := hamlib.Find(folder, exec.LookPath)
+	var set carried.Set
+	var components []carried.Component // the carried Hamlibs, when they are the ones to read
+	if folder == "" {
+		var err error
+		if set, err = env.Carried(); err != nil {
+			return nil, err
+		}
+		components = service.CarriedHamlibs(set)
+	}
 	var found []hamlib.Model
-	if err == nil {
-		found, err = inst.Models(context.Background())
+	var err error
+	if len(components) > 0 {
+		found, err = carriedModels(env, set, components)
+	} else {
+		found, err = modelsIn(folder)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("Hamlib cannot be used: %w", err)
+		return nil, err
 	}
 	models := []apiModel{}
 	for _, m := range found {
@@ -413,4 +426,46 @@ func runPorts(env *Env, args []string) int {
 			fmt.Fprintln(env.Stdout, port)
 		}
 	})
+}
+
+// modelsIn reads the models of the Hamlib in folder, or on the PATH when folder
+// is "".
+func modelsIn(folder string) ([]hamlib.Model, error) {
+	inst, err := hamlib.Find(folder, exec.LookPath)
+	var found []hamlib.Model
+	if err == nil {
+		found, err = inst.Models(context.Background())
+	}
+	if err != nil {
+		return nil, fmt.Errorf("Hamlib cannot be used: %w", err)
+	}
+	return found, nil
+}
+
+// carriedModels reads the models of the carried Hamlibs and puts them together
+// as the service does. It unpacks nothing: what is there has to be what patcc
+// carries, or nothing of it is run.
+func carriedModels(env *Env, set carried.Set, components []carried.Component) ([]hamlib.Model, error) {
+	state, err := dirs.State(env.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	root := service.CarriedRoot(state)
+	unpacked, err := set.Unpacked(root)
+	if err != nil {
+		return nil, err
+	}
+	if !unpacked {
+		return nil, errors.New(`the carried Hamlib is not unpacked yet: start "patcc http" once`)
+	}
+	lists := make([]service.ModelList, len(components))
+	for i, component := range components {
+		models, err := modelsIn(filepath.Join(root, set.ID(), component.ID))
+		if err != nil {
+			return nil, err
+		}
+		lists[i] = service.ModelList{Only: component.Models, Models: models}
+	}
+	// With the stand-ins, as this command lists them.
+	return service.MergeModels(lists, true), nil
 }

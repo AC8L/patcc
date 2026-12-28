@@ -63,17 +63,21 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.26"
+          go-version: "1.26.12"
 
       - name: Install Hamlib
         run: |
           sudo apt-get update
           sudo apt-get install -y libhamlib-utils
 
+      # The runner has the compilers for these cases. Without them they would
+      # be skipped, so a skip is a failure here.
       - name: Test the scripts
+        env:
+          NEEDS_TEST_MUST: linux arm windows
         run: |
           set -e
-          for t in scripts/*_test.sh; do bash "$t"; done
+          for t in scripts/*_test.sh scripts/carried/*_test.sh; do bash "$t"; done
 
       - name: Check formatting
         run: |
@@ -108,7 +112,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.26"
+          go-version: "1.26.12"
 
       - name: Install Hamlib (macOS)
         if: runner.os == 'macOS'
@@ -131,11 +135,15 @@ jobs:
           test -f "$bin/rigctld.exe"
           echo "PATCC_HAMLIB_DIR=$(cygpath -w "$bin")" >> "$GITHUB_ENV"
 
+      # On macOS too: the cases for its programs can be built only there. The
+      # cases that each runner is there for may not be skipped.
       - name: Test the scripts
-        if: runner.os == 'Linux'
+        if: runner.os != 'Windows'
+        env:
+          NEEDS_TEST_MUST: ${{ runner.os == 'macOS' && 'macos' || 'linux arm windows' }}
         run: |
           set -e
-          for t in scripts/*_test.sh; do bash "$t"; done
+          for t in scripts/*_test.sh scripts/carried/*_test.sh; do bash "$t"; done
 
       - name: Check formatting
         run: |
@@ -150,13 +158,144 @@ jobs:
 
       - run: go test ./...
 
-  build:
-    name: build (${{ matrix.name }})
+  # Builds the third-party programs that patcc carries, or takes them from the
+  # cache while nothing they are made from has changed. Each entry is a
+  # platform, and has one in build and one in check.
+  carried:
+    name: carried (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      # The system of Linux is Debian's image of Debian 11 of 2026-08-24, named
+      # by its digest: a tag alone can be moved to another image. The 32-bit
+      # programs for the Raspberry Pi are compiled for the first one
+      # (scripts/carried/prepare.sh); no job runs them before check does. Nor
+      # those for Windows, which the same Debian's MinGW-w64 compiles, the
+      # 32-bit ones for Windows 7. The system of macOS is the runner itself, by
+      # the name that stays with one macOS. Apple's compiler builds for both
+      # processors, so both are built on Apple silicon.
+      matrix:
+        include:
+          - name: Linux x86-64
+            goos: linux
+            goarch: amd64
+            runner: ubuntu-latest
+            system: &debian11 debian:bullseye-20260824@sha256:6f519a81440354a85eb592c5f32109ab80605f6b892455983a6f618bf87fabe9
+          - name: Raspberry Pi 64-bit
+            goos: linux
+            goarch: arm64
+            runner: ubuntu-24.04-arm
+            system: *debian11
+          - name: Raspberry Pi 32-bit
+            goos: linux
+            goarch: arm
+            runner: ubuntu-24.04-arm
+            system: *debian11
+          - name: macOS Apple silicon
+            goos: darwin
+            goarch: arm64
+            runner: macos-26
+            system: macos-26
+          - name: macOS Intel
+            goos: darwin
+            goarch: amd64
+            runner: macos-26
+            system: macos-26
+          - name: Windows x86-64
+            goos: windows
+            goarch: amd64
+            runner: ubuntu-latest
+            system: *debian11
+          - name: Windows 32-bit
+            goos: windows
+            goarch: "386"
+            runner: ubuntu-latest
+            system: *debian11
+    steps:
+      # What the third-party builds run gets no access to the repository.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The key covers the platform, the name of the system it is built on, the
+      # list of sources, the scripts and the licence texts that build.sh reads.
+      # It does not cover the commands of the two build steps below, nor what
+      # changes under the name of the macOS runner. Only this exact key: there
+      # are no restore-keys.
+      - uses: actions/cache@v6
+        id: cache
+        with:
+          path: out
+          key: carried-${{ matrix.goos }}-${{ matrix.goarch }}-${{ matrix.system }}-${{ hashFiles('third_party/components.json', 'third_party/licenses/**', 'scripts/carried/**') }}
+
+      - name: Build the carried programs (Linux and Windows)
+        if: matrix.goos != 'darwin' && steps.cache.outputs.cache-hit != 'true'
+        env:
+          SYSTEM: ${{ matrix.system }}
+          TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
+        run: |
+          mkdir -p out
+          docker run --rm -e TARGET \
+            -v "$PWD:/patcc:ro" -v "$PWD/out:/out" "$SYSTEM" bash -c \
+            'cd /patcc/scripts/carried && bash prepare.sh "$TARGET" && bash build.sh "$TARGET" /out'
+
+      - name: Build the carried programs (macOS)
+        if: matrix.goos == 'darwin' && steps.cache.outputs.cache-hit != 'true'
+        env:
+          TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
+        run: |
+          bash scripts/carried/prepare.sh "$TARGET"
+          bash scripts/carried/build.sh "$TARGET" out
+
+      # An artifact belongs to its run, so build and check get this folder and
+      # no other run's.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: carried-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Makes the source archives that a release holds. They are the same for all
+  # platforms, so this runs once. Only release uses them, but it takes seconds,
+  # so every full build does it: a source that can no longer be fetched is then
+  # found before main. It takes nothing from the cache of carried.
+  sources:
     needs: changes
     if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Make the source archives
+        run: |
+          bash scripts/carried/sources.sh sources
+          sha256sum sources/*
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sources
+          path: sources/
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    name: build (${{ matrix.name }})
+    needs: [changes, carried]
+    if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
+    runs-on: ubuntu-latest
+    # The go command must not fetch another Go or change to one, whatever a
+    # go.mod says.
+    env:
+      GOTOOLCHAIN: local
     strategy:
       fail-fast: false
+      # toolchain names the Go of third_party/components.json that builds patcc
+      # in place of the usual one, which makes no programs for Windows 7.
       matrix:
         include:
           - name: Raspberry Pi 64-bit
@@ -180,15 +319,43 @@ jobs:
           - name: Windows 32-bit
             goos: windows
             goarch: "386"
+            toolchain: go-legacy-win7
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-go@v7
+        if: "!matrix.toolchain"
         with:
-          go-version: "1.26"
+          go-version: "1.26.12"
+
+      - name: Set up the Go for Windows 7
+        if: matrix.toolchain
+        env:
+          TOOLCHAIN: ${{ matrix.toolchain }}
+        run: |
+          bash scripts/carried/fetch.sh "$TOOLCHAIN" "$RUNNER_TEMP/$TOOLCHAIN"
+          echo "$RUNNER_TEMP/$TOOLCHAIN/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: carried-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: out
+
+      # No go test after this in the job: the tests would run the programs.
+      - name: Place the carried programs inside patcc
+        run: |
+          cmp out/components.json third_party/components.json
+          go run ./internal/carried/cmd/pack -manifest out/manifest.in.json -from out -out internal/carried/payload
 
       # The program's version text is put together here too, because a
-      # program built for another system cannot be run to ask it.
+      # program built for another system cannot be run to ask it. What is inside
+      # patcc itself is read from the built program, for the notices.
+      # needs.sh reads patcc for Windows here and for macOS in check, since it
+      # needs a Mac for that. It does not read patcc for Linux: that one is made
+      # by Go alone, loads no library and names no version of glibc, and check
+      # runs it on the oldest system and on the first Pi's processor.
       - name: Build and pack
         env:
           MODE: ${{ needs.changes.outputs.mode }}
@@ -208,16 +375,24 @@ jobs:
           if [ "$GOOS" = windows ]; then program=patcc.exe; fi
 
           mkdir -p staging/man dist
+          echo "patcc is built by $(command -v go), of $(go env GOROOT)"
           go build -ldflags "-X github.com/AC8L/patcc/internal/cli.Build=$BUILD" -o "staging/$program" .
+          go version "staging/$program"
+          if [ "$GOOS" = windows ]; then
+            bash scripts/carried/needs.sh "staging/$program" "$GOOS/$GOARCH"
+          fi
+          bash scripts/carried/modules.sh "staging/$program" patcc . inside
+          cat inside/modules.txt
+          bash scripts/carried/notices.sh out/manifest.in.json inside staging
           cp LICENSE staging/
           cp man/patcc.1 man/patcc-http.1 staging/man/
 
           archive=$PWD/dist/patcc-$version-$GOOS-$GOARCH
           cd staging
           if [ "$GOOS" = windows ]; then
-            zip -r "$archive.zip" "$program" LICENSE man
+            zip -r "$archive.zip" "$program" LICENSE THIRD-PARTY.md licenses man
           else
-            tar -czf "$archive.tar.gz" "$program" LICENSE man
+            tar -czf "$archive.tar.gz" "$program" LICENSE THIRD-PARTY.md licenses man
           fi
 
       - uses: actions/upload-artifact@v7
@@ -227,10 +402,276 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Publishes the archives of the build job: a release when VERSION was
-  # raised on main, a draft release when a run by hand asks for a trial.
+  # Runs the carried programs from the packed archive. On Linux that is on a
+  # system as old as the oldest they must start on, with nothing installed. No
+  # runner has the processor of the first Raspberry Pi, so qemu plays the one
+  # that cpu names; the runner is a fixed one because of its version of qemu.
+  # There is no runner with macOS 12, so on macOS the programs run on the
+  # runner's own macOS, and that they start on 12 rests on what needs.sh reads
+  # in them. Those for Intel run under Rosetta. There is no runner with
+  # Windows 10 either: Windows Server 2022 is the nearest to it. The 32-bit
+  # programs run there too. That they start on Windows 7 rests on what needs.sh
+  # reads in them, and on a person who tries it (CHECKLIST.md).
+  check:
+    name: check (${{ matrix.name }})
+    needs: [changes, build]
+    if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86-64
+            goos: linux
+            goarch: amd64
+            runner: ubuntu-latest
+            system: *debian11
+          - name: Raspberry Pi 64-bit
+            goos: linux
+            goarch: arm64
+            runner: ubuntu-24.04-arm
+            system: *debian11
+          - name: Raspberry Pi 32-bit
+            goos: linux
+            goarch: arm
+            runner: ubuntu-24.04
+            system: raspberry-pi-os:11
+            cpu: arm1176
+          - name: macOS Apple silicon
+            goos: darwin
+            goarch: arm64
+            runner: macos-26
+          - name: macOS Intel
+            goos: darwin
+            goarch: amd64
+            runner: macos-26
+          - name: Windows x86-64
+            goos: windows
+            goarch: amd64
+            runner: windows-2022
+          - name: Windows 32-bit
+            goos: windows
+            goarch: "386"
+            runner: windows-2022
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: patcc-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: carried-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: out
+
+      # There is no image of Raspberry Pi OS to take by name, so this makes one
+      # that holds the C library and nothing else.
+      - name: Set up Raspberry Pi OS 11 and the first Pi's processor
+        if: matrix.cpu
+        env:
+          SYSTEM: ${{ matrix.system }}
+          TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static gcc-arm-linux-gnueabihf
+          bash scripts/carried/raspbian.sh system libc6
+          mkdir -m 1777 system/tmp
+          sudo tar -C system --owner 0 --group 0 -c . | docker import --platform "$TARGET" - "$SYSTEM"
+
+      # qemu reads QEMU_CPU; elsewhere it is empty and nothing does.
+      - name: Run the carried programs (Linux)
+        if: matrix.goos == 'linux'
+        env:
+          SYSTEM: ${{ matrix.system }}
+          TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
+          QEMU_CPU: ${{ matrix.cpu }}
+        run: |
+          mkdir patcc
+          tar -xzf dist/*.tar.gz -C patcc
+          # With --init a program that the processor stops ends; without it,
+          # the first program of a container cannot, and the job would hang.
+          inside() {
+            docker run --rm --init --network none --platform "$TARGET" -e QEMU_CPU -v "$PWD/patcc:/patcc:ro" "$SYSTEM" /patcc/patcc "$@"
+          }
+          inside carried-check
+          inside components
+          inside components --json > components.json
+
+      # Rosetta is a part that macOS installs only when asked to.
+      - name: Set up Rosetta
+        if: matrix.goos == 'darwin' && matrix.goarch == 'amd64'
+        run: |
+          arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
+          arch -x86_64 /usr/bin/true
+
+      # Pat must not make its folders in the user's own, where a real Pat keeps
+      # its settings and mail. On macOS all of them are this one.
+      - name: Run the carried programs (macOS)
+        if: matrix.goos == 'darwin'
+        env:
+          TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
+        run: |
+          mkdir patcc
+          tar -xzf dist/*.tar.gz -C patcc
+          echo "$(sw_vers -productVersion) on $(uname -m), patcc for $(lipo -archs patcc/patcc)"
+          bash scripts/carried/needs.sh patcc/patcc "$TARGET"
+          patcc/patcc carried-check
+          [ ! -e "$HOME/Library/Application Support/pat" ]
+          patcc/patcc components
+          patcc/patcc components --json > components.json
+
+      # The programs are unpacked into the folder for temporary files, and
+      # Windows takes that from TMP. Pat must not make its folders in the user's
+      # own, where a real Pat keeps its settings and mail.
+      - name: Run the carried programs (Windows)
+        if: matrix.goos == 'windows'
+        run: |
+          mkdir patcc "$RUNNER_TEMP/a folder with spaces"
+          7z x -y -opatcc dist/*.zip > /dev/null
+          cmd //c ver
+          TMP=$(cygpath -w "$RUNNER_TEMP/a folder with spaces")
+          export TMP TEMP="$TMP"
+          patcc/patcc.exe carried-check | tee said.txt
+          grep -qF 'a folder with spaces\patcc-carried-check-' said.txt
+          [ ! -e "${LOCALAPPDATA:?}/pat" ]
+          patcc/patcc.exe components
+          patcc/patcc.exe components --json > components.json
+
+      - name: Show that no newer processor ran them
+        if: matrix.cpu
+        env:
+          SYSTEM: ${{ matrix.system }}
+          QEMU_CPU: ${{ matrix.cpu }}
+        run: bash scripts/carried/check-armv6.sh "$SYSTEM" patcc components.json
+
+      # The files that patcc carries are these files, so what is true of
+      # these is true of those. The jq of Windows ends its lines with CR LF.
+      - name: Check what the carried programs need
+        env:
+          TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
+        run: |
+          jq -r '.files[] | "\(.sha256)  \(.path)"' components.json | tr -d '\r' > files.txt
+          sum=(shasum -a 256)
+          if command -v sha256sum > /dev/null; then sum=(sha256sum); fi
+          (cd out && "${sum[@]}" -c ../files.txt)
+          while read -r _ path; do
+            echo "$path"
+            bash scripts/carried/needs.sh "out/$path" "$TARGET"
+          done < files.txt
+
+      # What this patcc says it carries. The release is checked against it.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: manifest-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: components.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # Checks the files as release does before it publishes them. Every full build
+  # does it, so that what a release would lack is found before main.
+  # make.bash is how a person builds from source. It builds the carried
+  # programs once more, with the same scripts, and keeps them as `carried`
+  # does: in a cache, while what they are made from is unchanged.
+  make:
+    name: make.bash (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      GOTOOLCHAIN: local
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            runner: ubuntu-latest
+          - name: macOS
+            runner: macos-26
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.12"
+
+      - uses: actions/cache@v6
+        with:
+          path: .build
+          key: make-${{ matrix.runner }}-${{ hashFiles('make.bash', 'third_party/components.json', 'third_party/licenses/**', 'scripts/carried/**') }}
+
+      # make.bash itself installs nothing, and says what is missing.
+      - name: Install the tools that are missing (macOS)
+        if: runner.os == 'macOS'
+        run: bash scripts/carried/prepare.sh darwin/arm64
+
+      - name: All in one
+        run: |
+          ./make.bash
+          ./patcc components
+          ids=$(./patcc components --json | jq -r '[.components[] | select(.inside == null) | .id] | join(" ")')
+          echo "carries: $ids"
+          [ "$ids" = "hamlib hamlib-tx500mp pat" ]
+          ./patcc components --json | jq -e 'all(.components[]; .built_by != "patcc\u0027s build service")'
+
+      - name: A second run builds no program again
+        run: |
+          ./make.bash >said.txt
+          cat said.txt
+          grep -q 'built already' said.txt
+
+      - name: Without Pat, without Hamlib, without both
+        if: runner.os == 'Linux'
+        run: |
+          carries() { ./patcc components --json | jq -r '[.components[] | select(.inside == null) | .id] | join(" ")'; }
+          ./make.bash --without-pat
+          [ "$(carries)" = "hamlib hamlib-tx500mp" ]
+          ./make.bash --without-hamlib
+          [ "$(carries)" = "pat" ]
+          ./make.bash --without-hamlib --without-pat
+          [ "$(carries)" = "" ]
+
+  release-check:
+    needs: [changes, sources, build, check]
+    if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: patcc-*
+          merge-multiple: true
+          path: dist
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: sources
+          path: dist
+
+      # Each lies in a folder with the name of its artifact.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: manifest-*
+          path: manifests
+
+      - name: Check that the licence texts and the sources are there
+        run: bash scripts/carried/check-release.sh dist manifests/*/components.json
+
+  # Publishes the archives of the build job and the source archives: a release
+  # when VERSION was raised on main, a draft release when a run by hand asks for
+  # a trial.
   release:
-    needs: [changes, test, build]
+    needs: [changes, test, sources, build, check]
     if: needs.changes.outputs.mode == 'release' || (github.event_name == 'workflow_dispatch' && inputs.trial_release)
     runs-on: ubuntu-latest
     permissions:
@@ -247,12 +688,26 @@ jobs:
           merge-multiple: true
           path: dist
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: sources
+          path: dist
+
+      # Each lies in a folder with the name of its artifact.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: manifest-*
+          path: manifests
+
+      - name: Check that the licence texts and the sources are there
+        run: bash scripts/carried/check-release.sh dist manifests/*/components.json
+
       # Only the file names go into the list, so that it can be checked
       # next to the downloads.
       - name: List the checksums
         working-directory: dist
         shell: bash
-        run: sha256sum *.tar.gz *.zip | LC_ALL=C sort -k 2 > SHA256SUMS
+        run: sha256sum *.tar.* *.zip | LC_ALL=C sort -k 2 > SHA256SUMS
 
       - name: Publish the release
         env:
@@ -274,7 +729,7 @@ jobs:
           previous=$(git describe --tags --abbrev=0 --match 'v*' 2> /dev/null || true)
           bash scripts/release-notes.sh "$version" "$previous" > notes.md
 
-          gh release create "$tag" dist/*.tar.gz dist/*.zip dist/SHA256SUMS \
+          gh release create "$tag" dist/*.tar.* dist/*.zip dist/SHA256SUMS \
             --target "$GITHUB_SHA" --title "patcc $version" --notes-file notes.md "${flags[@]}"
 
   # The one check that main requires. It runs whatever was skipped, so a
@@ -286,7 +741,7 @@ jobs:
   # scripts/ci-mode.sh says which run that is.
   gate:
     name: ${{ needs.changes.outputs.gate || 'gate (not for main)' }}
-    needs: [changes, quick, test, build]
+    needs: [changes, quick, test, carried, sources, build, check, release-check, make]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -296,15 +751,22 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           QUICK: ${{ needs.quick.result }}
           TEST: ${{ needs.test.result }}
+          CARRIED: ${{ needs.carried.result }}
+          SOURCES: ${{ needs.sources.result }}
           BUILD: ${{ needs.build.result }}
+          CHECK: ${{ needs.check.result }}
+          RELEASE_CHECK: ${{ needs.release-check.result }}
+          MAKE: ${{ needs.make.result }}
         run: |
-          echo "mode=$MODE changes=$CHANGES quick=$QUICK test=$TEST build=$BUILD"
+          echo "mode=$MODE changes=$CHANGES quick=$QUICK test=$TEST carried=$CARRIED sources=$SOURCES build=$BUILD check=$CHECK release-check=$RELEASE_CHECK make=$MAKE"
           [ "$CHANGES" = success ] || exit 1
           case $MODE in
             none) ;;
             quick) [ "$QUICK" = success ] || exit 1 ;;
             draft | release)
-              [ "$TEST" = success ] && [ "$BUILD" = success ] || exit 1
+              [ "$TEST" = success ] && [ "$CARRIED" = success ] && [ "$SOURCES" = success ] &&
+                [ "$BUILD" = success ] && [ "$CHECK" = success ] && [ "$RELEASE_CHECK" = success ] &&
+                [ "$MAKE" = success ] || exit 1
               ;;
             *) exit 1 ;;
           esac

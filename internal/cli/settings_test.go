@@ -54,11 +54,22 @@ func TestSettingsShowVariables(t *testing.T) {
 		testkit.NoPat+fmt.Sprintf(from, "PATCC_PAT_ADDR", "not set"),
 		s.hamlib.Dir+fmt.Sprintf(from, "PATCC_HAMLIB_DIR", "not set"),
 		port+fmt.Sprintf(from, "PATCC_FIRST_PORT", "not set"),
-		"not set (the pat on the PATH)", // no variable: as before
+		"not set (the Pat patcc carries, else the pat on the PATH)", // no variable
 	)
 	contains(t, s.ok("settings", "--pat-addr", "localhost:45999", "--first-port", "45950"),
 		testkit.NoPat+fmt.Sprintf(from, "PATCC_PAT_ADDR", "localhost:45999"),
 		port+fmt.Sprintf(from, "PATCC_FIRST_PORT", "45950"),
+	)
+}
+
+// What a blank setting stands for holds for a patcc that carries programs and
+// for one that carries none.
+func TestSettingsShowBlank(t *testing.T) {
+	var out strings.Builder
+	printSettings(&Env{Stdout: &out}, shownSettings{})
+	contains(t, out.String(),
+		"not set (the Pat patcc carries, else the pat on the PATH)",
+		"not set (the Hamlib patcc carries, else wherever rigctld is found)",
 	)
 }
 
@@ -185,7 +196,9 @@ func TestSettingsCommandLines(t *testing.T) {
 	_, help, _ := run("help")
 	contains(t, help, "\n  settings ", "\n  hamlib ")
 	_, help, _ = run("settings", "--help")
-	contains(t, help, "--pat-addr", "--pat-bin", "--hamlib-dir", "--first-port", "--with-pat")
+	contains(t, help, "--pat-addr", "--pat-bin", "--hamlib-dir", "--first-port", "--with-pat",
+		"blank is the Pat that patcc carries, else the pat on the PATH",
+		"blank is the Hamlib that patcc carries, else wherever rigctld is found")
 	_, help, _ = run("help", "hamlib")
 	contains(t, help, "patcc hamlib rescan")
 }

@@ -60,6 +60,7 @@ func (s *Service) AddRadio(in RadioInput) (RadioView, error) {
 	}
 
 	r := in.apply(store.Radio{Kind: "serial", On: true})
+	r.ModelIs = s.listedName(r.Model)
 	if err := s.update(func(f *store.File) { f.Radios = append(f.Radios, r) }); err != nil {
 		return RadioView{}, err
 	}
@@ -105,7 +106,9 @@ func (s *Service) EditRadio(name string, in RadioInput, confirm bool) (RadioView
 	if err := s.askFirst(confirm, "change "+name); err != nil {
 		return RadioView{}, err
 	}
-	return s.change(old, in.apply(old))
+	r := in.apply(old)
+	r.ModelIs = s.listedName(r.Model) // the model is chosen anew with every edit
+	return s.change(old, r)
 }
 
 // Move gives a radio another TCP port, the next free one when port is 0, and
@@ -121,7 +124,7 @@ func (s *Service) Move(name string, port int, confirm bool) (RadioView, error) {
 	if err != nil {
 		return RadioView{}, err
 	}
-	if _, err := s.Hamlib(); err != nil {
+	if err := s.usable(old); err != nil {
 		return RadioView{}, err
 	}
 	switch port {
@@ -165,7 +168,7 @@ func (s *Service) change(old, r store.Radio) (RadioView, error) {
 		}
 	}
 	moved := r.TCPPort != old.TCPPort
-	if len(fields) == 0 && !moved {
+	if len(fields) == 0 && !moved && r.ModelIs == old.ModelIs {
 		return s.viewOf(old.Name)
 	}
 
@@ -191,6 +194,13 @@ func (s *Service) change(old, r store.Radio) (RadioView, error) {
 	}
 	if len(fields) > 0 {
 		s.log.Add(r.Name, "radio edited by the operator: %s", strings.Join(fields, ", "))
+	}
+	if r.Model == old.Model && r.ModelIs != old.ModelIs {
+		if old.ModelIs == "" {
+			s.log.Add(r.Name, nameRecorded, r.Model, r.ModelIs)
+		} else {
+			s.log.Add(r.Name, `model %d is now "%s"; it was "%s" when this radio was set up`, r.Model, r.ModelIs, old.ModelIs)
+		}
 	}
 	if moved {
 		s.log.Add(r.Name, "port changed %d -> %d by the operator", old.TCPPort, r.TCPPort)
@@ -285,7 +295,7 @@ func (s *Service) Restart(name string, confirm bool) error {
 	if !r.On {
 		return refuse("invalid", "%s is switched off", name)
 	}
-	if _, err := s.Hamlib(); err != nil {
+	if err := s.usable(r); err != nil {
 		return err
 	}
 	if err := s.askFirst(confirm, "restart "+name); err != nil {
@@ -374,7 +384,7 @@ func (s *Service) check(in RadioInput, self string) (RadioInput, error) {
 
 	s.mu.Lock()
 	model, known := s.model(in.Model)
-	err := s.hamlibErr
+	_, err := s.hamlibFor(in.Model)
 	s.mu.Unlock()
 	if err != nil {
 		return in, err

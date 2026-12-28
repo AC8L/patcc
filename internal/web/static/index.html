@@ -81,12 +81,15 @@
 
       <div id="no-hamlib" class="alert alert-danger" hidden>
         <p><strong id="no-hamlib-reason"></strong></p>
-        <p>patcc needs Hamlib's programs <code>rigctl</code> and <code>rigctld</code>. To install them:</p>
-        <ul>
-          <li>macOS: <code>brew install hamlib</code></li>
-          <li>Linux (Debian, Raspberry Pi OS): <code>sudo apt install libhamlib-utils</code></li>
-          <li>Windows: unpack the Windows build from the Hamlib project's releases on GitHub, and give its <code>bin</code> folder here</li>
-        </ul>
+        <div id="find-hamlib-install">
+          <p>patcc needs Hamlib's programs <code>rigctl</code> and <code>rigctld</code>. To install them:</p>
+          <ul>
+            <li>macOS: <code>brew install hamlib</code></li>
+            <li>Linux (Debian, Raspberry Pi OS): <code>sudo apt install libhamlib-utils</code></li>
+            <li>Windows: unpack the Windows build from the Hamlib project's releases on GitHub, and give its <code>bin</code> folder here</li>
+          </ul>
+        </div>
+        <p id="find-hamlib-carried" hidden>To use a Hamlib installed on this computer instead, enter its folder.</p>
         <form id="find-hamlib">
           <fieldset>
             <div class="form-group">
@@ -205,7 +208,7 @@
 
   <dialog id="about" class="modal-content" aria-labelledby="about-title">
     <div class="modal-header">
-      <button id="about-x" type="button" class="close" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+      <button id="about-x" type="button" class="close" aria-label="Close" autofocus><span aria-hidden="true">&times;</span></button>
       <h4 class="modal-title" id="about-title">About</h4>
     </div>
     <div class="modal-body">
@@ -214,9 +217,11 @@
       <p><strong>Pat command &amp; control.</strong> patcc sets up and runs Hamlib's <code>rigctld</code> for your radios, and adds each of them to Pat as a rig.</p>
       <p>patcc is an independent project. It is not part of Pat and is not endorsed by the Pat project.</p>
       <p>The manual is in the folder <code>man</code> of the project, at <code>github.com/AC8L/patcc</code>. In a terminal, <code>patcc help</code> lists the commands.</p>
+      <h5>Third-party components</h5>
+      <div id="about-components"></div>
     </div>
     <div class="modal-footer">
-      <button id="about-ok" type="button" class="btn btn-default" autofocus>Ok</button>
+      <button id="about-ok" type="button" class="btn btn-default">Ok</button>
     </div>
   </dialog>
 
@@ -278,6 +283,7 @@
           <dt>Default VFO</dt><dd data-is="vfo"></dd>
           <dt>RTS and DTR</dt><dd data-is="lines"></dd>
           <dt>Extra arguments</dt><dd data-is="extra"></dd>
+          <dt>Hamlib</dt><dd data-is="hamlib"></dd>
           <dt>Command</dt><dd><code data-is="command"></code></dd>
         </dl>
         <h3 class="rig-heading">Output of rigctld</h3>
@@ -308,6 +314,7 @@
           <div class="dropdown">
             <input name="model" required class="form-control" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type to search">
           </div>
+          <small class="form-text text-muted" data-is="own-hamlib" hidden>This radio runs on a Hamlib build that has it before Hamlib's release does.</small>
         </div>
         <div class="form-group">
           <label>Speed</label>

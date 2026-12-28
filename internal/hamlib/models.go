@@ -40,10 +40,16 @@ func ParseModels(out []byte) []Model {
 			models = append(models, m)
 		}
 	}
+	SortModels(models)
+	return models
+}
+
+// SortModels sorts models by maker and name, the order in which they are
+// listed.
+func SortModels(models []Model) {
 	slices.SortFunc(models, func(a, b Model) int {
 		return cmp.Or(strings.Compare(a.Mfg, b.Mfg), strings.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
 	})
-	return models
 }
 
 func parseModel(line string) (Model, bool) {

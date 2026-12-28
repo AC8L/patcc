@@ -1,0 +1,69 @@
+{
+  "sources": [
+    {
+      "id": "hamlib",
+      "name": "Hamlib",
+      "version": "4.7.2",
+      "licence": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later AND MIT AND BSD-1-Clause AND LicenseRef-AESStringCrypt-freeware",
+      "home": "https://github.com/Hamlib/Hamlib",
+      "archive": "https://github.com/Hamlib/Hamlib/releases/download/4.7.2/hamlib-4.7.2.tar.gz",
+      "sha256": "ae1fcf2dbc80ea0786ea8f047b09399c3f7737d1930442f61a031708ed33e88f"
+    },
+    {
+      "id": "hamlib-tx500mp",
+      "name": "Hamlib for the Lab599 TX-500MP",
+      "version": "5.0.0~git 2026-12-27T07:26:21Z SHA=7fb4b5791",
+      "licence": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later AND MIT AND BSD-1-Clause AND LicenseRef-AESStringCrypt-freeware",
+      "home": "https://github.com/AC8L/Hamlib",
+      "git": "https://github.com/AC8L/Hamlib",
+      "ref": "patcc-tx500mp-2",
+      "commit": "7fb4b57917b9d50cec2aee4f5a040e2f369edbb8",
+      "models": [2060],
+      "note": "AC8L's build"
+    },
+    {
+      "id": "pat",
+      "name": "Pat",
+      "version": "1.1.0",
+      "licence": "MIT",
+      "home": "https://github.com/la5nta/pat",
+      "git": "https://github.com/la5nta/pat",
+      "ref": "v1.1.0",
+      "commit": "83966f5d19f38f71440b499b8bf8c5fb9c9a73bb"
+    },
+    {
+      "id": "libusb",
+      "name": "libusb",
+      "version": "1.0.30",
+      "licence": "LGPL-2.1-or-later",
+      "home": "https://libusb.info",
+      "archive": "https://github.com/libusb/libusb/releases/download/v1.0.30/libusb-1.0.30.tar.bz2",
+      "sha256": "fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf",
+      "inside": ["hamlib", "hamlib-tx500mp"]
+    },
+    {
+      "id": "libax25",
+      "name": "libax25",
+      "version": "0.0.12-rc4",
+      "licence": "LGPL-2.1-or-later",
+      "home": "https://launchpad.net/ubuntu/+source/libax25",
+      "archive": "https://archive.ubuntu.com/ubuntu/pool/universe/liba/libax25/libax25_0.0.12-rc4.orig.tar.gz",
+      "sha256": "d13496038a2a890bfb48d64333891fbd638ba60d681484a1c5afe0e56845b226",
+      "inside": ["pat"],
+      "platforms": ["linux/amd64", "linux/arm64", "linux/arm"]
+    },
+    {
+      "id": "go-legacy-win7",
+      "name": "go-legacy-win7",
+      "version": "1.26.12-1",
+      "licence": "BSD-3-Clause",
+      "home": "https://github.com/thongtech/go-legacy-win7",
+      "archive": "https://github.com/thongtech/go-legacy-win7/releases/download/v1.26.12-1/go-legacy-win7-1.26.12-1.linux_amd64.tar.gz",
+      "sha256": "bdcc665766f3a53ab436b415bbdd4e07c968cf5d69235a7abf3618188761e702",
+      "inside": ["pat"],
+      "platforms": ["windows/386"],
+      "toolchain": true,
+      "note": "the Go toolchain that built the 32-bit Windows programs"
+    }
+  ]
+}

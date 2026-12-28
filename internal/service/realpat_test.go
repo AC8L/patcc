@@ -6,7 +6,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,7 +27,7 @@ type realPat struct {
 // listeners and reports of its version it contacts nothing by itself.
 func startRealPat(t *testing.T, bin string) *realPat {
 	t.Helper()
-	port := freePort(t)
+	port := testPort(t)
 	const live = 8000 + 80 // Pat's default, where the operator's own may be
 	if port == live {
 		t.Fatal("the free port is the one a real Pat uses")
@@ -80,19 +79,6 @@ func startRealPat(t *testing.T, bin string) *realPat {
 		}
 	}
 	return p
-}
-
-// freePort returns a TCP port that the system chose.
-func freePort(t *testing.T) int {
-	t.Helper()
-	l := hold(t, 0)
-	defer l.Close()
-	_, port, _ := strings.Cut(l.Addr().String(), ":")
-	n, err := strconv.Atoi(port)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return n
 }
 
 // waitStarts waits until Pat has started its page n times, the first start and

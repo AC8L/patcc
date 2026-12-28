@@ -8,8 +8,8 @@
 # Prints nothing.
 #
 # Documentation is this list and nothing else:
-#   README.md, CHECKLIST.md, CLAUDE.md and .gitignore at the top of the
-#   repository, and everything under docs/.
+#   README.md, HAMLIB_AND_PAT.md, CHECKLIST.md, CLAUDE.md and .gitignore
+#   at the top of the repository, and everything under docs/.
 # man/, LICENSE and internal/web/static/ are never on it.
 #
 # It fails towards building: no path, an empty line, a path with ".." in
@@ -21,7 +21,7 @@ found=1
 while IFS= read -r path || [ -n "$path" ]; do
 	case $path in
 	*..* | \"*) exit 1 ;;
-	README.md | CHECKLIST.md | CLAUDE.md | .gitignore | docs/?*) found=0 ;;
+	README.md | HAMLIB_AND_PAT.md | CHECKLIST.md | CLAUDE.md | .gitignore | docs/?*) found=0 ;;
 	*) exit 1 ;;
 	esac
 done

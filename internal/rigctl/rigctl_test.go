@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AC8L/patcc/internal/testport"
 )
 
 // fake is a pretend rigctld: it answers each command line as answers says and
@@ -134,12 +136,7 @@ func TestNobodyListening(t *testing.T) {
 
 func freePort(t *testing.T) int {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
+	return testport.Block(t)
 }
 
 // Hamlib's pretend radio, which opens no device. It has no PTT of its own, so

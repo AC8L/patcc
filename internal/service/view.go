@@ -28,6 +28,7 @@ type RadioView struct {
 	Freq      int64    `json:"freq"`       // Hz; 0 when unknown
 	Command   []string `json:"command"`    // rigctld and its arguments
 	Pat       string   `json:"pat"`        // "in_pat", "not_in_pat", "differs", "unknown", "pending"
+	Hamlib    string   `json:"hamlib"`     // the Hamlib that runs, or would run, it; "" when none is in use
 }
 
 // Radios returns every radio in the order in which they were added. It reads
@@ -56,11 +57,15 @@ func (s *Service) viewOf(name string) (RadioView, error) {
 
 // view describes one radio. The caller holds mu.
 func (s *Service) view(r store.Radio) RadioView {
+	inst, hamlibErr := s.runnable(r)
 	v := RadioView{
 		Radio:     r,
 		ModelName: s.modelName(r.Model),
 		Address:   address(r.TCPPort),
-		Command:   command(s.inst, r),
+		Command:   command(inst, r),
+	}
+	if u := s.use(r.Model); u != nil {
+		v.Hamlib = u.name()
 	}
 	sup := s.sups[r.Name]
 	switch {
@@ -70,9 +75,9 @@ func (s *Service) view(r store.Radio) RadioView {
 		sup.mu.Lock()
 		v.State, v.Detail, v.Freq = sup.state, sup.detail, sup.freq
 		sup.mu.Unlock()
-		v.Command = sup.command
-	case s.hamlibErr != nil:
-		v.State, v.Detail = stateStopped, s.hamlibErr.Error()
+		v.Command, v.Hamlib = sup.command, sup.hamlibName
+	case hamlibErr != nil:
+		v.State, v.Detail = stateStopped, hamlibErr.Error()
 	case s.ctx == nil || s.closed:
 		v.State = stateStopped
 	default: // between the old rigctld and the new one
@@ -92,11 +97,14 @@ func (s *Service) modelName(id int) string {
 	return fmt.Sprintf("model %d", id)
 }
 
-// model finds a model in Hamlib's list. The caller holds mu.
+// model finds a model in the list of the Hamlib that runs it. The caller holds
+// mu.
 func (s *Service) model(id int) (hamlib.Model, bool) {
-	for _, m := range s.models {
-		if m.ID == id {
-			return m, true
+	if u := s.use(id); u != nil {
+		for _, m := range u.models {
+			if m.ID == id {
+				return m, true
+			}
 		}
 	}
 	return hamlib.Model{}, false
