@@ -46,16 +46,9 @@ service.
 - macOS, Linux or Windows. Linux includes Raspberry Pi OS on a Raspberry Pi, down to the first Pi and the
   Zero, which the 32-bit archive is for. For the oldest system that each archive is made for, see
   [Releases](#releases).
-- Hamlib and Pat. The archives of a [release](#releases) carry both inside patcc, so that neither needs to be
-  installed. A patcc that you build from source carries nothing and needs both installed. `patcc components` says
-  what yours carries. To install them:
-  - [Hamlib](https://hamlib.github.io/), for `rigctl` and `rigctld`.
-    - macOS: `brew install hamlib`
-    - Debian, Raspberry Pi OS: `sudo apt install libhamlib-utils`
-    - Windows: unpack the Windows build from the Hamlib project's releases, and give its `bin` folder in
-      patcc's settings.
-  - Pat, for the rig to be added to.
-- [Go](https://go.dev/) 1.26 or later, to build patcc.
+- Nothing else for a patcc from a [release](#releases): it carries Hamlib and Pat inside.
+- [Go](https://go.dev/) 1.26 or later, only to build patcc from source; see [Build and start](#build-and-start)
+  for what such a patcc needs besides.
 
 ## Build and start
 
@@ -68,6 +61,16 @@ go build
 
 On Windows the program is `patcc.exe`. In the commands below, `patcc` stands for the program you built: type
 `./patcc` in its folder, or copy it to a folder on your PATH.
+
+A patcc that you build this way carries nothing, so it needs Hamlib and Pat installed. `patcc components` says
+what yours carries.
+
+- [Hamlib](https://hamlib.github.io/), for `rigctl` and `rigctld`.
+  - macOS: `brew install hamlib`
+  - Debian, Raspberry Pi OS: `sudo apt install libhamlib-utils`
+  - Windows: unpack the Windows build from the Hamlib project's releases, and give its `bin` folder in
+    patcc's settings.
+- Pat, for the rig to be added to.
 
 Leave `patcc http` running and open <http://127.0.0.1:8090/>. Press **Add a radio**, choose the serial port
 and the model, and press **Save and start**. When the radio answers, its frequency appears and the rig is
