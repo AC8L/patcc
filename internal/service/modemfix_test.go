@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
@@ -240,4 +241,21 @@ func TestFailedQuestionAheadIsQuiet(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.dial("varahf")
+}
+
+// An XARA that ended while no patcc ran may have left its radio keyed, as much
+// as one that patcc stops itself.
+func TestRadioOfXaraThatIsGoneIsTold(t *testing.T) {
+	st := newStation(t, testkit.XaraOptions{})
+	cmd := exec.Command(st.xara.Path, "--version") // a process id that is free again
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	st.leaveRunFile(runEntry{Radio: "Test", PID: cmd.Process.Pid, TCPPort: testkit.FreePort(t),
+		Program: st.xara.Path, Modem: "xara"})
+	st.start()
+	st.told(0)
+	if st.logged("is no longer there; nothing stopped") != 1 || len(st.modemEntries()) != 0 {
+		t.Errorf("recorded %v, log: %q", st.modemEntries(), lines(t, st.o, ""))
+	}
 }

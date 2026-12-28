@@ -164,13 +164,13 @@ func (s *Service) stopLeftoverModem(e runEntry) bool {
 	name := strings.ToUpper(e.Modem)
 	if !isOurModem(proc.CommandLine(e.PID), e.Program, e.TCPPort) {
 		s.log.Add(e.Radio, "the %s of an earlier run (process %d) is no longer there; nothing stopped", name, e.PID)
-		return true
-	}
-	if err := stopPID(e.PID, s.o.Timings.StopGrace); err != nil {
+	} else if err := stopPID(e.PID, s.o.Timings.StopGrace); err != nil {
 		s.log.Add(e.Radio, "leftover %s of an earlier run (process %d) could not be stopped: %v", name, e.PID, err)
 		return false
+	} else {
+		s.log.Add(e.Radio, "leftover %s of an earlier run (process %d, port %d) stopped", name, e.PID, e.TCPPort)
 	}
-	s.log.Add(e.Radio, "leftover %s of an earlier run (process %d, port %d) stopped", name, e.PID, e.TCPPort)
+	// However it ended, also while no patcc ran, it may have left the radio keyed.
 	if r, err := s.lookup(e.Radio); err == nil {
 		s.tellToReceive(r)
 	}
