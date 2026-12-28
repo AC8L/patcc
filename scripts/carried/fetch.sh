@@ -21,6 +21,10 @@
 
 set -euo pipefail
 
+# git, when it runs a script itself, as in a hook, names its own repository in
+# these. They would go before the folder that git is told to work in here.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE
+
 die() {
 	echo "fetch.sh: $*" >&2
 	exit 1

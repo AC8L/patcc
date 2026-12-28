@@ -33,11 +33,15 @@ type source struct {
 	Toolchain bool     `json:"toolchain"`
 }
 
-// The platforms patcc is built for.
-var builtFor = []string{
-	"linux/amd64", "linux/arm64", "linux/arm",
-	"darwin/arm64", "darwin/amd64",
-	"windows/amd64", "windows/386",
+// builtFor reads the platforms patcc is built for, which check-release.sh wants
+// a release to have.
+func builtFor(t *testing.T) []string {
+	t.Helper()
+	data, err := os.ReadFile("platforms.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Fields(string(data))
 }
 
 var (
@@ -49,11 +53,15 @@ var (
 // The text of each licence that the list may name, known by words that tell
 // it from the other texts here and from the notices at the tops of files.
 var licenceTexts = map[string]*regexp.Regexp{
+	"BSD-1-Clause":      regexp.MustCompile(`Redistributions of source code must retain[^.]*\.\s+THIS SOFTWARE IS PROVIDED`),
 	"BSD-3-Clause":      regexp.MustCompile(`Neither the name of`),
 	"GPL-2.0-or-later":  regexp.MustCompile(`GNU GENERAL PUBLIC LICENSE\s+Version 2, June 1991`),
 	"GPL-3.0-or-later":  regexp.MustCompile(`GNU GENERAL PUBLIC LICENSE\s+Version 3, 29 June 2007`),
 	"LGPL-2.1-or-later": regexp.MustCompile(`GNU LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1, February 1999`),
 	"MIT":               regexp.MustCompile(`Permission is hereby granted, free of charge`),
+	// SPDX has no name for this one. It is what some files of Hamlib say, which
+	// came from a program named AESStringCrypt.
+	"LicenseRef-AESStringCrypt-freeware": regexp.MustCompile(`This software is licensed as "freeware\."\s+(\* )?Permission to distribute`),
 }
 
 // read reads the list. An unknown field is refused, so that a misspelt one
@@ -167,12 +175,18 @@ func TestEverySourceIsPinned(t *testing.T) {
 		if !plain.MatchString(s.ID) {
 			t.Errorf("the id %q is not a plain name", s.ID)
 		}
+		// A source inside several programs becomes SOURCE-in-PROGRAM, and the
+		// scripts cut that at the first "-in-".
+		if strings.Contains(s.ID, "-in-") {
+			t.Errorf("the id %q holds \"-in-\"", s.ID)
+		}
 		if ids[s.ID] {
 			t.Errorf("%s: listed twice", s.ID)
 		}
 		ids[s.ID] = true
 	}
 
+	platforms := builtFor(t)
 	var withModels []string
 	for _, s := range sources {
 		switch {
@@ -181,6 +195,10 @@ func TestEverySourceIsPinned(t *testing.T) {
 		case s.Archive != "":
 			if !hex64.MatchString(s.SHA256) {
 				t.Errorf("%s: sha256 %q is not 64 hex digits", s.ID, s.SHA256)
+			}
+			// A new archive under the old version would be named wrongly everywhere.
+			if !strings.Contains(s.Archive, s.Version) {
+				t.Errorf("%s: the archive is not version %s: %s", s.ID, s.Version, s.Archive)
 			}
 			if s.Commit != "" || s.Ref != "" {
 				t.Errorf("%s: an archive has no commit or ref", s.ID)
@@ -210,7 +228,7 @@ func TestEverySourceIsPinned(t *testing.T) {
 			}
 		}
 		for _, p := range s.Platforms {
-			if !slices.Contains(builtFor, p) {
+			if !slices.Contains(platforms, p) {
 				t.Errorf("%s: patcc is not built for %q", s.ID, p)
 			}
 		}

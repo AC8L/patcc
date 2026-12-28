@@ -129,6 +129,22 @@ else
 	bad "the message names the unknown id"
 fi
 
+# As a hook of git runs it: the variables name another repository, which must
+# be left alone.
+git init -q "$tmp/caller" || exit 1
+cp -R "$tmp/caller" "$tmp/caller-before"
+dest=$tmp/dest/from-a-hook
+if ! GIT_DIR=$tmp/caller/.git GIT_WORK_TREE=$tmp/caller GIT_INDEX_FILE=$tmp/caller/.git/index \
+	bash "$script" plain "$dest" "$list" >"$tmp/out" 2>&1; then
+	bad "git's variables of a caller do not count: it failed"
+elif [ "$(git -C "$dest" rev-parse HEAD 2>&1)" != "$first" ] || [ ! -f "$dest/file" ]; then
+	bad "git's variables of a caller do not count: DEST is not a checkout of the commit"
+elif ! diff -r "$tmp/caller" "$tmp/caller-before" >"$tmp/out" 2>&1; then
+	bad "git's variables of a caller do not count: the caller's repository was changed"
+else
+	ok "git's variables of a caller do not count"
+fi
+
 # With --packed the archive itself is what is wanted.
 packed() {
 	dest=$tmp/dest/packed-$1

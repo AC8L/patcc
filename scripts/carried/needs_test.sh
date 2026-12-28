@@ -5,6 +5,10 @@
 # compiler for 32-bit Arm. Those for Windows need a MinGW-w64 compiler, or
 # clang with LLVM's linker, on any system. Elsewhere the cases are skipped,
 # and say so.
+#
+# NEEDS_TEST_MUST names the cases that may not be skipped, as words out of
+# macos, windows, linux and arm: a skip of one of them is a failure then. The
+# workflow sets it, so that a compiler that a runner has lost is noticed.
 
 here=$(cd "$(dirname "$0")" && pwd)
 script=$here/needs.sh
@@ -20,6 +24,26 @@ bad() {
 	sed 's/^/    /' "$tmp/out"
 	failed=1
 }
+
+# skipped KIND WHAT WHY says that these cases are not run here.
+skipped() {
+	case " ${NEEDS_TEST_MUST:-} " in
+	*" $1 "*)
+		echo "FAIL - $2: may not be skipped here, but $3"
+		failed=1
+		;;
+	*) echo "skipped - $2: $3" ;;
+	esac
+}
+for word in ${NEEDS_TEST_MUST:-}; do
+	case $word in
+	macos | windows | linux | arm) ;;
+	*)
+		echo "FAIL - NEEDS_TEST_MUST names $word, and there are no such cases"
+		exit 1
+		;;
+	esac
+done
 
 # expect STATUS WORDS FILE TARGET WHAT runs needs.sh and wants that exit
 # status and those words, if any, in what it prints.
@@ -50,9 +74,9 @@ expect 2 plan9/mips "$script" plan9/mips "a target it does not know is refused b
 # The compiler for macOS builds for both processors, so the cases are the
 # same on every Mac.
 if [ "$(uname -s)" != Darwin ]; then
-	echo "skipped - programs for macOS: this is not macOS"
+	skipped macos "programs for macOS" "this is not macOS"
 elif ! xcrun --find clang >/dev/null 2>&1; then
-	echo "skipped - programs for macOS: Xcode's command line tools are not here"
+	skipped macos "programs for macOS" "Xcode's command line tools are not here"
 else
 	echo 'int main(void) { return 0; }' >"$tmp/mac.c"
 	# build_mac NAME MINIMUM ARGUMENT... compiles it for Apple silicon.
@@ -108,7 +132,7 @@ elif command -v clang >/dev/null 2>&1 && clang -print-prog-name=ld.lld | grep -q
 	windows32="clang --target=i686-w64-mingw32 -fuse-ld=lld"
 else
 	windows=
-	echo "skipped - programs for Windows: there is no compiler for Windows"
+	skipped windows "programs for Windows" "there is no compiler for Windows"
 fi
 if [ -n "$windows" ]; then
 	# build_windows COMPILER NAME SOURCE ARGUMENT... compiles for Windows, with
@@ -140,7 +164,9 @@ if [ -n "$windows" ]; then
 		int (*volatile address)(void) = start; int start(void) { return address != start || system_call(); }'
 	thread='__declspec(dllimport) int thread_call(void); int start(void);
 		int (*volatile address)(void) = start; int start(void) { return address != start || thread_call(); }'
-	movable=-Wl,--dynamicbase
+	# The protections that needs.sh wants. The second is for 64-bit ones only.
+	movable="-Wl,--dynamicbase -Wl,--nxcompat"
+	anywhere=-Wl,--high-entropy-va
 
 	# number FILE BYTES PLACE prints the number of so many bytes there.
 	number() {
@@ -154,15 +180,19 @@ if [ -n "$windows" ]; then
 			dd of="$1" bs=1 seek="$2" conv=notrunc 2>/dev/null
 	}
 
-	build_windows "$windows" plain.exe "$system" $movable -Wl,-e,start "$tmp/lib/KERNEL32.dll.a"
+	# The options are several words.
+	# shellcheck disable=SC2086
+	{
+		build_windows "$windows" plain.exe "$system" $movable $anywhere -Wl,-e,start "$tmp/lib/KERNEL32.dll.a"
+		build_windows "$windows" apart/threads.exe "$thread" $movable $anywhere -Wl,-e,start "$tmp/lib/libwinpthread-1.dll.a"
+		build_windows "$windows" newer.exe "$system" $movable $anywhere -Wl,-e,start "$tmp/lib/KERNEL32.dll.a" \
+			-Wl,--major-subsystem-version=10 -Wl,--minor-subsystem-version=1
+	}
 	expect 0 KERNEL32.dll "$tmp/plain.exe" windows/amd64 "a program that needs only Windows passes"
-	build_windows "$windows" apart/threads.exe "$thread" $movable -Wl,-e,start "$tmp/lib/libwinpthread-1.dll.a"
 	expect 1 "needs libwinpthread-1.dll" "$tmp/apart/threads.exe" windows/amd64 "a program that needs a library of the compiler fails and names it"
 	cp "$tmp/apart/threads.exe" "$tmp/together/threads.exe"
 	cp "$tmp/lib/libwinpthread-1.dll" "$tmp/together/LibWinPthread-1.dll"
 	expect 0 libwinpthread-1.dll "$tmp/together/threads.exe" windows/amd64 "the same program passes with that library beside it"
-	build_windows "$windows" newer.exe "$system" $movable -Wl,-e,start "$tmp/lib/KERNEL32.dll.a" \
-		-Wl,--major-subsystem-version=10 -Wl,--minor-subsystem-version=1
 	expect 1 "needs Windows 10.1" "$tmp/newer.exe" windows/amd64 "a program for a newer Windows fails and names it"
 
 	# Each of these is the program that passes, with one thing about loading it
@@ -173,6 +203,12 @@ if [ -n "$windows" ]; then
 	cp "$tmp/plain.exe" "$tmp/fixed.exe"
 	put "$tmp/fixed.exe" $flags $(($(number "$tmp/plain.exe" 2 $flags) & ~64))
 	expect 1 "does not let Windows choose its address" "$tmp/fixed.exe" windows/amd64 "a program without address randomisation fails"
+	cp "$tmp/plain.exe" "$tmp/data.exe"
+	put "$tmp/data.exe" $flags $(($(number "$tmp/plain.exe" 2 $flags) & ~256))
+	expect 1 "NX_COMPAT" "$tmp/data.exe" windows/amd64 "a program that lets data run as code fails"
+	cp "$tmp/plain.exe" "$tmp/low.exe"
+	put "$tmp/low.exe" $flags $(($(number "$tmp/plain.exe" 2 $flags) & ~32))
+	expect 1 "HIGH_ENTROPY_VA" "$tmp/low.exe" windows/amd64 "a 64-bit program that stays in low addresses fails"
 	cp "$tmp/plain.exe" "$tmp/stripped.exe"
 	put "$tmp/stripped.exe" $((header + 22)) $(($(number "$tmp/plain.exe" 2 $((header + 22))) | 1))
 	expect 1 "cannot be loaded at another address" "$tmp/stripped.exe" windows/amd64 "a program that only says it can be moved fails"
@@ -230,6 +266,18 @@ if [ -n "$windows" ]; then
 	cp "$tmp/small.exe" "$tmp/fixed32.exe"
 	put "$tmp/fixed32.exe" $((header + 24 + 70)) $(($(number "$tmp/small.exe" 2 $((header + 24 + 70))) & ~64))
 	expect 1 "does not let Windows choose its address" "$tmp/fixed32.exe" windows/386 "a 32-bit program without address randomisation fails"
+	cp "$tmp/small.exe" "$tmp/data32.exe"
+	put "$tmp/data32.exe" $((header + 24 + 70)) $(($(number "$tmp/small.exe" 2 $((header + 24 + 70))) & ~256))
+	expect 1 "NX_COMPAT" "$tmp/data32.exe" windows/386 "a 32-bit program that lets data run as code fails"
+	# A grep that fails is not one that found every function in the list. This
+	# one fails where a list is given.
+	mkdir "$tmp/failing"
+	printf '#!/bin/sh\ncase " $* " in *" -f "*) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v grep)" >"$tmp/failing/grep"
+	chmod +x "$tmp/failing/grep"
+	usual=$PATH
+	PATH=$tmp/failing:$PATH
+	expect 1 "cannot compare with the list" "$tmp/small.exe" windows/386 "a list that cannot be compared with fails"
+	PATH=$usual
 	# Texts that Go and its version for Windows 7 leave in every program.
 	{ cat "$tmp/small.exe" && printf ' Go buildinf:'; } >"$tmp/go.exe"
 	expect 1 "was not built with go-legacy-win7" "$tmp/go.exe" windows/386 "a program of the usual Go fails"
@@ -257,7 +305,8 @@ elif ! command -v readelf >/dev/null 2>&1; then
 	skip="there is no readelf"
 fi
 if [ -n "$skip" ]; then
-	echo "skipped - programs for Linux: $skip"
+	skipped linux "programs for Linux" "$skip"
+	skipped arm "programs for the first Raspberry Pi" "$skip"
 	exit "$failed"
 fi
 
@@ -299,7 +348,7 @@ if [ "$minor" -ge 34 ]; then
 	build newer
 	expect 1 "needs GLIBC_2.34" "$tmp/newer" "$target" "$what"
 else
-	echo "skipped - $what: this system has glibc ${glibc:-unknown}, and 2.34 is the first that makes one"
+	skipped linux "$what" "this system has glibc ${glibc:-unknown}, and 2.34 is the first that makes one"
 fi
 
 # For 32-bit Arm, either compiler will do. The program loads nothing.
@@ -308,7 +357,7 @@ if command -v arm-linux-gnueabihf-gcc >/dev/null 2>&1; then
 elif command -v clang >/dev/null 2>&1 && clang -print-prog-name=ld.lld | grep -q /; then
 	arm="clang --target=arm-linux-gnueabihf -fuse-ld=lld"
 else
-	echo "skipped - programs for the first Raspberry Pi: there is no compiler for 32-bit Arm"
+	skipped arm "programs for the first Raspberry Pi" "there is no compiler for 32-bit Arm"
 	exit "$failed"
 fi
 echo 'void _start(void) { for (;;); }' >"$tmp/arm.c"

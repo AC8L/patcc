@@ -42,10 +42,15 @@
 # the notices of the libraries in Pat's web page (build-pat.sh).
 # All else happens in a temporary folder, which is removed.
 #
-# It fails on a TARGET it cannot build for and when any step fails; nothing
-# is put into OUT then.
+# It fails on a TARGET it cannot build for, when a text of
+# third_party/licenses/ is not the one in the source that was fetched, and when
+# any step fails; nothing is put into OUT then.
 
 set -euo pipefail
+
+# git, when it runs a script itself, as in a hook, names its own repository in
+# these. They would go before the folder that git is told to work in here.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE
 
 die() {
 	echo "build.sh: $*" >&2
@@ -91,21 +96,28 @@ esac
 hamlibs="hamlib hamlib-tx500mp"
 programs="$hamlibs pat"
 
+# The texts of third_party/licenses/ are kept by hand. Each is compared with the
+# source that it is for (kept.sh); modules.sh does so for go-legacy-win7.
+texts=$here/../../third_party/licenses
+
 # libusb without udev, which would be one more library to load: it then
 # hears of USB devices from the kernel itself.
 bash "$here/fetch.sh" libusb "$work/src/libusb"
+bash "$here/kept.sh" "$texts/libusb.txt" "$work/src/libusb" COPYING
 (
 	cd "$work/src/libusb"
-	./configure CC="$cc" ${host:+--host="$host"} --prefix="$work/libusb" --disable-shared --enable-static --disable-udev
+	./configure CC="$cc${guards:+ $guards}" ${host:+--host="$host"} --prefix="$work/libusb" --disable-shared --enable-static --disable-udev
 	make -j "$(getconf _NPROCESSORS_ONLN)" install
 )
 
 for id in $hamlibs; do
 	bash "$here/fetch.sh" "$id" "$work/src/$id"
+	bash "$here/kept.sh" "$texts/$id.txt" "$work/src/$id"
 	LIBUSB=$work/libusb bash "$here/build-hamlib.sh" "$work/src/$id" "$target" "$work/out/$id"
 done
 
 bash "$here/fetch.sh" pat "$work/src/pat"
+bash "$here/kept.sh" "$texts/pat.txt" "$work/src/pat" LICENSE
 # Go reads the version of Pat's own module from the tag, as in any clone.
 git -C "$work/src/pat" tag "$(jq -r '.sources[] | select(.id == "pat") | .ref' "$list" | tr -d '\r')"
 bash "$here/build-pat.sh" "$work/src/pat" "$target" "$work/pat"
@@ -194,13 +206,13 @@ jq --rawfile modules "$work/pat/modules.txt" --arg target "$target" --arg progra
 				licence: "ZPL-2.1 AND MIT AND BSD-3-Clause AND BSD-2-Clause AND ISC AND LicenseRef-Lucent AND LicenseRef-David-Gay",
 				source: "https://snapshot.debian.org/package/mingw-w64/\($runtime_version)/",
 				inside: .,
-				built_by: "Debian"
+				built_by: "Debian",
+				note: "the licence line names the main licences only; the text is Debian\u0027s whole copyright file for the package"
 			}
 		])
 	}' "$list" >"$work/out/manifest.in.json"
 
 # Each component has its licence text, in one of the two places.
-texts=$here/../../third_party/licenses
 jq -r '.components[].id' "$work/out/manifest.in.json" | tr -d '\r' >"$work/ids"
 while IFS= read -r id; do
 	source=${id%%-in-*}

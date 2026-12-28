@@ -66,7 +66,7 @@ linux/amd64 | linux/arm64) ;;
 linux/arm) packages="$packages gcc-arm-linux-gnueabihf" ;;
 windows/amd64) packages="$packages gcc-mingw-w64-x86-64" ;;
 windows/386) packages="$packages gcc-mingw-w64-i686" ;;
-*) die "cannot prepare for $target yet" ;;
+*) die "cannot prepare for $target" ;;
 esac
 
 system=$(. /etc/os-release 2>/dev/null && echo "$ID $VERSION_ID") || system="an unknown system"

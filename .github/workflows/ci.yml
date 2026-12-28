@@ -70,7 +70,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libhamlib-utils
 
+      # The runner has the compilers for these cases. Without them they would
+      # be skipped, so a skip is a failure here.
       - name: Test the scripts
+        env:
+          NEEDS_TEST_MUST: linux arm windows
         run: |
           set -e
           for t in scripts/*_test.sh scripts/carried/*_test.sh; do bash "$t"; done
@@ -131,9 +135,12 @@ jobs:
           test -f "$bin/rigctld.exe"
           echo "PATCC_HAMLIB_DIR=$(cygpath -w "$bin")" >> "$GITHUB_ENV"
 
-      # On macOS too: the cases for its programs can be built only there.
+      # On macOS too: the cases for its programs can be built only there. The
+      # cases that each runner is there for may not be skipped.
       - name: Test the scripts
         if: runner.os != 'Windows'
+        env:
+          NEEDS_TEST_MUST: ${{ runner.os == 'macOS' && 'macos' || 'linux arm windows' }}
         run: |
           set -e
           for t in scripts/*_test.sh scripts/carried/*_test.sh; do bash "$t"; done
@@ -152,8 +159,8 @@ jobs:
       - run: go test ./...
 
   # Builds the third-party programs that patcc carries, or takes them from the
-  # cache while nothing they are made from has changed. Each entry
-  # is a platform that carries, and has "carries" in build and one in check.
+  # cache while nothing they are made from has changed. Each entry is a
+  # platform, and has one in build and one in check.
   carried:
     name: carried (${{ matrix.name }})
     needs: changes
@@ -208,11 +215,16 @@ jobs:
             runner: ubuntu-latest
             system: *debian11
     steps:
+      # What the third-party builds run gets no access to the repository.
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      # The key covers all that the folder is made from: the platform, the
-      # system it is built on, the list of sources, the scripts and the licence
-      # texts that build.sh reads. Only this exact key: there are no restore-keys.
+      # The key covers the platform, the name of the system it is built on, the
+      # list of sources, the scripts and the licence texts that build.sh reads.
+      # It does not cover the commands of the two build steps below, nor what
+      # changes under the name of the macOS runner. Only this exact key: there
+      # are no restore-keys.
       - uses: actions/cache@v6
         id: cache
         with:
@@ -289,34 +301,29 @@ jobs:
           - name: Raspberry Pi 64-bit
             goos: linux
             goarch: arm64
-            carries: true
           - name: Raspberry Pi 32-bit
             goos: linux
             goarch: arm
-            carries: true
           - name: Linux x86-64
             goos: linux
             goarch: amd64
-            carries: true
           - name: macOS Apple silicon
             goos: darwin
             goarch: arm64
-            carries: true
           - name: macOS Intel
             goos: darwin
             goarch: amd64
-            carries: true
           - name: Windows x86-64
             goos: windows
             goarch: amd64
-            carries: true
           - name: Windows 32-bit
             goos: windows
             goarch: "386"
-            carries: true
             toolchain: go-legacy-win7
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-go@v7
         if: "!matrix.toolchain"
@@ -332,21 +339,23 @@ jobs:
           echo "$RUNNER_TEMP/$TOOLCHAIN/bin" >> "$GITHUB_PATH"
 
       - uses: actions/download-artifact@v8
-        if: matrix.carries
         with:
           name: carried-${{ matrix.goos }}-${{ matrix.goarch }}
           path: out
 
       # No go test after this in the job: the tests would run the programs.
       - name: Place the carried programs inside patcc
-        if: matrix.carries
         run: |
           cmp out/components.json third_party/components.json
           go run ./internal/carried/cmd/pack -manifest out/manifest.in.json -from out -out internal/carried/payload
-          bash scripts/carried/notices.sh out/manifest.in.json staging
 
       # The program's version text is put together here too, because a
-      # program built for another system cannot be run to ask it.
+      # program built for another system cannot be run to ask it. What is inside
+      # patcc itself is read from the built program, for the notices.
+      # needs.sh reads patcc for Windows here and for macOS in check, since it
+      # needs a Mac for that. It does not read patcc for Linux: that one is made
+      # by Go alone, loads no library and names no version of glibc, and check
+      # runs it on the oldest system and on the first Pi's processor.
       - name: Build and pack
         env:
           MODE: ${{ needs.changes.outputs.mode }}
@@ -372,6 +381,9 @@ jobs:
           if [ "$GOOS" = windows ]; then
             bash scripts/carried/needs.sh "staging/$program" "$GOOS/$GOARCH"
           fi
+          bash scripts/carried/modules.sh "staging/$program" patcc . inside
+          cat inside/modules.txt
+          bash scripts/carried/notices.sh out/manifest.in.json inside staging
           cp LICENSE staging/
           cp man/patcc.1 man/patcc-http.1 staging/man/
 
@@ -414,12 +426,12 @@ jobs:
             goos: linux
             goarch: amd64
             runner: ubuntu-latest
-            system: debian:11
+            system: *debian11
           - name: Raspberry Pi 64-bit
             goos: linux
             goarch: arm64
             runner: ubuntu-24.04-arm
-            system: debian:11
+            system: *debian11
           - name: Raspberry Pi 32-bit
             goos: linux
             goarch: arm
@@ -498,13 +510,19 @@ jobs:
           arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
           arch -x86_64 /usr/bin/true
 
+      # Pat must not make its folders in the user's own, where a real Pat keeps
+      # its settings and mail. On macOS all of them are this one.
       - name: Run the carried programs (macOS)
         if: matrix.goos == 'darwin'
+        env:
+          TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
         run: |
           mkdir patcc
           tar -xzf dist/*.tar.gz -C patcc
           echo "$(sw_vers -productVersion) on $(uname -m), patcc for $(lipo -archs patcc/patcc)"
+          bash scripts/carried/needs.sh patcc/patcc "$TARGET"
           patcc/patcc carried-check
+          [ ! -e "$HOME/Library/Application Support/pat" ]
           patcc/patcc components
           patcc/patcc components --json > components.json
 
@@ -554,6 +572,36 @@ jobs:
           path: components.json
           if-no-files-found: error
           retention-days: 7
+
+  # Checks the files as release does before it publishes them. Every full build
+  # does it, so that what a release would lack is found before main.
+  release-check:
+    needs: [changes, sources, build, check]
+    if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: patcc-*
+          merge-multiple: true
+          path: dist
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: sources
+          path: dist
+
+      # Each lies in a folder with the name of its artifact.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: manifest-*
+          path: manifests
+
+      - name: Check that the licence texts and the sources are there
+        run: bash scripts/carried/check-release.sh dist manifests/*/components.json
 
   # Publishes the archives of the build job and the source archives: a release
   # when VERSION was raised on main, a draft release when a run by hand asks for
@@ -629,7 +677,7 @@ jobs:
   # scripts/ci-mode.sh says which run that is.
   gate:
     name: ${{ needs.changes.outputs.gate || 'gate (not for main)' }}
-    needs: [changes, quick, test, carried, sources, build, check]
+    needs: [changes, quick, test, carried, sources, build, check, release-check]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -643,15 +691,16 @@ jobs:
           SOURCES: ${{ needs.sources.result }}
           BUILD: ${{ needs.build.result }}
           CHECK: ${{ needs.check.result }}
+          RELEASE_CHECK: ${{ needs.release-check.result }}
         run: |
-          echo "mode=$MODE changes=$CHANGES quick=$QUICK test=$TEST carried=$CARRIED sources=$SOURCES build=$BUILD check=$CHECK"
+          echo "mode=$MODE changes=$CHANGES quick=$QUICK test=$TEST carried=$CARRIED sources=$SOURCES build=$BUILD check=$CHECK release-check=$RELEASE_CHECK"
           [ "$CHANGES" = success ] || exit 1
           case $MODE in
             none) ;;
             quick) [ "$QUICK" = success ] || exit 1 ;;
             draft | release)
               [ "$TEST" = success ] && [ "$CARRIED" = success ] && [ "$SOURCES" = success ] &&
-                [ "$BUILD" = success ] && [ "$CHECK" = success ] || exit 1
+                [ "$BUILD" = success ] && [ "$CHECK" = success ] && [ "$RELEASE_CHECK" = success ] || exit 1
               ;;
             *) exit 1 ;;
           esac

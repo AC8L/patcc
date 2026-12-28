@@ -10,9 +10,9 @@
 # Pi OS 11), when a program for linux/arm is not for ARMv6 with hardware
 # floating point, when a macOS program needs a newer macOS than 12, when a
 # program for windows/amd64 needs a newer Windows than 10 and one for
-# windows/386 a newer one than 7, when a Windows program cannot be loaded at an
-# address that Windows chooses, and when FILE is not a program for TARGET. A
-# file for several processors is not one.
+# windows/386 a newer one than 7, when a Windows program lacks one of the
+# protections that are named at the end of check_windows, and when FILE is not a
+# program for TARGET. A file for several processors is not one.
 # It exits 2 for a TARGET that it does not know.
 #
 # For Windows a library that lies beside FILE is allowed as well, since
@@ -30,6 +30,10 @@
 # program made by Go looks up most of them so. For such a one the table says
 # little, and it starts on Windows 7 because of the Go that built it: here it
 # must be go-legacy-win7. Only a start on Windows 7 proves any of it.
+#
+# For macOS every library whose path is one of the system's passes. That macOS 12
+# has it already, or has a function that the program asks it for, is not
+# compared: only the minimum version that the program itself gives is.
 #
 # For Linux it needs readelf, of binutils; that of any system reads the
 # programs of every Linux target. For macOS it needs lipo and otool, of Xcode's
@@ -253,7 +257,11 @@ check_windows() {
 		late=$(functions 13 32 4 16)
 		wanted=$wanted${late:+$'\n'$late}
 		for small in $allowed; do
-			lacks=$(sed -n "s/^$small //p" <<<"$wanted" | grep -vxF -f "$lists/$small.txt") || continue
+			# grep ends with 1 when nothing is left, and with more when it failed.
+			status=0
+			lacks=$(sed -n "s/^$small //p" <<<"$wanted" | grep -vxF -f "$lists/$small.txt") || status=$?
+			[ "$status" -le 1 ] || die 1 "cannot compare with the list $lists/$small.txt"
+			[ "$status" -eq 0 ] || continue
 			for function in $lacks; do
 				echo "needs.sh: $file needs $function of $small, which Windows $3.$4 lacks" >&2
 			done
@@ -281,6 +289,7 @@ check_windows() {
 		failed=1
 	fi
 
+	# The protections. All Windows programs here have them, Go's too.
 	# Windows chooses another address for the program at each start of the
 	# system, which makes a fault in it harder to use, only when the program
 	# allows it (DYNAMIC_BASE).
@@ -288,10 +297,23 @@ check_windows() {
 		echo "needs.sh: $file does not let Windows choose its address in memory" >&2
 		failed=1
 	fi
-	# A program can allow it and still not be movable. Windows must correct each
-	# address that is written in the program, and finds them in a table, which a
-	# linker may leave out. Then the program says so (RELOCS_STRIPPED), or the
-	# table is absent or empty. That the table is complete is not seen here.
+	# A 64-bit program must also say that it can be anywhere in the large address
+	# space (HIGH_ENTROPY_VA), or Windows chooses from a small part of it.
+	if [ "$format" = 523 ] && [ $((flags & 32)) -eq 0 ]; then
+		echo "needs.sh: $file does not let Windows use its whole address space (HIGH_ENTROPY_VA)" >&2
+		failed=1
+	fi
+	# Windows runs no data as code in a program that says so (NX_COMPAT). For a
+	# 64-bit one it does that anyway, for a 32-bit one it usually does not.
+	if [ $((flags & 256)) -eq 0 ]; then
+		echo "needs.sh: $file does not have Windows refuse to run data as code (NX_COMPAT)" >&2
+		failed=1
+	fi
+	# A program can allow another address and still not be movable. Windows must
+	# correct each address that is written in the program, and finds them in a
+	# table, which a linker may leave out. Then the program says so
+	# (RELOCS_STRIPPED), or the table is absent or empty. That the table is
+	# complete is not seen here.
 	corrections=0
 	address=$(numbers 4 1 $((tables + 5 * 8)))
 	size=$(numbers 4 1 $((tables + 5 * 8 + 4)))
@@ -367,8 +389,9 @@ for library in $libraries; do
 	esac
 done
 
-# The versions of glibc's symbols, as in GLIBC_2.2.5. One that is not a
-# number, as GLIBC_ABI_DT_RELR, came after 2.31 too.
+# The versions of glibc's symbols, as in GLIBC_2.2.5. One that is not a number
+# fails too: GLIBC_ABI_DT_RELR came after 2.31, and what has GLIBC_PRIVATE is
+# for glibc's own use and may change with each version.
 newer=$(read_elf -V | awk '
 	/^Version / { inside = /^Version needs / }
 	inside {

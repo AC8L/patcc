@@ -25,7 +25,7 @@ func read(t *testing.T, name string) string {
 
 func TestEmbeddedFiles(t *testing.T) {
 	for _, name := range []string{
-		"index.html", "app.js", "patcc.css", "css/style.css", "PAT-LICENSE",
+		"index.html", "app.js", "patcc.css", "css/style.css", "PAT-LICENSE", "PAT-WEB-LICENSES.md",
 		"patcc_logo.svg", "patcc_logo.png", "patcc_logo_192.png", "patcc_icon.png", "manifest.json",
 		"fonts/glyphicons-halflings-regular.eot",
 		"fonts/glyphicons-halflings-regular.ttf",

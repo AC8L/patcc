@@ -10,12 +10,11 @@
 #   pat           the program, pat.exe for Windows
 #   modules.txt   what is inside it besides libax25, which only the programs
 #                 for Linux have: Go's standard library, except for
-#                 windows/386, and each Go module, one on each line, with tabs
-#                 between id, name, version, licence, from, source and note
-#   licenses/     the licence text of each of these, as ID.txt; a module's id
-#                 is its path, so its text lies in folders. Also pat-web/,
-#                 the notices of the libraries in Pat's web page, which are in
-#                 no module: the files that Pat's source has for them
+#                 windows/386, and each Go module, as modules.sh writes it
+#   licenses/     the licence text of each of these, from modules.sh too. Also
+#                 pat-web/, the notices of the libraries in Pat's web page,
+#                 which are in no module: the files that Pat's source has for
+#                 them
 #
 # Pat is built by its own make.bash, without its tests. libax25 and Go come
 # from fetch.sh: libax25 as third_party/components.json has it, Go as go.json
@@ -33,8 +32,8 @@
 #
 # It fails when Pat does not build, when the program is not the one that was
 # asked for, when it needs something that a fresh system of that kind lacks,
-# when the licence of a module is not known (licence.sh), and when a notice of
-# the web page is not in Pat's source.
+# when modules.sh cannot name what is inside, and when a notice of the web
+# page is not in Pat's source.
 
 set -euo pipefail
 
@@ -101,6 +100,7 @@ linux/*)
 	# As "make.bash libax25" builds it. Its configure finds out about setpgrp by
 	# running a program, and stops where it cannot; with glibc the answer is yes.
 	bash "$here/fetch.sh" libax25 "$work/libax25"
+	bash "$here/kept.sh" "$here/../../third_party/licenses/libax25.txt" "$work/libax25" COPYING
 	(cd "$work/libax25" && ./configure ${host:+--host="$host" ac_cv_func_setpgrp_void=yes} --prefix=/ && make)
 	# With CGO_LDFLAGS set, make.bash links that library in and asks for no other.
 	export CGO_CFLAGS="-I$work/libax25" CGO_LDFLAGS="$work/libax25/.libs/libax25.a"
@@ -131,52 +131,19 @@ linux/*)
 esac
 bash "$here/needs.sh" "$program" "$target"
 
-# inside ID VERSION LICENCE_FILES FROM SOURCE writes the line and the text.
-: >"$work/modules.txt"
-inside() {
-	line=$(bash "$here/licence.sh" "$1" "$2" "$3" "$work/licenses/$1.txt")
-	# The licence, a note, and where the text is from; the last two may be empty.
-	licence=$(cut -f 1 <<<"$line")
-	note=$(cut -f 2 <<<"$line")
-	text_from=$(cut -f 3 <<<"$line")
-	from=$4${text_from:+"; its licence text is from $text_from"}
-	name=$1
-	[ "$1" != go-standard-library ] || name="Go standard library"
-	printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$name" "$2" "$licence" "$from" "$5" "$note" >>"$work/modules.txt"
-}
-
-# The first line is "FILE: VERSION".
-version=$(sed -n '1s/.*: //p' "$work/built")
-[ "$version" = "$go_version" ] || die "the program says it was built with $version, not $go_version"
-# go-legacy-win7 is in the list, so build.sh names it.
-if [ "$target" != windows/386 ]; then
-	# Only this one file: the toolchain holds more than the library.
-	mkdir "$work/library"
-	cp "$work/go/LICENSE" "$work/library/LICENSE"
-	inside go-standard-library "$version" "$work/library" "the Go toolchain $version, which built Pat" \
-		"https://go.dev/dl/$version.src.tar.gz"
+bash "$here/modules.sh" "$program" Pat "$src" "$work/inside"
+if [ "$target" = windows/386 ]; then
+	# go-legacy-win7 is in the list, so build.sh names it.
+	awk -F '\t' '$1 != "go-legacy-win7"' "$work/inside/modules.txt" >"$work/modules.txt"
+	rm "$work/inside/licenses/go-legacy-win7.txt"
+	mv "$work/modules.txt" "$work/inside/modules.txt"
 fi
-
-# A module that is replaced by another would be named wrongly here.
-if grep -q "$(printf '^\t=>')" "$work/built"; then
-	die "a module of the program is replaced by another one"
-fi
-awk -F '\t' '$2 == "dep" { print $3, $4, $5 }' "$work/built" >"$work/deps"
-[ -s "$work/deps" ] || die "the program names no modules"
-while read -r path version sum; do
-	grep -qxF "$path $version $sum" "$src/go.sum" || die "$path $version is not as Pat's go.sum has it"
-	dir=$(cd "$src" && go list -m -f '{{.Dir}}' "$path")
-	# The proxy writes a capital letter as "!" and the small one.
-	address=$(sed 's/[A-Z]/!&/g' <<<"$path/@v/$version.zip" | tr '[:upper:]' '[:lower:]')
-	inside "$path" "$version" "$dir" "the Go module at version $version, as Pat's go.sum pins it" \
-		"https://proxy.golang.org/$address"
-done <"$work/deps"
 
 # The web page is in Pat's source ready built. Its build moves the notices out of
 # a script into a file beside it, and the script then says "please see" and the
 # name of that file.
 web=$src/web/dist
-notices=$work/licenses/pat-web
+notices=$work/inside/licenses/pat-web
 mkdir "$notices"
 for notice in "$web/static/LICENSES.md" "$web"/js/*.LICENSE.txt; do
 	[ -s "$notice" ] || die "the notices of Pat's web page are not at $notice"
@@ -189,5 +156,5 @@ while read -r _ _ notice; do
 done <"$work/named"
 
 cp "$program" "$out/pat$exe"
-cp "$work/modules.txt" "$out/modules.txt"
-cp -R "$work/licenses" "$out/licenses"
+cp "$work/inside/modules.txt" "$out/modules.txt"
+cp -R "$work/inside/licenses" "$out/licenses"

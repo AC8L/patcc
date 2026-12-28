@@ -59,6 +59,10 @@ cat >"$tmp/list.json" <<JSON
    "archive": "file://$tmp/thing.tar.bz2", "sha256": "$(sum "$tmp/thing.tar.bz2")"},
   {"id": "checkout", "version": "5~git", "licence": "MIT AND GPL-3.0-or-later",
    "git": "file://$tmp/repo", "ref": "kept", "commit": "$commit"},
+  {"id": "holder", "version": "3", "licence": "MIT",
+   "git": "file://$tmp/repo", "ref": "kept", "commit": "$commit"},
+  {"id": "linked", "version": "4", "licence": "LGPL-2.1-or-later", "inside": ["other", "holder"],
+   "archive": "file://$tmp/thing.tar.bz2", "sha256": "$(sum "$tmp/thing.tar.bz2")"},
   {"id": "free", "version": "2", "licence": "MIT", "archive": "file://$tmp/absent.tar.gz", "sha256": "0"}
 ]}
 JSON
@@ -70,8 +74,8 @@ sources() {
 }
 
 check "the script succeeds" sources one "$tmp/list.json"
-check "it leaves one archive for each GPL or LGPL source, and no other file" \
-	[ "$(ls -A "$out" | tr '\n' ' ')" = "checkout-$short-source.tar.gz thing-1.0-source.tar.bz2 " ]
+check "it leaves one archive for each GPL or LGPL source and each program with one linked in, and no other file" \
+	[ "$(ls -A "$out" | tr '\n' ' ')" = "checkout-$short-source.tar.gz holder-$short-source.tar.gz linked-4-source.tar.bz2 thing-1.0-source.tar.bz2 " ]
 check "an archive keeps its bytes" cmp "$out/thing-1.0-source.tar.bz2" "$tmp/thing.tar.bz2"
 mkdir "$tmp/unpacked"
 check "the archive of a commit unpacks" tar -xzf "$out/checkout-$short-source.tar.gz" -C "$tmp/unpacked"

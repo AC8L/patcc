@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Makes the source archives that go out with a release: one for each source
-# of the list that is under the GPL or the LGPL, alone or with other licences.
+# Makes the source archives that go out with a release: one for each source of
+# the list that is under the GPL or the LGPL, alone or with other licences, and
+# one for each program of the list that has such a part linked in, as Pat has
+# libax25. source-archive.jq has the rule.
 #
 # Usage: sources.sh OUT [LIST]
 #
@@ -16,6 +18,10 @@
 # not the one in the list (fetch.sh), and when the list has no such source.
 
 set -euo pipefail
+
+# git, when it runs a script itself, as in a hook, names its own repository in
+# these. They would go before the folder that git is told to work in here.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE
 
 die() {
 	echo "sources.sh: $*" >&2
@@ -36,7 +42,7 @@ mkdir "$work/out"
 
 # The address is put together as build.sh does it for the manifest.
 jq -r -L "$here" 'include "source-archive";
-	.sources[] | select(.licence | needs_source_archive)
+	.sources as $all | $all[] | select(needs_source_archive($all))
 	| [.id, source_archive(.id; .version; .archive // "\(.git)/tree/\(.commit)"), .commit // ""]
 	| join(" ")' "$list" >"$work/sources" || die "cannot read $list"
 [ -s "$work/sources" ] || die "$list has no source under the GPL or the LGPL"

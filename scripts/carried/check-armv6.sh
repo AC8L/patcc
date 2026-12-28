@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Shows that patcc for linux/arm, and each program that it starts, runs on
-# the processor of the first Raspberry Pi, and not on a newer one that would
-# hide a program made for ARMv7.
+# Shows that patcc for linux/arm runs its programs on the processor of the
+# first Raspberry Pi, and not on a newer one that would hide a program made for
+# ARMv7. Of the programs that patcc starts, a library shows it for each. Of
+# patcc itself only the run shows it: Go made it without a C library, so
+# nothing can be loaded into it, and this script starts it with QEMU_CPU.
 #
 # Usage: QEMU_CPU=arm1176 check-armv6.sh IMAGE PATCC COMPONENTS
 #

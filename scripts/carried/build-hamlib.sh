@@ -12,12 +12,13 @@
 # Hamlib is built as it was released, with these differences: its library
 # and libusb are linked into each program, and there is no line editing and
 # no C++ binding. On Linux the WiNRADiO receivers are left out. For Windows
-# the compiler's runtime is linked in too, so that each program is one file,
-# and Windows may choose the address that a program is loaded at.
+# the compiler's runtime is linked in too, so that each program is one file.
+# The programs have the protections against faults that Debian's packages
+# (Linux) and newer linkers (Windows) give them.
 #
-# It fails when Hamlib does not build, when libusb did not get in, when
-# WiNRADiO did get in on Linux, and when a program needs something that a
-# fresh system of that kind lacks.
+# It fails when Hamlib does not build, when libusb did not get in, when on
+# Linux WiNRADiO did get in or the stack protector did not, and when a program
+# needs something that a fresh system of that kind lacks.
 
 set -euo pipefail
 
@@ -66,15 +67,21 @@ darwin/*)
 windows/*)
 	# libtool's word for linking everything in, the thread library of MinGW-w64
 	# too. It is for make only: configure would hand it to the compiler, which
-	# does not know it. The linker of Debian 11 leaves out address space
-	# randomisation unless it is asked for, and rigctld listens on a port.
-	link="LDFLAGS=-all-static -Wl,--dynamicbase"
+	# does not know it. The others let Windows choose the program's address and
+	# keep it from running data as code; the last, for 64-bit programs only, lets
+	# Windows use all of their address space for the first. rigctld listens on a
+	# port. Newer versions of the linker have all three on by default, that of
+	# Debian 11 has none.
+	link="LDFLAGS=-all-static -Wl,--dynamicbase -Wl,--nxcompat"
+	if [ "$target" = windows/amd64 ]; then
+		link="$link -Wl,--high-entropy-va"
+	fi
 	;;
 esac
 options="$options${host:+ --host=$host}"
 # The options are several words.
 # shellcheck disable=SC2086
-./configure CC="$cc" $options
+./configure CC="$cc${guards:+ $guards}" $options
 # Without libusb configure only warns.
 grep -q '^#define HAVE_LIBUSB 1' include/hamlib/config.h || die "Hamlib did not take libusb"
 make -j "$(getconf _NPROCESSORS_ONLN)" ${link:+"$link"}
@@ -89,6 +96,11 @@ for program in rigctld rigctl; do
 		if grep -aq -e RIG_MODEL_WR -e initrigs._winradio "$out/$program"; then
 			die "WiNRADiO got into $program"
 		fi
+		# What the program does when a guard of target.sh finds a fault, and the
+		# functions of glibc that check what they write.
+		LC_ALL=C readelf -W --dyn-syms "$out/$program" >symbols.txt
+		grep -q ' __stack_chk_fail@' symbols.txt || die "$program was built without the stack protector"
+		grep -q ' __[a-z]*printf_chk@' symbols.txt || die "$program was built without the checked functions of glibc"
 		;;
 	esac
 	bash "$here/needs.sh" "$out/$program" "$target"
