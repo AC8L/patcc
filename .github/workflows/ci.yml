@@ -573,8 +573,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Checks the files as release does before it publishes them. Every full build
-  # does it, so that what a release would lack is found before main.
   # make.bash is how a person builds from source. It builds the carried
   # programs once more, with the same scripts, and keeps them as `carried`
   # does: in a cache, while what they are made from is unchanged. Without the
@@ -651,6 +649,8 @@ jobs:
           ./make.bash --without-hamlib --without-pat --without-xara
           [ "$(carries)" = "" ]
 
+  # Checks the files as release does before it publishes them. Every full build
+  # does it, so that what a release would lack is found before main.
   release-check:
     needs: [changes, build, check]
     if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
