@@ -423,7 +423,7 @@ func TestRefusedWhileRadioDoesNotAnswer(t *testing.T) {
 func TestXaraGoneAfterProbe(t *testing.T) {
 	st := newStation(t, testkit.XaraOptions{})
 	st.start()
-	if v := st.s.Xara(); v.Error != "" {
+	if v := settled(t, st.s); v.Error != "" {
 		t.Fatal(v.Error)
 	}
 	if err := os.Remove(st.xara.Path); err != nil {

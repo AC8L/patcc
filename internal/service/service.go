@@ -22,7 +22,6 @@ import (
 	"github.com/AC8L/patcc/internal/proc"
 	"github.com/AC8L/patcc/internal/serialports"
 	"github.com/AC8L/patcc/internal/store"
-	"github.com/AC8L/patcc/internal/xara"
 )
 
 // Timings are the intervals and limits the service works with.
@@ -37,6 +36,9 @@ type Timings struct {
 	// of the modem. Together they stay under the 15 s after which Pat gives up.
 	ModemPatWait, ModemRigWait, ModemReady time.Duration
 	Modem                                  modem.Timings
+	// XaraAskAgain is how old a failed question to the program xara is when
+	// the view asks again; 0 is the usual time.
+	XaraAskAgain time.Duration
 }
 
 // DefaultTimings are the timings used outside tests.
@@ -119,12 +121,12 @@ type Service struct {
 	saidLacking map[string]bool
 	portsErr    string
 	pat         patState
-	patRun      *patRun    // nil unless patcc runs Pat
-	patChild    *proc.Proc // the newest Pat that patcc started; kept for its output
-	patCarried  bool       // patChild is the Pat that patcc carries
-	// xaraKnown is what the program xara that was last asked told of itself.
-	xaraKnown xara.Program
-	listeners map[modemMode]*modemListener
+	patRun      *patRun     // nil unless patcc runs Pat
+	patChild    *proc.Proc  // the newest Pat that patcc started; kept for its output
+	patCarried  bool        // patChild is the Pat that patcc carries
+	xaraSeen    xaraOutcome // of the last question to the program xara
+	xaraAsking  bool        // the view has a question under way
+	listeners   map[modemMode]*modemListener
 	// saidUnusable is why the log has said that patcc does not listen for a
 	// modem.
 	saidUnusable map[modemMode]string

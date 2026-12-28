@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AC8L/patcc/internal/carried"
 	"github.com/AC8L/patcc/internal/service"
@@ -402,6 +403,134 @@ func TestAudioDevices(t *testing.T) {
 	}
 }
 
+// settled is what Xara says once the program has told of itself, or failed to.
+func settled(t *testing.T, s *service.Service) (v service.XaraView) {
+	t.Helper()
+	for end := time.Now().Add(patience); ; time.Sleep(5 * time.Millisecond) {
+		if v = s.Xara(); !v.Asking {
+			return v
+		}
+		if time.Now().After(end) {
+			t.Fatalf("still asking: %+v", v)
+		}
+	}
+}
+
+// scripted starts a service whose setting names a shell script with this body as
+// xara. runs counts how often the script was asked for its version. write gives
+// the script another body.
+func scripted(t *testing.T, body string, change func(*service.Options)) (s *service.Service, runs func() int, write func(string)) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the program here is a shell script")
+	}
+	path := filepath.Join(t.TempDir(), "xara")
+	write = func(body string) {
+		t.Helper()
+		script := "#!/bin/sh\necho \"$1\" >> \"$0.args\"\n" + body + "\n"
+		if err := os.WriteFile(path+".new", []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(path+".new", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(body)
+	o := testkit.Options(t, testkit.NewHamlib(t, testkit.RigOK).Dir, "")
+	if change != nil {
+		change(&o)
+	}
+	saveStore(t, o, store.File{Settings: store.Settings{XaraBin: path}})
+	runs = func() int {
+		data, _ := os.ReadFile(path + ".args")
+		return strings.Count(string(data), "--version\n")
+	}
+	return testkit.Start(t, o), runs, write
+}
+
+const (
+	goodXara   = `case $1 in --version) echo 'xara 1.3.0';; --help) echo '--drive-max-db';; esac`
+	brokenXara = `echo broken >&2; exit 1`
+)
+
+func TestXaraViewDoesNotWait(t *testing.T) {
+	const delay = 3 * time.Second
+	s, runs, _ := scripted(t, "if [ $1 = --version ]; then sleep 3; fi\n"+goodXara, nil)
+	began := time.Now()
+	for range 3 {
+		v := s.Xara()
+		if !v.Asking || v.Available || v.Error != "" || v.Path != s.Settings().XaraBin {
+			t.Fatalf("view %+v", v)
+		}
+	}
+	if took := time.Since(began); took > delay/2 {
+		t.Fatalf("the view took %v", took)
+	}
+	v := settled(t, s)
+	if v.Version != "1.3.0" || !v.DriveMax {
+		t.Errorf("view %+v", v)
+	}
+	available(t, v)
+	if n := runs(); n != 1 {
+		t.Errorf("asked %d times", n)
+	}
+}
+
+func TestXaraViewRemembersFailure(t *testing.T) {
+	s, runs, write := scripted(t, brokenXara, nil)
+	v := settled(t, s)
+	if v.Available || !strings.Contains(v.Error, "broken") || !strings.Contains(v.Error, "xara_bin") {
+		t.Fatalf("view %+v", v)
+	}
+	for range 20 {
+		if got := s.Xara(); got != v {
+			t.Fatalf("view %+v, want %+v", got, v)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if n := runs(); n != 1 {
+		t.Fatalf("asked %d times", n)
+	}
+
+	// An action asks for itself, and what it learns is what the view shows.
+	_, err := s.AudioDevices()
+	refused(t, err, "invalid", "broken")
+	if n := runs(); n != 2 {
+		t.Errorf("asked %d times", n)
+	}
+	write(goodXara)
+	if _, err := s.AudioDevices(); err != nil {
+		t.Fatal(err)
+	}
+	if v = s.Xara(); v.Asking || v.Version != "1.3.0" {
+		t.Errorf("view %+v", v)
+	}
+}
+
+// A program put right in place is noticed without a restart.
+func TestXaraViewAsksAgainAfterAWhile(t *testing.T) {
+	s, _, write := scripted(t, brokenXara, func(o *service.Options) {
+		o.Timings.XaraAskAgain = 50 * time.Millisecond
+	})
+	if v := settled(t, s); !strings.Contains(v.Error, "broken") {
+		t.Fatalf("view %+v", v)
+	}
+	write(goodXara)
+	for end := time.Now().Add(patience); ; time.Sleep(5 * time.Millisecond) {
+		v := s.Xara()
+		// The old failure stays until there is something newer to show.
+		if v.Asking || v.Version == "" && !strings.Contains(v.Error, "broken") {
+			t.Fatalf("view %+v", v)
+		}
+		if v.Version == "1.3.0" {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatalf("not asked again: %+v", v)
+		}
+	}
+}
+
 // available is what Xara says of a program that was found, which depends on
 // the system the test runs on.
 func available(t *testing.T, v service.XaraView) {
@@ -414,7 +543,7 @@ func available(t *testing.T, v service.XaraView) {
 
 func TestXaraView(t *testing.T) {
 	s, _ := bindService(t)
-	v := s.Xara()
+	v := settled(t, s)
 	if v.Path != s.Settings().XaraBin || v.Version != "1.3.0" || !v.DriveMax || v.Carried {
 		t.Errorf("view %+v", v)
 	}
@@ -427,7 +556,7 @@ func TestXaraView(t *testing.T) {
 	if err := s.UpdateSettings(settings); err != nil {
 		t.Fatal(err)
 	}
-	if v = s.Xara(); v.Path != old.Path || v.Version != "1.2.0" || v.DriveMax {
+	if v = settled(t, s); v.Path != old.Path || v.Version != "1.2.0" || v.DriveMax {
 		t.Errorf("view %+v", v)
 	}
 }
@@ -441,7 +570,7 @@ func TestNoXaraProgram(t *testing.T) {
 	refused(t, s.Bind(newBinding("Dummy", "varahf")), "invalid", "xara_bin", missing)
 	_, err := s.AudioDevices()
 	refused(t, err, "invalid", "xara_bin")
-	if v := s.Xara(); v.Available || v.Path != missing || !strings.Contains(v.Error, "xara_bin") {
+	if v := settled(t, s); v.Available || v.Path != missing || !strings.Contains(v.Error, "xara_bin") {
 		t.Errorf("view %+v", v)
 	}
 
@@ -469,14 +598,14 @@ func TestXaraCarriedAndOnThePath(t *testing.T) {
 		return onPath.Path, nil
 	}
 	s := testkit.Start(t, o)
-	if v := s.Xara(); v.Path != onPath.Path || v.Version != "1.0.0" || v.Carried {
+	if v := settled(t, s); v.Path != onPath.Path || v.Version != "1.0.0" || v.Carried {
 		t.Errorf("on the PATH: %+v", v)
 	}
 	s.Close()
 
 	o.Carried = testkit.Carried(t, []carried.Component{{ID: "xara", Name: "XARA"}}, filepath.Dir(inside.Path))
 	s = testkit.Start(t, o)
-	v := s.Xara()
+	v := settled(t, s)
 	if !v.Carried || v.Version != "1.1.0" || !below(o.StateDir, v.Path) {
 		t.Fatalf("carried: %+v", v)
 	}
@@ -501,7 +630,7 @@ func TestXaraVariableGoesBeforeSetting(t *testing.T) {
 	saveStore(t, o, store.File{Settings: store.Settings{XaraBin: setting.Path}})
 	s := testkit.Start(t, o)
 
-	if v := s.Xara(); v.Path != variable.Path || v.Version != "1.1.0" {
+	if v := settled(t, s); v.Path != variable.Path || v.Version != "1.1.0" {
 		t.Errorf("view %+v", v)
 	}
 	if got := s.SettingsEnv()["PATCC_XARA_BIN"]; got != variable.Path {

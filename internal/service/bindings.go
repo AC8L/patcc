@@ -32,6 +32,9 @@ const (
 
 	// xaraAskLimit is how long a question to the program xara may take.
 	xaraAskLimit = 10 * time.Second
+	// xaraAskAgain is how old a failed question is when the view asks again, so
+	// that a program put right in place is noticed.
+	xaraAskAgain = 30 * time.Second
 )
 
 // modeNames are what Pat's page calls the modes.
@@ -380,21 +383,29 @@ func checkApart(hf, fm int) error {
 	return nil
 }
 
-// xaraProgram is the program xara in use: that of PATCC_XARA_BIN, else of the
-// setting, else the one that patcc carries, else the xara on the PATH. It is
-// asked what it can do once for each path. carried says that it is the one
-// patcc carries. With an error the Program holds the path alone, if there is
-// one. The caller does not hold mu.
-func (s *Service) xaraProgram() (xara.Program, bool, error) {
+// xaraOutcome is what came of the last question to a program xara: what it
+// told of itself, or why it cannot be used.
+type xaraOutcome struct {
+	path    string
+	program xara.Program // without err
+	err     error
+	at      time.Time
+}
+
+// xaraPath is where the program xara in use is: that of PATCC_XARA_BIN, else of
+// the setting, else the one that patcc carries, else the xara on the PATH. from
+// says which of these, and carried that it is the one patcc carries. It runs
+// nothing. The caller does not hold mu.
+func (s *Service) xaraPath() (path, from string, carried bool, err error) {
 	s.mu.Lock()
-	setting, known := s.file.Settings.XaraBin, s.xaraKnown
+	setting := s.file.Settings.XaraBin
 	s.mu.Unlock()
 
 	program := "xara"
 	if runtime.GOOS == "windows" {
 		program += ".exe"
 	}
-	path, from, carried := s.o.Env("PATCC_XARA_BIN"), "of PATCC_XARA_BIN", false
+	path, from = s.o.Env("PATCC_XARA_BIN"), "of PATCC_XARA_BIN"
 	if path == "" {
 		path, from = setting, "of the setting xara_bin"
 	}
@@ -405,41 +416,64 @@ func (s *Service) xaraProgram() (xara.Program, bool, error) {
 	if path == "" {
 		found, err := s.o.LookPath("xara")
 		if err != nil {
-			return xara.Program{}, false, refuse("invalid", "there is no program xara: none is named by "+
+			return "", "", false, refuse("invalid", "there is no program xara: none is named by "+
 				"the setting xara_bin, patcc carries none, and none is on the PATH: %v", err)
 		}
 		path, from = found, "on the PATH"
 	}
+	return path, from, carried, nil
+}
 
-	cannot := func(err error) (xara.Program, bool, error) {
-		return xara.Program{Path: path}, carried, refuse("invalid", "the xara %s cannot be used: %v", from, err)
+// xaraProgram is the program xara in use, as found by xaraPath. It is asked
+// what it can do once for each path, and again after a failure. carried says
+// that it is the one patcc carries. With an error the Program holds the path
+// alone, if there is one. It may take seconds. The caller does not hold mu.
+func (s *Service) xaraProgram() (xara.Program, bool, error) {
+	return s.askXara(time.Time{})
+}
+
+// askXara is xaraProgram. With since set, a failure that was learnt after it is
+// answer enough.
+func (s *Service) askXara(since time.Time) (xara.Program, bool, error) {
+	path, from, carried, err := s.xaraPath()
+	if err != nil {
+		return xara.Program{}, false, err
 	}
+	// remember keeps the outcome for the view.
+	remember := func(program xara.Program, err error) (xara.Program, bool, error) {
+		if err != nil {
+			program = xara.Program{Path: path}
+			err = refuse("invalid", "the xara %s cannot be used: %v", from, err)
+		}
+		s.mu.Lock()
+		s.xaraSeen = xaraOutcome{path: path, program: program, err: err, at: time.Now()}
+		s.mu.Unlock()
+		return program, carried, err
+	}
+	// answered is the outcome that is there, if it will do.
+	answered := func() (xaraOutcome, bool) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		o := s.xaraSeen
+		return o, o.path == path && (o.err == nil || !since.IsZero() && o.at.After(since))
+	}
+
 	if carried {
 		if err := s.checkUnpacked(xaraComponent); err != nil {
-			return cannot(err)
+			return remember(xara.Program{}, err)
 		}
 	}
-	if known.Path == path {
-		return known, carried, nil
+	if o, ok := answered(); ok {
+		return o.program, carried, o.err
 	}
 	s.asking.Lock()
 	defer s.asking.Unlock()
-	s.mu.Lock()
-	known = s.xaraKnown
-	s.mu.Unlock()
-	if known.Path == path { // another caller has asked meanwhile
-		return known, carried, nil
+	if o, ok := answered(); ok { // another caller has asked meanwhile
+		return o.program, carried, o.err
 	}
 	ctx, cancel := context.WithTimeout(s.bg, xaraAskLimit)
 	defer cancel()
-	asked, err := xara.Probe(ctx, path)
-	if err != nil {
-		return cannot(err)
-	}
-	s.mu.Lock()
-	s.xaraKnown = asked
-	s.mu.Unlock()
-	return asked, carried, nil
+	return remember(xara.Probe(ctx, path))
 }
 
 // AudioDevices are the sound devices that xara lists now.
@@ -473,20 +507,49 @@ type XaraView struct {
 	Carried  bool   `json:"carried"`
 	// Available: a program was found and this system has an audio system for it.
 	Available bool   `json:"available"`
-	Error     string `json:"error"` // why not, in plain words
+	Error     string `json:"error"`  // why not, in plain words
+	Asking    bool   `json:"asking"` // the program has not told of itself yet
 }
 
-// Xara describes the program xara in use.
+// Xara describes the program xara in use, as the last question to it found it.
+// It waits for nothing: a program of which nothing is known yet, or whose
+// failure is old, is asked in the background.
 func (s *Service) Xara() XaraView {
-	program, carried, err := s.xaraProgram()
-	v := XaraView{Path: program.Path, Version: program.Version, DriveMax: program.DriveMax, Carried: carried}
+	var v XaraView
+	path, _, carried, err := s.xaraPath()
+	if err == nil {
+		again := cmp.Or(s.o.Timings.XaraAskAgain, xaraAskAgain)
+		s.mu.Lock()
+		o := s.xaraSeen
+		known := o.path == path
+		if (!known || o.err != nil && time.Since(o.at) > again) && !s.xaraAsking && !s.closed {
+			s.xaraAsking = true
+			s.wg.Add(1)
+			go s.askForView()
+		}
+		s.mu.Unlock()
+		v.Path, v.Carried, v.Asking = path, carried, !known
+		if known {
+			v.Version, v.DriveMax, err = o.program.Version, o.program.DriveMax, o.err
+		}
+	}
 	switch _, has := xara.AudioSystem(runtime.GOOS); {
 	case err != nil:
 		v.Error = err.Error()
+	case v.Asking:
 	case !has:
 		v.Error = fmt.Sprintf("XARA has no sound system on this computer's operating system (%s)", runtime.GOOS)
 	default:
 		v.Available = true
 	}
 	return v
+}
+
+// askForView asks the program xara for Xara, which does not wait for it.
+func (s *Service) askForView() {
+	defer s.wg.Done()
+	s.askXara(time.Now())
+	s.mu.Lock()
+	s.xaraAsking = false
+	s.mu.Unlock()
 }

@@ -303,12 +303,13 @@ func devices(all []xara.Device) []device {
 }
 
 func (s server) audio(w http.ResponseWriter, _ *http.Request) {
+	d, err := s.svc.AudioDevices()
 	// On a system without an audio system for XARA there is nothing to list.
-	if x := s.svc.Xara(); !x.Available {
+	// The program has just been asked, so the view can have no other reason.
+	if x := s.svc.Xara(); err == nil && !x.Available && !x.Asking {
 		writeError(w, statusOf["invalid"], "invalid", x.Error)
 		return
 	}
-	d, err := s.svc.AudioDevices()
 	answer(w, http.StatusOK, struct {
 		Capture  []device `json:"capture"`
 		Playback []device `json:"playback"`

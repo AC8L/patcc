@@ -3,6 +3,8 @@ package httpapi_test
 import (
 	"encoding/json"
 	"net/url"
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -226,9 +228,11 @@ func TestStopNeedsConfirmInSession(t *testing.T) {
 
 func TestStateHoldsBindings(t *testing.T) {
 	a := newXaraAPI(t)
+	eventually(t, func() bool { return !a.modems().Xara.Asking })
 	data := a.into(200, "GET", "/api/state", "", nil)
 	for _, want := range []string{`"bindings":[]`, `"pat_entries":[]`, `"drive_max":true`, `"carried":false`,
-		`"available":true`, `"version":"1.3.0"`} {
+		`"available":true`, `"asking":false`,
+		`"version":"1.3.0"`} {
 		if !strings.Contains(data, want) {
 			t.Errorf("no %s in %s", want, data)
 		}
@@ -242,6 +246,30 @@ func TestStateHoldsBindings(t *testing.T) {
 	}
 	if !slices.Equal(modes, []string{"varahf", "varafm"}) || len(m.PatEntries) != 2 || m.Xara.Path == "" || m.Xara.Error != "" {
 		t.Errorf("state %+v", m)
+	}
+}
+
+// A state request waits for nothing, also not for a program xara that is slow to
+// tell of itself.
+func TestStateDoesNotWaitForXara(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the program here is a shell script")
+	}
+	slow := filepath.Join(t.TempDir(), "xara")
+	script := "#!/bin/sh\ncase $1 in --version) sleep 5; echo 'xara 1.3.0';; esac\n"
+	if err := os.WriteFile(slow, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a := newAPI(t, testkit.RigOK, `{}`, func(o *service.Options) {
+		o.LookPath = func(string) (string, error) { return slow, nil }
+	})
+	began := time.Now()
+	data := a.into(200, "GET", "/api/state", "", nil)
+	if took := time.Since(began); took > 2*time.Second {
+		t.Errorf("the state took %v", took)
+	}
+	if !strings.Contains(data, `"asking":true`) {
+		t.Errorf("no asking in %s", data)
 	}
 }
 
