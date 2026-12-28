@@ -181,8 +181,9 @@ patcc takes the first of these that there is:
 4. The `xara` on the PATH.
 
 patcc starts it with the options of XARA 1.3.0, and asks it for its version and whether it knows
-`--drive-max-db`. When it finds none that it can use, the section says why in place of **Add a binding**. To go
-back, blank the setting, as with `--xara-bin ""`.
+`--drive-max-db`. It asks only while there is a binding, or when you open the form of one or list the sound
+devices; before that the page shows where the program is, without a version. When it finds none that it can use,
+the section says why in place of **Add a binding**. To go back, blank the setting, as with `--xara-bin ""`.
 
 ## What patcc carries
 

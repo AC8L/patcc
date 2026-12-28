@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -433,13 +434,13 @@ func TestBindStopsAModemStartedMeanwhile(t *testing.T) {
 	st.o.LogOut = &atLine{"changed by the operator", func() {
 		go func() {
 			defer close(dialed)
-			pat, _ = fakepat.DialVara(st.hf, "varahf", "N0CALL", patience)
+			for err := error(syscall.ECONNREFUSED); errors.Is(err, syscall.ECONNREFUSED); { // until patcc listens
+				pat, err = fakepat.DialVara(st.hf, "varahf", "N0CALL", patience)
+			}
 		}()
 		st.until("starting", func() bool { return st.view("varahf", "Test").State == "starting" })
 	}}
 	st.start()
-	st.until("listening", func() bool { return accepts(st.hf) })
-	st.untilState("varahf", "Test", "idle")
 	in := newBinding("Test", "varahf")
 	in.Drive = text("-7")
 	bind(t, st.s, in)
@@ -465,6 +466,24 @@ func TestAudioDevices(t *testing.T) {
 	if !slices.Equal(got.Capture, want) || len(got.Playback) != 2 || got.Playback[0] != (xara.Device{ID: usbOut, Name: usbOutName}) {
 		t.Errorf("devices %+v", got)
 	}
+}
+
+// saveBound stores these settings with a radio that has a binding, so that patcc
+// asks the program xara about itself. The address of the binding's mode cannot be
+// used, so there is no listener, which would ask as well.
+func saveBound(t *testing.T, o *service.Options, settings store.Settings) {
+	t.Helper()
+	env := o.Env
+	o.Env = func(name string) string {
+		if name == "PATCC_XARA_HF_ADDR" {
+			return "127.0.0.1:65535"
+		}
+		return env(name)
+	}
+	r := dummyRadio(t)
+	r.On = false
+	b := store.Binding{Modem: "xara", Mode: "varahf", Radio: r.Name, Capture: qmxIn, Playback: usbOut}
+	saveStore(t, *o, store.File{Settings: settings, Radios: []store.Radio{r}, Bindings: []store.Binding{b}})
 }
 
 // settled is what Xara says once the program has told of itself, or failed to.
@@ -504,7 +523,7 @@ func scripted(t *testing.T, body string, change func(*service.Options)) (s *serv
 	if change != nil {
 		change(&o)
 	}
-	saveStore(t, o, store.File{Settings: store.Settings{XaraBin: path}})
+	saveBound(t, &o, store.Settings{XaraBin: path})
 	runs = func() int {
 		data, _ := os.ReadFile(path + ".args")
 		return strings.Count(string(data), "--version\n")
@@ -605,8 +624,84 @@ func available(t *testing.T, v service.XaraView) {
 	}
 }
 
+// Without a binding nothing of xara runs because somebody looks, and the view has
+// what can be known without that.
+func TestXaraIsAskedOnlyWithABinding(t *testing.T) {
+	st := newStation(t, testkit.XaraOptions{})
+	st.file.Bindings = nil
+	st.start()
+	look := func(want service.XaraView) {
+		t.Helper()
+		for range 20 {
+			if v := st.s.Xara(); v != want {
+				t.Fatalf("view %+v, want %+v", v, want)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	look(service.XaraView{Path: st.xara.Path, Available: true})
+	if asked := st.xara.Asked(t); len(asked) != 0 {
+		t.Fatalf("asked %q", asked)
+	}
+
+	bind(t, st.s, newBinding("Test", "varahf"))
+	known := service.XaraView{Path: st.xara.Path, Version: "1.3.0", DriveMax: true, Available: true}
+	if v := settled(t, st.s); v != known {
+		t.Errorf("view with a binding %+v", v)
+	}
+	if err := st.s.Unbind("xara", "varahf", "Test", true); err != nil {
+		t.Fatal(err)
+	}
+	asked := len(st.xara.Asked(t))
+	look(known) // what it has told stays
+	if n := len(st.xara.Asked(t)); n != asked {
+		t.Errorf("asked %d times more", n-asked)
+	}
+	// Nor is another program asked.
+	other := testkit.NewXara(t, testkit.XaraOptions{Version: "1.2.0"})
+	settings := st.s.Settings()
+	settings.XaraBin = other.Path
+	if err := st.s.UpdateSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	look(service.XaraView{Path: other.Path, Available: true})
+	if asked := other.Asked(t); len(asked) != 0 {
+		t.Errorf("the other was asked %q", asked)
+	}
+}
+
+// Without a binding only an act of the operator's asks. What failed then is told
+// there and does not stay: nothing would ask again, and the page would offer no
+// binding with a program that was put right since.
+func TestXaraFailureIsNotKeptWithoutABinding(t *testing.T) {
+	s, runs, write := scripted(t, brokenXara, nil)
+	if err := s.Unbind("xara", "varahf", "Dummy", true); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.AudioDevices()
+	refused(t, err, "invalid", "broken")
+	refused(t, s.Bind(newBinding("Dummy", "varahf")), "invalid", "broken")
+	asked := runs()
+	v := s.Xara()
+	if v.Asking || v.Version != "" || v.Path != s.Settings().XaraBin {
+		t.Errorf("view %+v", v)
+	}
+	available(t, v)
+	if n := runs(); n != asked {
+		t.Errorf("asked %d times more", n-asked)
+	}
+	write(goodXara)
+	if _, err := s.AudioDevices(); err != nil {
+		t.Fatal(err)
+	}
+	if v := s.Xara(); v.Version != "1.3.0" || !v.DriveMax { // for the form
+		t.Errorf("view %+v", v)
+	}
+}
+
 func TestXaraView(t *testing.T) {
 	s, _ := bindService(t)
+	bind(t, s, newBinding("Dummy", "varahf"))
 	v := settled(t, s)
 	if v.Path != s.Settings().XaraBin || v.Version != "1.3.0" || !v.DriveMax || v.Carried {
 		t.Errorf("view %+v", v)
@@ -661,6 +756,7 @@ func TestXaraCarriedAndOnThePath(t *testing.T) {
 		}
 		return onPath.Path, nil
 	}
+	saveBound(t, &o, store.Settings{})
 	s := testkit.Start(t, o)
 	if v := settled(t, s); v.Path != onPath.Path || v.Version != "1.0.0" || v.Carried {
 		t.Errorf("on the PATH: %+v", v)
@@ -691,7 +787,7 @@ func TestXaraVariableGoesBeforeSetting(t *testing.T) {
 		}
 		return env(name)
 	}
-	saveStore(t, o, store.File{Settings: store.Settings{XaraBin: setting.Path}})
+	saveBound(t, &o, store.Settings{XaraBin: setting.Path})
 	s := testkit.Start(t, o)
 
 	if v := settled(t, s); v.Path != variable.Path || v.Version != "1.1.0" {

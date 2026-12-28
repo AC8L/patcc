@@ -66,10 +66,12 @@ function renderXara() {
   if (x.asking) {
     setText(line, 'XARA: asking…');
   } else if (x.available) {
+    // Without a binding xara is not asked for its version.
+    const name = ['XARA', x.version].filter(Boolean).join(' ');
     const carried = state.components.find((c) => c.id === 'xara');
     setText(line, x.carried
-      ? [`XARA ${x.version}`, carried && carried.note, 'carried by patcc'].filter(Boolean).join(', ')
-      : `XARA ${x.version} at ${x.path}`);
+      ? [name, carried && carried.note, 'carried by patcc'].filter(Boolean).join(', ')
+      : `${name} at ${x.path}`);
   }
   setClass(line, x.asking ? 'text-muted' : '');
   show(line, x.asking || x.available);
@@ -341,6 +343,9 @@ class BindingForm {
     }
     this.renderDevices();
     note(this.is.error, this.listError);
+    // The list came from the program xara, which has told of itself with that.
+    // Before the first binding nothing else asks it, and the drive depends on it.
+    refresh();
   }
 
   // renderDevices fills both lists. A stored device stays chosen, also when the
@@ -392,7 +397,7 @@ class BindingForm {
   // chosen radio starts, until the operator types one, and says what it may be.
   renderDrive(name) {
     const radio = state.radios.find((r) => r.name === name);
-    const { available, drive_max: knows } = state.xara;
+    const { version, drive_max: knows } = state.xara;
     if (!this.binding && !this.driveEdited) {
       // A xara without --drive-max-db starts at its own level.
       const start = radio && knows ? radio.drive_start : '';
@@ -401,7 +406,7 @@ class BindingForm {
     let text = "Blank: XARA's own, -5.";
     if (radio && radio.drive_most > 0) {
       text += ` This radio may go up to ${radio.drive_most}.`;
-      if (available && !knows) {
+      if (version && !knows) { // without a version it has not been asked yet
         text += ' The xara in use does not know --drive-max-db, so it cannot be driven above 0.';
       }
     } else if (radio) {

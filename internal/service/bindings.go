@@ -431,6 +431,11 @@ func (s *Service) xaraPath() (path, from string, carried bool, err error) {
 	return path, from, carried, nil
 }
 
+// unusableXara says why the xara from there, as xaraPath has it, cannot be used.
+func unusableXara(from string, err error) error {
+	return refuse("invalid", "the xara %s cannot be used: %v", from, err)
+}
+
 // xaraProgram is the program xara in use, as found by xaraPath. It is asked
 // what it can do once for each path, and again after a failure. carried says
 // that it is the one patcc carries. With an error the Program holds the path
@@ -450,7 +455,7 @@ func (s *Service) askXara(since time.Time) (xara.Program, bool, error) {
 	remember := func(program xara.Program, err error) (xara.Program, bool, error) {
 		if err != nil {
 			program = xara.Program{Path: path}
-			err = refuse("invalid", "the xara %s cannot be used: %v", from, err)
+			err = unusableXara(from, err)
 		}
 		s.mu.Lock()
 		s.xaraSeen = xaraOutcome{path: path, program: program, err: err, at: time.Now()}
@@ -512,7 +517,8 @@ type XaraView struct {
 	Version  string `json:"version"`
 	DriveMax bool   `json:"drive_max"`
 	Carried  bool   `json:"carried"`
-	// Available: a program was found and this system has an audio system for it.
+	// Available: a program was found, which without a binding means only that the
+	// file is there, and this system has an audio system for it.
 	Available bool   `json:"available"`
 	Error     string `json:"error"`  // why not, in plain words
 	Asking    bool   `json:"asking"` // the program has not told of itself yet
@@ -520,24 +526,36 @@ type XaraView struct {
 
 // Xara describes the program xara in use, as the last question to it found it.
 // It waits for nothing: a program of which nothing is known yet, or whose
-// failure is old, is asked in the background.
+// failure is old, is asked in the background. That is so only while there is a
+// binding. An operator who has none may not want what is there under the name
+// xara to run, so then the view has the version only if an act of the operator's
+// has asked. A failure of such an act is not kept, as nothing would ask again.
 func (s *Service) Xara() XaraView {
 	var v XaraView
-	path, _, carried, err := s.xaraPath()
+	path, from, carried, err := s.xaraPath()
 	if err == nil {
 		again := cmp.Or(s.o.Timings.XaraAskAgain, xaraAskAgain)
 		s.mu.Lock()
 		o := s.xaraSeen
-		known := o.path == path
-		if (!known || o.err != nil && time.Since(o.at) > again) && !s.xaraAsking && !s.closed {
+		bound := len(s.file.Bindings) > 0
+		known := o.path == path && (bound || o.err == nil)
+		if bound && (!known || o.err != nil && time.Since(o.at) > again) && !s.xaraAsking && !s.closed {
 			s.xaraAsking = true
 			s.wg.Add(1)
 			go s.askForView()
 		}
 		s.mu.Unlock()
-		v.Path, v.Carried, v.Asking = path, carried, !known
+		v.Path, v.Carried, v.Asking = path, carried, bound && !known
 		if known {
 			v.Version, v.DriveMax, err = o.program.Version, o.program.DriveMax, o.err
+		} else if !bound {
+			if _, missing := exec.LookPath(path); missing != nil { // it runs nothing
+				var named *exec.Error
+				if errors.As(missing, &named) {
+					missing = named.Err // which names the file too
+				}
+				err = unusableXara(from, missing)
+			}
 		}
 	}
 	switch _, has := xara.AudioSystem(runtime.GOOS); {

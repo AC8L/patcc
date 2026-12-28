@@ -13,6 +13,7 @@ import (
 
 	"github.com/AC8L/patcc/internal/fakepat"
 	"github.com/AC8L/patcc/internal/service"
+	"github.com/AC8L/patcc/internal/store"
 	"github.com/AC8L/patcc/internal/testkit"
 	"github.com/AC8L/patcc/internal/xara"
 )
@@ -256,16 +257,20 @@ func TestStopNeedsConfirmInSession(t *testing.T) {
 
 func TestStateHoldsBindings(t *testing.T) {
 	a := newXaraAPI(t)
-	eventually(t, func() bool { return !a.modems().Xara.Asking })
-	data := a.into(200, "GET", "/api/state", "", nil)
-	for _, want := range []string{`"bindings":[]`, `"pat_entries":[]`, `"drive_max":true`, `"carried":false`,
-		`"available":true`, `"asking":false`,
-		`"version":"1.3.0"`} {
-		if !strings.Contains(data, want) {
-			t.Errorf("no %s in %s", want, data)
+	state := func(wants ...string) {
+		t.Helper()
+		data := a.into(200, "GET", "/api/state", "", nil)
+		for _, want := range wants {
+			if !strings.Contains(data, want) {
+				t.Errorf("no %s in %s", want, data)
+			}
 		}
 	}
+	// Without a binding xara is not asked for its version.
+	state(`"bindings":[]`, `"pat_entries":[]`, `"version":"","drive_max":false,"carried":false,"available":true,"error":"","asking":false`)
 	a.into(201, "POST", "/api/bindings", newBody("varahf", radioName), nil)
+	eventually(t, func() bool { return !a.modems().Xara.Asking })
+	state(`"version":"1.3.0","drive_max":true,"carried":false,"available":true,"error":"","asking":false`)
 	a.into(201, "POST", "/api/bindings", newBody("varafm", radioName), nil)
 	m := a.modems()
 	var modes []string
@@ -290,6 +295,13 @@ func TestStateDoesNotWaitForXara(t *testing.T) {
 	}
 	a := newAPI(t, testkit.RigOK, `{}`, func(o *service.Options) {
 		o.LookPath = func(string) (string, error) { return slow, nil }
+		file := store.File{
+			Radios:   []store.Radio{{Name: "D", Kind: "serial", Model: 1, Keying: "cat", TCPPort: testkit.FreePort(t)}},
+			Bindings: []store.Binding{{Modem: "xara", Mode: "varahf", Radio: "D", Capture: capture, Playback: playback}},
+		}
+		if err := store.Save(o.ConfigDir, file); err != nil {
+			t.Fatal(err)
+		}
 	})
 	began := time.Now()
 	data := a.into(200, "GET", "/api/state", "", nil)
