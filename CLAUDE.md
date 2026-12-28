@@ -91,7 +91,7 @@ comment at the top of each says how it is used and how it fails:
 | `needs.sh` | Fails if a program needs more than the oldest system it is for has, or if one for Windows lacks a protection |
 | `check-armv6.sh` | Shows that the 32-bit Raspberry Pi programs ran on the first Pi's processor |
 | `notices.sh` | Writes `THIRD-PARTY.md` and `licenses/` of an archive, from the manifest and what `modules.sh` found in patcc |
-| `check-release.sh` | Fails if a release lacks a platform of `third_party/platforms.txt` or an archive's licence texts |
+| `check-release.sh` | Fails if a release lacks a platform of `third_party/platforms.txt` or an archive's licence texts, or if a manifest lacks a program that the list has for its platform or has one that it does not |
 
 **WiNRADiO receivers.** The carried Hamlibs lack some models that Hamlib has. On Linux WR-1000, WR-1500, WR-1550,
 WR-3100, WR-3150, WR-3500, WR-3700 and WR-G313 are left out, because the licence of a file for their Linux driver
@@ -154,12 +154,14 @@ The full build has these jobs. `carried`, `build` and `check` run once for each 
 
 - `test`: the tests on macOS, Linux and Windows
 - `carried`: builds the third-party programs, or takes them from the cache while the list, the licence texts and
-  `scripts/carried/` are unchanged
+  `scripts/carried/` are unchanged. When it builds XARA it runs XARA's own tests, on the systems whose build machine
+  can run the program: Linux x86-64, Raspberry Pi 64-bit and macOS on Apple silicon
 - `build`: places the carried programs inside patcc, and packs the archive with `THIRD-PARTY.md` and `licenses/`
-- `check`: runs the carried programs from the packed archive with `patcc carried-check`, and `needs.sh` on each
+- `check`: runs the carried programs from the packed archive with `patcc carried-check`, and `needs.sh` on each. On
+  Linux x86-64 and Raspberry Pi 64-bit the system is a Debian 11 with libasound2, which XARA needs, and nothing else
 - `release-check`: runs `check-release.sh` on all archives, as `release` does
 - `make`: runs `./make.bash` on Linux and on macOS, as a person who builds from source does, and on Linux with
-  each option too
+  each option (`--without-pat`, `--without-hamlib`, `--without-xara`) and with all three too
 
 A draft build's archives stay with the run for 7 days. Its program says `<VERSION>-draft.<run number>`, a release's
 says `<VERSION>`, and one built with `go build` on your own computer says `<VERSION>-dev`.

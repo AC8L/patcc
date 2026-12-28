@@ -12,11 +12,19 @@
 #
 #   - when the manifests are not one for each platform of
 #     third_party/platforms.txt,
+#   - when a manifest lacks a program that third_party/components.json has for
+#     its platform, or has one that the list does not have for it. This is about
+#     the programs that the list names platforms for, as XARA. A manifest that
+#     lacks one comes from programs that were built before it was in the list,
 #   - when the archive for a manifest's platform is not there once, or lacks
-#     THIRD-PARTY.md or the licence text of a component,
+#     THIRD-PARTY.md or the licence text of a component, or for Rust's standard
+#     library the Rust project's list of what is in it,
 #   - when it lacks a licence text for patcc itself: that of the Go that built
 #     it, those of its page, or one that its THIRD-PARTY.md names,
 #   - when an archive has no manifest.
+#
+# For each archive it prints how many components are in it, and with which of
+# those programs it is and without which.
 #
 # Needs jq, tar, and unzip for the archives for Windows.
 
@@ -30,7 +38,8 @@ say() { echo "check-release.sh: $*" >&2; }
 }
 files=$1
 shift
-platforms=$(cd "$(dirname "$0")" && pwd)/../../third_party/platforms.txt
+third_party=$(cd "$(dirname "$0")" && pwd)/../../third_party
+platforms=$third_party/platforms.txt
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -42,6 +51,11 @@ missing() {
 	failed=1
 }
 
+# The programs that are not built for every platform. A source with "inside" is
+# a part of a program and not one itself.
+jq -r '.sources[] | select(.inside == null and .platforms != null) | .id' \
+	"$third_party/components.json" >"$work/programs"
+
 for manifest in "$@"; do
 	if ! platform=$(jq -er 'select(.components | length > 0) | .platform' "$manifest") ||
 		! jq -r '.components[].id' "$manifest" >"$work/ids"; then
@@ -50,6 +64,19 @@ for manifest in "$@"; do
 	fi
 
 	echo "$platform" >>"$work/platforms"
+
+	programs=
+	while IFS= read -r id; do
+		wanted=$(jq -r --arg id "$id" --arg platform "$platform" \
+			'.sources[] | select(.id == $id) | .platforms | index($platform) != null' "$third_party/components.json")
+		if grep -qxF "$id" "$work/ids"; then
+			programs="$programs, with $id"
+			[ "$wanted" = true ] || missing "$platform has $id, which the list does not have for it"
+		else
+			programs="$programs, without $id"
+			[ "$wanted" = false ] || missing "$platform lacks $id, which the list has for it"
+		fi
+	done <"$work/programs"
 
 	archive=
 	count=0
@@ -87,12 +114,13 @@ for manifest in "$@"; do
 	[ "$platform" != windows/386 ] || library=go-legacy-win7
 	{
 		printf 'licenses/patcc/%s\n' "$library.txt" page/PAT-LICENSE page/PAT-WEB-LICENSES.md
+		if grep -qxF rust-standard-library "$work/ids"; then echo licenses/rust/COPYRIGHT-library.html; fi
 		grep -o '](licenses/patcc/[^)]*)' "$work/notices" | sed 's/^](//; s/)$//' || true
 	} | LC_ALL=C sort -u >"$work/texts"
 	while IFS= read -r text; do
 		grep -qxF "$text" "$work/inside" || missing "$name lacks $text"
 	done <"$work/texts"
-	echo "$name: $(grep -c . "$work/ids") components"
+	echo "$name: $(grep -c . "$work/ids") components$programs"
 done
 
 while IFS= read -r platform; do

@@ -222,6 +222,7 @@ jobs:
 
       # The key covers the platform, the name of the system it is built on, the
       # list of sources, the scripts and the licence texts that build.sh reads.
+      # With the scripts it covers the Go and the Rust that they name.
       # It does not cover the commands of the two build steps below, nor what
       # changes under the name of the macOS runner. Only this exact key: there
       # are no restore-keys.
@@ -231,14 +232,18 @@ jobs:
           path: out
           key: carried-${{ matrix.goos }}-${{ matrix.goarch }}-${{ matrix.system }}-${{ hashFiles('third_party/components.json', 'third_party/licenses/**', 'scripts/carried/**') }}
 
+      # XARA's own tests run here, where the machine can run a program for the
+      # platform, and so only when the programs are built and not taken from the
+      # cache. make.bash does not run them (build-xara.sh says why).
       - name: Build the carried programs (Linux and Windows)
         if: matrix.goos != 'darwin' && steps.cache.outputs.cache-hit != 'true'
         env:
           SYSTEM: ${{ matrix.system }}
           TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
+          PATCC_XARA_TESTS: "1"
         run: |
           mkdir -p out
-          docker run --rm -e TARGET \
+          docker run --rm -e TARGET -e PATCC_XARA_TESTS \
             -v "$PWD:/patcc:ro" -v "$PWD/out:/out" "$SYSTEM" bash -c \
             'cd /patcc/scripts/carried && bash prepare.sh "$TARGET" && bash build.sh "$TARGET" /out'
 
@@ -246,6 +251,7 @@ jobs:
         if: matrix.goos == 'darwin' && steps.cache.outputs.cache-hit != 'true'
         env:
           TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
+          PATCC_XARA_TESTS: "1"
         run: |
           bash scripts/carried/prepare.sh "$TARGET"
           bash scripts/carried/build.sh "$TARGET" out
@@ -379,9 +385,11 @@ jobs:
           retention-days: 7
 
   # Runs the carried programs from the packed archive. On Linux that is on a
-  # system as old as the oldest they must start on, with nothing installed. No
-  # runner has the processor of the first Raspberry Pi, so qemu plays the one
-  # that cpu names; the runner is a fixed one because of its version of qemu.
+  # system as old as the oldest they must start on. It has ALSA's library,
+  # libasound2, which an operator must have there for XARA, and nothing else;
+  # the 32-bit one for the Raspberry Pi has not even that. No runner has the
+  # processor of the first Raspberry Pi, so qemu plays the one that cpu names;
+  # the runner is a fixed one because of its version of qemu.
   # There is no runner with macOS 12, so on macOS the programs run on the
   # runner's own macOS, and that they start on 12 rests on what needs.sh reads
   # in them. Those for Intel run under Rosetta. There is no runner with
@@ -460,11 +468,24 @@ jobs:
           mkdir -m 1777 system/tmp
           sudo tar -C system --owner 0 --group 0 -c . | docker import --platform "$TARGET" - "$SYSTEM"
 
+      # The programs then run without the network, so what the system must have
+      # is installed before, and the system kept as an image.
+      - name: Set up a Debian 11 with ALSA's library
+        if: matrix.goos == 'linux' && !matrix.cpu
+        env:
+          SYSTEM: ${{ matrix.system }}
+          TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
+        run: |
+          docker run --name to-run --platform "$TARGET" -v "$PWD:/patcc:ro" "$SYSTEM" \
+            bash /patcc/scripts/carried/prepare.sh --to-run "$TARGET"
+          docker commit to-run debian-to-run:11
+          docker rm to-run
+
       # qemu reads QEMU_CPU; elsewhere it is empty and nothing does.
       - name: Run the carried programs (Linux)
         if: matrix.goos == 'linux'
         env:
-          SYSTEM: ${{ matrix.system }}
+          SYSTEM: ${{ matrix.cpu && matrix.system || 'debian-to-run:11' }}
           TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
           QEMU_CPU: ${{ matrix.cpu }}
         run: |
@@ -527,7 +548,9 @@ jobs:
         run: bash scripts/carried/check-armv6.sh "$SYSTEM" patcc components.json
 
       # The files that patcc carries are these files, so what is true of
-      # these is true of those. The jq of Windows ends its lines with CR LF.
+      # these is true of those. The folder of a file is the program that it
+      # belongs to: XARA may load libraries that no other may. The jq of Windows
+      # ends its lines with CR LF.
       - name: Check what the carried programs need
         env:
           TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
@@ -538,7 +561,7 @@ jobs:
           (cd out && "${sum[@]}" -c ../files.txt)
           while read -r _ path; do
             echo "$path"
-            bash scripts/carried/needs.sh "out/$path" "$TARGET"
+            bash scripts/carried/needs.sh "out/$path" "$TARGET" "${path%%/*}"
           done < files.txt
 
       # What this patcc says it carries. The release is checked against it.
@@ -553,7 +576,8 @@ jobs:
   # does it, so that what a release would lack is found before main.
   # make.bash is how a person builds from source. It builds the carried
   # programs once more, with the same scripts, and keeps them as `carried`
-  # does: in a cache, while what they are made from is unchanged.
+  # does: in a cache, while what they are made from is unchanged. Without the
+  # cache it builds XARA three times on Linux.
   make:
     name: make.bash (${{ matrix.name }})
     needs: changes
@@ -589,13 +613,22 @@ jobs:
         if: runner.os == 'macOS'
         run: bash scripts/carried/prepare.sh darwin/arm64
 
+      # XARA needs it to start, and make.bash runs what it built.
+      - name: Install ALSA's library if it is missing (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          if ! ldconfig -p | grep -F libasound.so.2; then
+            sudo apt-get update
+            sudo apt-get install -y libasound2t64
+          fi
+
       - name: All in one
         run: |
           ./make.bash
           ./patcc components
           ids=$(./patcc components --json | jq -r '[.components[] | select(.inside == null) | .id] | join(" ")')
           echo "carries: $ids"
-          [ "$ids" = "hamlib hamlib-tx500mp pat" ]
+          [ "$ids" = "hamlib hamlib-tx500mp pat xara" ]
           ./patcc components --json | jq -e 'all(.components[]; .built_by != "patcc\u0027s build service")'
 
       - name: A second run builds no program again
@@ -604,15 +637,17 @@ jobs:
           cat said.txt
           grep -q 'built already' said.txt
 
-      - name: Without Pat, without Hamlib, without both
+      - name: Without Pat, without Hamlib, without XARA, without all three
         if: runner.os == 'Linux'
         run: |
           carries() { ./patcc components --json | jq -r '[.components[] | select(.inside == null) | .id] | join(" ")'; }
           ./make.bash --without-pat
-          [ "$(carries)" = "hamlib hamlib-tx500mp" ]
+          [ "$(carries)" = "hamlib hamlib-tx500mp xara" ]
           ./make.bash --without-hamlib
-          [ "$(carries)" = "pat" ]
-          ./make.bash --without-hamlib --without-pat
+          [ "$(carries)" = "pat xara" ]
+          ./make.bash --without-xara
+          [ "$(carries)" = "hamlib hamlib-tx500mp pat" ]
+          ./make.bash --without-hamlib --without-pat --without-xara
           [ "$(carries)" = "" ]
 
   release-check:
