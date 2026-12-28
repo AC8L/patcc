@@ -14,9 +14,10 @@ setting changes, change them, the README, `HAMLIB_AND_PAT.md` and the texts of `
 (`internal/cli/helptext.go`) with it. `mandoc -T lint man/*.1` must print nothing.
 
 `scripts/release-notes.md` is the text that every release shows above its files: what the files are, the oldest
-system of each archive, what was not tried, and how to check a download. `scripts/release-notes.sh` puts it after
-the list of changes. Change it when a platform, an oldest system or the contents of an archive change. Links in it
-need full addresses.
+system of each archive, what was not tried, and how to check a download. Its table has a row for every file of a
+release, and the column "Best for" says which computer and system that file is the right one for, and which file
+to take instead where two could serve. `scripts/release-notes.sh` puts it after the list of changes. Change it
+when a platform, a file, an oldest system or the contents of an archive change. Links in it need full addresses.
 
 Documents are placed as in Pat's repo: manual pages in `man/`, and the other documents at the top. `docs/` holds
 no documents, only the README's pictures in `docs/screenshots/`.

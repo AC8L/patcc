@@ -3,15 +3,15 @@
 This release has an archive for each system, named `patcc-<version>-<system>-<processor>.tar.gz`, or `.zip` for
 Windows:
 
-| Archive name ends in | For | Oldest system |
+| Archive name ends in | Best for | Oldest system |
 | --- | --- | --- |
-| `linux-arm64.tar.gz` | Raspberry Pi with a 64-bit system | Raspberry Pi OS 11, or another Linux with glibc 2.31 |
-| `linux-arm.tar.gz` | Raspberry Pi with a 32-bit system, also the first Pi and the Zero | Raspberry Pi OS 11, or another Linux with glibc 2.31 |
-| `linux-amd64.tar.gz` | Linux on an x86-64 computer | Debian 11, or another Linux with glibc 2.31 |
-| `darwin-arm64.tar.gz` | Mac with Apple silicon | macOS 12 |
-| `darwin-amd64.tar.gz` | Mac with an Intel processor | macOS 12 |
-| `windows-amd64.zip` | 64-bit Windows on an x86-64 computer | Windows 10 |
-| `windows-386.zip` | 32-bit Windows | Windows 7 with Service Pack 1 |
+| `linux-arm64.tar.gz` | Linux on a 64-bit Arm computer: a Raspberry Pi with a 64-bit system, or a Linux virtual machine on a Mac with Apple silicon | Raspberry Pi OS 11, Debian 11, or another Linux with glibc 2.31 |
+| `linux-arm.tar.gz` | A Raspberry Pi with a 32-bit system. The only one for the first Pi and the Zero; on a Pi with a 64-bit system take `linux-arm64` | Raspberry Pi OS 11, or another Linux with glibc 2.31 |
+| `linux-amd64.tar.gz` | Linux on a PC or laptop with an Intel or AMD processor (x86-64) | Debian 11, or another Linux with glibc 2.31 |
+| `darwin-arm64.tar.gz` | A Mac with Apple silicon (M1 or later) | macOS 12 |
+| `darwin-amd64.tar.gz` | A Mac with an Intel processor | macOS 12 |
+| `windows-amd64.zip` | Windows 10 or 11 on a PC or laptop with an Intel or AMD processor. The one to take unless the Windows is 32-bit or older than 10 | Windows 10 |
+| `windows-386.zip` | A 32-bit Windows, or a Windows older than 10; see Windows 7 below | Windows 7 with Service Pack 1 |
 
 An archive holds:
 
