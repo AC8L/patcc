@@ -15,14 +15,15 @@ Windows:
 
 An archive holds:
 
-- the program, `patcc` or on Windows `patcc.exe`, with Hamlib and Pat inside it. You need no Go, no Hamlib and no
-  Pat to run it;
+- the program, `patcc` or on Windows `patcc.exe`, with Hamlib and Pat inside it. The five archives for Linux and
+  macOS also have XARA inside, a modem for VARA HF and VARA FM; the two for Windows have none, because XARA has no
+  Windows version. You need no Go, no Hamlib, no Pat and no XARA to run it;
 - `LICENSE`, the licence of patcc itself;
 - `THIRD-PARTY.md`, which names the parts of other projects inside patcc itself, then each program that patcc
   carries and what is inside it, with version, licence and source, and `licenses/`, the licence text of each;
 - the manual pages `man/patcc.1` and `man/patcc-http.1`.
 
-The release holds no copies of the sources of Hamlib, Pat and the libraries in them. `THIRD-PARTY.md` gives, for each,
+The release holds no copies of the sources of Hamlib, Pat, XARA and the libraries in them. `THIRD-PARTY.md` gives, for each,
 the address of exactly the source that it was built from.
 
 **Oldest systems.** The build reads in the file of each carried program which system it asks for: on Linux the newest
@@ -33,6 +34,12 @@ functions are compared. So this finds many faults, but it is no proof that a pro
 them on Debian 11 for the two 64-bit Linux archives, on a pretend first Raspberry Pi (qemu) for the 32-bit one, on
 macOS 26 (those for Intel under Rosetta) and on Windows Server 2022. They have not been run on a real Raspberry Pi,
 macOS 12, Windows 10 or Windows 7.
+
+**XARA** is XaraNext 1.3.0 with one change, which lets a radio such as the QRP Labs QMX+ be driven to full power.
+On Linux it uses the system's sound library, libasound: the package `libasound2`, or `libasound2t64` on newer
+systems such as Debian 13 and Ubuntu 24.04. The build asks the carried XARA only for its version and its help. It
+runs XARA's own tests for the two 64-bit Linux archives and for the Mac with Apple silicon, not for the 32-bit
+Raspberry Pi and the Intel Mac. [XARA.md](https://github.com/AC8L/patcc/blob/main/XARA.md) has the rest.
 
 **Windows 7** can be tried only by hand, as in part 13 of the [checklist](https://github.com/AC8L/patcc/blob/main/CHECKLIST.md), and nobody has done that
 yet. Neither the Go project nor the Pat project supports Windows 7. The 32-bit patcc and its Pat are built with

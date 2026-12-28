@@ -79,8 +79,10 @@ lists no sound devices. Run it on a built patcc on the system it was built for.
 
 **What a full build carries** is in `third_party/components.json`: each source with its exact version, its licence
 and its address, pinned by SHA-256 (an archive) or by commit (git). `third_party/licenses/ID.txt` is the licence text
-of each. Hamlib and Pat are built as they are, without patches. The scripts are in `scripts/carried/`, and the
-comment at the top of each says how it is used and how it fails:
+of each. Hamlib and Pat are built as they are, without patches. XARA, which comes with two more files, its vendor
+archive of crates and a patch, is the one program that is built with a patch. `scripts/carried/rust.json` pins the
+Rust that builds it. The scripts are in `scripts/carried/`, and the comment at the top of each says how it is used
+and how it fails:
 
 | Script | What it does |
 | --- | --- |
@@ -134,7 +136,15 @@ workflow's.
    longer needed. Take it out on purpose, from the list and from the scripts.
 5. Go is named in three places that must agree: the workflow, `scripts/carried/go.json` and `go-legacy-win7` in the
    list. `go test ./third_party` compares them.
-6. A push to a working branch builds none of this. Run the workflow by hand on the branch before it is merged, with
+6. For XARA, the three SHA-256 sums and the one commit of Link705 in its addresses change together. The patch is for
+   one version of XARA, and Link705's `third_party/xara/README.md` says how to make it again. The version in XARA's
+   `.rust-version` must be that of `rust.json`. The table in `crates.sh` is for these versions of the crates, so read
+   the licence of a new one and then change the table. `xara --help` must still name `--drive-max-db`, or
+   `carried-check` fails.
+7. The version of Rust is named in `rust.json` alone. Take each sum from `xz_hash` in the Rust project's
+   `channel-rust-VERSION.toml`, and compare it with the `.sha256` file beside the archive and with the sum of the
+   downloaded archive: all three must agree.
+8. A push to a working branch builds none of this. Run the workflow by hand on the branch before it is merged, with
    `trial_release` ticked to see the release's files too.
 
 ## Builds and releases
@@ -158,7 +168,8 @@ The full build has these jobs. `carried`, `build` and `check` run once for each 
   can run the program: Linux x86-64, Raspberry Pi 64-bit and macOS on Apple silicon
 - `build`: places the carried programs inside patcc, and packs the archive with `THIRD-PARTY.md` and `licenses/`
 - `check`: runs the carried programs from the packed archive with `patcc carried-check`, and `needs.sh` on each. On
-  Linux x86-64 and Raspberry Pi 64-bit the system is a Debian 11 with libasound2, which XARA needs, and nothing else
+  Linux the system has libasound2, which XARA needs, and nothing else: it is a Debian 11, and for the 32-bit
+  Raspberry Pi a Raspberry Pi OS 11, which has libgcc-s1 too
 - `release-check`: runs `check-release.sh` on all archives, as `release` does
 - `make`: runs `./make.bash` on Linux and on macOS, as a person who builds from source does, and on Linux with
   each option (`--without-pat`, `--without-hamlib`, `--without-xara`) and with all three too

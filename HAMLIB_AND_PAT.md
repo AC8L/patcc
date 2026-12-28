@@ -145,3 +145,6 @@ beside the program are not made; `patcc components` names each part with its lic
   - Windows: unpack the Windows build from the Hamlib project's releases, and give its `bin` folder in
     patcc's settings.
 - [Pat](https://github.com/la5nta/pat), for the rig to be added to.
+
+**A patcc that carries no XARA** needs a `xara` program of your own for the XARA modem, on macOS or Linux; see
+[XARA](XARA.md#using-another-xara-program).

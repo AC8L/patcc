@@ -65,21 +65,22 @@ service.
 - On macOS and Linux it binds the XARA modem to a radio, and starts XARA when Pat connects; see
   [Modems](#modems).
 - It is one program, and is meant to be small enough for a Raspberry Pi Zero 2 W. A patcc that carries Hamlib
-  and Pat needs nothing else installed for them; see [Requirements](#requirements).
+  and Pat, and on Linux and macOS XARA, needs nothing else installed for them; see [Requirements](#requirements).
 
 ## Requirements
 
 - macOS, Linux or Windows. Linux includes Raspberry Pi OS on a Raspberry Pi, down to the first Pi and the
   Zero, which the 32-bit archive is for. The text of each [release](https://github.com/AC8L/patcc/releases) says
   which archive is for which system, and the oldest system it is made for.
-- Nothing else for radios and Pat: patcc carries Hamlib and Pat inside.
-- For the XARA modem only: the `xara` program, which patcc does not carry yet, on macOS or Linux.
+- Nothing else for radios and Pat: patcc carries Hamlib and Pat inside, and for Linux and macOS XARA too.
+- For the XARA modem only: macOS or Linux. On Linux the carried [XARA](XARA.md#what-patcc-carries) uses the system's
+  ALSA library, libasound.
 - [Go](https://go.dev/) 1.26 or later, only to build patcc from source.
 
 ## Install and start
 
-All in one: the archive of a release holds patcc with Hamlib and Pat inside it. Nothing else needs to be installed
-for them.
+All in one: the archive of a release holds patcc with Hamlib and Pat inside it, and for Linux and macOS XARA too.
+Nothing else needs to be installed for them, except that XARA on Linux uses the system's libasound.
 
 1. Download the archive for your system from the [releases](https://github.com/AC8L/patcc/releases) and unpack
    it.
