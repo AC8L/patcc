@@ -44,9 +44,9 @@ service.
 ## Requirements
 
 - macOS, Linux or Windows. Linux includes Raspberry Pi OS on a Raspberry Pi, down to the first Pi and the
-  Zero, which the 32-bit archive is for. For the oldest system that each archive is made for, see
-  [Releases](docs/releases.md).
-- Nothing else for a patcc from a [release](docs/releases.md): it carries Hamlib and Pat inside.
+  Zero, which the 32-bit archive is for. The text of each [release](https://github.com/AC8L/patcc/releases) says
+  which archive is for which system, and the oldest system it is made for.
+- Nothing else for a patcc from a release: it carries Hamlib and Pat inside.
 - [Go](https://go.dev/) 1.26 or later, only to build patcc from source; see [Build and start](#build-and-start)
   for what such a patcc needs besides.
 

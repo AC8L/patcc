@@ -11,8 +11,10 @@ The manual for operators is the two pages in `man/`, `patcc.1` and `patcc-http.1
 setting changes, change them, the README and the texts of `patcc help` (`internal/cli/helptext.go`) with it.
 `mandoc -T lint man/*.1` must print nothing.
 
-`docs/releases.md` tells operators what a release holds, the oldest system of each archive, and how to check a
-download. Change it when a platform, an oldest system or the contents of an archive change.
+`scripts/release-notes.md` is the text that every release shows above its files: what the files are, the oldest
+system of each archive, what was not tried, and how to check a download. `scripts/release-notes.sh` puts it after
+the list of changes. Change it when a platform, an oldest system or the contents of an archive change. Links in it
+need full addresses.
 
 Documents are placed as in Pat's repo: manual pages in `man/`, the other documents at the top, and no `docs`
 folder.

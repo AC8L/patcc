@@ -1,7 +1,7 @@
-# Releases
+## The files
 
-A release, once published, is on the repository's [Releases page](https://github.com/AC8L/patcc/releases). It
-has an archive for each system, named `patcc-<version>-<system>-<processor>.tar.gz`, or `.zip` for Windows:
+This release has an archive for each system, named `patcc-<version>-<system>-<processor>.tar.gz`, or `.zip` for
+Windows:
 
 | Archive name ends in | For | Oldest system |
 | --- | --- | --- |
@@ -22,7 +22,7 @@ An archive holds:
   carries and what is inside it, with version, licence and source, and `licenses/`, the licence text of each;
 - the manual pages `man/patcc.1` and `man/patcc-http.1`.
 
-Beside the archives a release has five source archives, with `-source` in their names: those of the parts under the
+Beside the archives the release has five source archives, with `-source` in their names: those of the parts under the
 GPL or the LGPL, and that of Pat, which has such a part linked in on Linux. You need them only to read, change or
 build those programs.
 
@@ -35,7 +35,7 @@ them on Debian 11 for the two 64-bit Linux archives, on a pretend first Raspberr
 macOS 26 (those for Intel under Rosetta) and on Windows Server 2022. They have not been run on a real Raspberry Pi,
 macOS 12, Windows 10 or Windows 7.
 
-**Windows 7** can be tried only by hand, as in part 13 of the [checklist](../CHECKLIST.md), and nobody has done that
+**Windows 7** can be tried only by hand, as in part 13 of the [checklist](https://github.com/AC8L/patcc/blob/main/CHECKLIST.md), and nobody has done that
 yet. Neither the Go project nor the Pat project supports Windows 7. The 32-bit patcc and its Pat are built with
 [go-legacy-win7](https://github.com/thongtech/go-legacy-win7), another project's changed Go. Any release may stop
 working there.
@@ -48,8 +48,9 @@ WR-3100, WR-3150, WR-3500, WR-3700 and WR-G313 are left out, because the licence
 does not go together with that of other parts of Hamlib. Hamlib itself has none of them on macOS, and only WR-G313
 on Windows.
 
-To check a download, put the release's file `SHA256SUMS` in the folder that holds the downloaded archive, and
-run there:
+## Check a download
+
+Put the release's file `SHA256SUMS` in the folder that holds the downloaded archive, and run there:
 
 - Linux: `sha256sum -c --ignore-missing SHA256SUMS`
 - macOS: `shasum -a 256 -c --ignore-missing SHA256SUMS`

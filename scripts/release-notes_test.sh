@@ -42,7 +42,13 @@ ok 'the first line names the version' [ "${out%%$'\n'*}" = 'patcc 0.2.0' ]
 ok 'the second commit is there' holds 'Second change'
 ok 'the third commit is there' holds 'Third change'
 ok 'the tagged commit is not' lacks 'First change'
-ok 'how to check a download' holds 'SHA256SUMS'
+ok 'how to check a download' holds 'sha256sum -c --ignore-missing SHA256SUMS'
+ok 'the archive of each system' holds '| `windows-386.zip` | 32-bit Windows | Windows 7 with Service Pack 1 |'
+ok 'what an archive holds' holds 'THIRD-PARTY.md'
+ok 'what was not tried' holds 'nobody has done that'
+ok 'no link that only works inside the repository' lacks '](../'
+ok 'the checklist by its full address' holds '](https://github.com/AC8L/patcc/blob/main/CHECKLIST.md)'
+ok 'the text says how to check only once' [ "$(grep -c 'Get-FileHash' <<<"$out")" -eq 1 ]
 
 out=$(bash "$script" 0.2.0 '' 2>&1)
 ok 'no previous tag: the script succeeds' [ $? -eq 0 ]
