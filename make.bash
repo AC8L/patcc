@@ -68,6 +68,9 @@ command -v go >/dev/null 2>&1 || die "Go is not here; it is at https://go.dev/dl
 # For this computer, whatever the caller's settings say, and without cgo, as
 # the patcc of a release.
 unset GOFLAGS
+# With it build.sh would run XARA's own tests, which open TCP ports and start
+# XARA's programs. That is for the build service, not for a builder's computer.
+unset PATCC_XARA_TESTS
 GOOS=$(go env GOHOSTOS)
 GOARCH=$(go env GOHOSTARCH)
 export GOOS GOARCH CGO_ENABLED=0
@@ -153,9 +156,13 @@ find "$work/src/internal/carried/payload" -mindepth 1 -maxdepth 1 ! -name .keep 
 
 # The built patcc runs what it carries, and fails if that is not what the
 # manifest says.
-if ! "$work/$program" carried-check; then
-	# On a Linux without ALSA's library XARA cannot start.
-	[ "$GOOS" != linux ] || [ -n "$without_xara" ] ||
+status=0
+"$work/$program" carried-check 2>"$work/said" || status=$?
+cat "$work/said" >&2
+if [ "$status" -ne 0 ]; then
+	# On a Linux without ALSA's library XARA cannot start, and the check then
+	# says that libasound is missing. It can fail for other reasons too.
+	[ "$GOOS" != linux ] || [ -n "$without_xara" ] || ! grep -q libasound "$work/said" ||
 		die "XARA needs the system's libasound: the package libasound2, or libasound2t64 on newer systems." \
 			"Or build without XARA: ./make.bash --without-xara"
 	exit 1

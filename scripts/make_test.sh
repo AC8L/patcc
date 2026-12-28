@@ -29,7 +29,7 @@ for tool in sha256sum shasum; do
 done
 
 # go says which computer this is from MACHINE, and writes a patcc that logs
-# what it is asked, and that fails when CHECK_FAILS is set.
+# what it is asked, and that fails with the words of CHECK_FAILS when it is set.
 cat >"$tmp/bin/go" <<'GO'
 #!/usr/bin/env bash
 echo "go $* [GOOS=${GOOS-} CGO_ENABLED=${CGO_ENABLED-}]" >>"$LOG"
@@ -39,7 +39,11 @@ case "$1 ${2-}" in
 "env GOEXE") [ "$GOOS" != windows ] || echo .exe ;;
 "run ./internal/carried/cmd/pack") echo "payload: $(ls -A internal/carried/payload | tr '\n' ' ')" >>"$LOG" ;;
 "build -o")
-	printf '#!/usr/bin/env bash\necho "patcc $*" >>"$LOG"\n[ -z "${CHECK_FAILS-}" ]\n' >"$3"
+	cat >"$3" <<'PATCC'
+#!/usr/bin/env bash
+echo "patcc $*" >>"$LOG"
+[ -z "${CHECK_FAILS-}" ] || { echo "$CHECK_FAILS" >&2; exit 1; }
+PATCC
 	chmod +x "$3"
 	;;
 esac
@@ -62,7 +66,16 @@ mkdir -p "$tmp/top/third_party/licenses" "$tmp/top/scripts/carried" "$tmp/top/in
 cp "$here/../make.bash" "$tmp/top/"
 echo '{}' >"$tmp/top/third_party/components.json"
 echo text >"$tmp/top/third_party/licenses/a.txt"
-echo script >"$tmp/top/scripts/carried/build.sh"
+# For macOS make.bash runs these two itself. The second leaves a manifest in
+# the folder that is its last argument.
+cat >"$tmp/top/scripts/carried/prepare.sh" <<'PREPARE'
+echo "prepare.sh $*" >>"$LOG"
+PREPARE
+cat >"$tmp/top/scripts/carried/build.sh" <<'BUILD'
+echo "build.sh $* [PATCC_XARA_TESTS=${PATCC_XARA_TESTS-}]" >>"$LOG"
+for out in "$@"; do :; done
+: >"$out/manifest.in.json"
+BUILD
 : >"$tmp/top/internal/carried/payload/.keep"
 : >"$tmp/top/internal/carried/payload/manifest.json"
 
@@ -75,7 +88,7 @@ make() {
 	shift 2
 	: >"$tmp/log"
 	env -i PATH="$path" LOG="$tmp/log" MACHINE="$machine" TMPDIR="$tmp" GOOS=plan9 GOFLAGS=-x \
-		CHECK_FAILS="${CHECK_FAILS-}" \
+		PATCC_XARA_TESTS=1 CHECK_FAILS="${CHECK_FAILS-}" \
 		bash "$tmp/top/make.bash" "$@" >"$tmp/said" 2>&1
 }
 
@@ -139,7 +152,7 @@ if make linux/arm64 docker && ! logged docker && logged "go build" && said "buil
 	ok "a second run builds patcc only"
 else bad "a second run"; fi
 
-echo changed >>"$tmp/top/scripts/carried/build.sh"
+echo "# changed" >>"$tmp/top/scripts/carried/build.sh"
 if make linux/arm64 docker && logged docker; then
 	ok "a changed script builds the programs again"
 else bad "a changed script"; fi
@@ -165,17 +178,44 @@ if make linux/arm64 docker --without-hamlib --without-pat &&
 	ok "two options leave one program"
 else bad "two options"; fi
 
-libasound="XARA needs the system's libasound: the package libasound2, or libasound2t64 on newer systems. Or build without XARA: ./make.bash --without-xara"
-rm -f "$tmp/top/patcc"
-if CHECK_FAILS=1 make linux/arm64 docker; then
-	bad "a failed check on Linux: it did not fail"
-elif ! logged "patcc carried-check" || ! said "$libasound"; then
-	bad "a failed check on Linux: libasound2 and --without-xara are not named"
-elif [ -e "$tmp/top/patcc" ]; then
-	bad "a failed check on Linux: it left a patcc"
-else ok "a failed check on Linux names libasound2 and --without-xara, and leaves no patcc"; fi
+mac=$tmp/top/.build/carried/darwin-arm64
+if make darwin/arm64 none && logged "prepare.sh --check darwin/arm64" && logged "build.sh darwin/arm64 $mac [" &&
+	said "carries Hamlib, Pat and XARA"; then
+	ok "on macOS it builds without Docker"
+else bad "on macOS"; fi
+if logged "[PATCC_XARA_TESTS=]"; then
+	ok "the caller's PATCC_XARA_TESTS does not reach build.sh"
+else bad "the caller's PATCC_XARA_TESTS reaches build.sh"; fi
 
-if CHECK_FAILS=1 make linux/arm64 docker --without-xara; then
+libasound="XARA needs the system's libasound: the package libasound2, or libasound2t64 on newer systems. Or build without XARA: ./make.bash --without-xara"
+# What the check says on a Linux without ALSA's library, and what it says of
+# another fault.
+no_alsa="xara: xara --version failed: exit status 127: xara: error while loading shared libraries: libasound.so.2: cannot open shared object file"
+no_model="hamlib-tx500mp: it must list model 2060, which it is carried for, but it does not"
+rm -f "$tmp/top/patcc"
+if CHECK_FAILS=$no_alsa make linux/arm64 docker; then
+	bad "a check that lacks libasound: it did not fail"
+elif ! logged "patcc carried-check" || ! said "$no_alsa" || ! said "$libasound"; then
+	bad "a check that lacks libasound: its own words, libasound2 or --without-xara are not said"
+elif [ -e "$tmp/top/patcc" ]; then
+	bad "a check that lacks libasound: it left a patcc"
+else ok "a check that lacks libasound names the package and --without-xara, and leaves no patcc"; fi
+
+if CHECK_FAILS=$no_model make linux/arm64 docker; then
+	bad "a check that fails otherwise: it did not fail"
+elif ! logged "patcc carried-check" || ! said "$no_model"; then
+	bad "a check that fails otherwise: its own words are not said"
+elif said libasound || [ -e "$tmp/top/patcc" ]; then
+	bad "a check that fails otherwise: it names libasound, or left a patcc"
+else ok "a check that fails otherwise on Linux does not name libasound"; fi
+
+if CHECK_FAILS=$no_alsa make darwin/arm64 none; then
+	bad "a failed check on macOS: it did not fail"
+elif ! logged "patcc carried-check" || ! said "$no_alsa" || said "$libasound" || [ -e "$tmp/top/patcc" ]; then
+	bad "a failed check on macOS"
+else ok "a failed check on macOS names no package of Linux"; fi
+
+if CHECK_FAILS=$no_model make linux/arm64 docker --without-xara; then
 	bad "a failed check without XARA: it did not fail"
 elif ! logged "patcc carried-check" || said libasound || [ -e "$tmp/top/patcc" ]; then
 	bad "a failed check without XARA"
