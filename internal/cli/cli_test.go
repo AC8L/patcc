@@ -3,12 +3,32 @@ package cli
 import (
 	"bytes"
 	"strings"
+	"sync"
 	"testing"
 )
 
+// sharedBuffer takes what a command prints. "patcc http" writes its own lines and
+// those of its log from two goroutines, as it may to a terminal or a file.
+type sharedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (o *sharedBuffer) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.buf.Write(p)
+}
+
+func (o *sharedBuffer) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.buf.String()
+}
+
 // run calls Main with no input and returns what it printed.
 func run(args ...string) (code int, out, errOut string) {
-	var o, e bytes.Buffer
+	var o, e sharedBuffer
 	code = Main(args, strings.NewReader(""), &o, &e)
 	return code, o.String(), e.String()
 }
