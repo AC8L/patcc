@@ -1,4 +1,4 @@
-.TH PATCC 1 "2026-12-26" "" "patcc Overview"
+.TH PATCC 1 "2026-12-27" "" "patcc Overview"
 .SH NAME
 patcc \- Pat command and control: sets up and runs Hamlib's rigctld for the
 Winlink client Pat
@@ -26,11 +26,21 @@ Show the radios, Hamlib and Pat.
 .TP
 \fImodels\fP [TEXT]
 List Hamlib's radio models with their numbers, or those whose maker or name
-contains the text. It works without the service too.
+contains the text. It works without the service too; a patcc that uses the
+Hamlib it carries then needs it unpacked already, as after one run of
+\fBpatcc http\fP.
 .TP
 \fIports\fP
 List the serial ports. It opens none of them. It works without the service
 too.
+.TP
+\fIcomponents\fP [\-\-json]
+Name the third\-party programs that this patcc carries: the version of each,
+what it was built from, its licence, where its source is and what is part of
+it, and the folder they are unpacked into. It works without the service and
+unpacks nothing. \fB\-\-json\fP prints the list as JSON, with the platform and
+each carried file with its size and SHA\-256. A patcc that carries nothing says
+so.
 .TP
 \fIadd\fP NAME \-\-port DEVICE \-\-model MODEL [options]
 Set up a radio and start it. When the radio answers, it is added to Pat as a
@@ -122,6 +132,18 @@ Print the service's answer as it is, for scripts.
 \-\-yes
 Answer a question in advance. Without a terminal to ask at, and without this
 option, a command that has to ask fails and changes nothing.
+.SS Hamlib and Pat
+A patcc may carry Hamlib and Pat inside itself; \fIcomponents\fP says what it
+carries. One that carries them needs neither installed, and one that carries
+nothing, as one built from source, needs both. A folder named for Hamlib, or a
+program named for Pat, is used in place of the carried one. See
+\fIpatcc\-http\fP(1), HAMLIB AND PAT.
+.SS Third\-party components
+patcc is under its own licence, the MIT License. The programs it may carry are
+other projects' work under their own licences, each named by
+\fIcomponents\fP and in \fIAbout patcc\fP on the page with its version, what it
+was built from, its licence and its source. patcc has no button that updates
+them, and downloads nothing while it runs.
 .SH ENVIRONMENT
 A variable that is set where the service runs goes before the setting of the
 same meaning. A service started by \fBpatcc install\fP does not see the
@@ -135,14 +157,15 @@ If not set: 127.0.0.1:8090.
 Pat's address. If not set: the setting, else http://localhost:8080.
 .TP
 \fIPATCC_PAT_BIN\fP
-The pat program to start. If not set: the setting, else the pat on the PATH.
+The pat program to start. If not set: the setting, else the Pat that patcc
+carries, else the pat on the PATH.
 .TP
 \fIPATCC_WITH_PAT\fP
 true starts Pat with patcc, false does not. If not set: the setting.
 .TP
 \fIPATCC_HAMLIB_DIR\fP
-The folder with rigctl and rigctld. If not set: the setting, else wherever
-rigctld is found.
+The folder with rigctl and rigctld. If not set: the setting, else the Hamlib
+that patcc carries, else wherever rigctld is found.
 .TP
 \fIPATCC_FIRST_PORT\fP
 Where the search for a free rigctld port begins. If not set: the setting, else
@@ -153,8 +176,8 @@ Folder of the stored radios and settings. If not set: patcc in the system's
 folder for settings.
 .TP
 \fIPATCC_STATE_DIR\fP
-Folder of the log and of the list of running programs. If not set: patcc in
-the system's folder for such files.
+Folder of the log, of the list of running programs and of the unpacked carried
+programs. If not set: patcc in the system's folder for such files.
 .SH FILES
 .TP
 \fIradios.json\fP
@@ -164,6 +187,9 @@ The radios and the settings, in the config folder.
 The log of this run and of earlier ones, in the state folder:
 ~/Library/Application Support/patcc on macOS, ~/.local/state/patcc on Linux,
 %LocalAppData%\epatcc on Windows.
+.TP
+\fIcarried/\fP
+The programs that patcc carries, unpacked, in the state folder.
 .PP
 Only one patcc can run with the same config or state folder. patcc changes
 Pat's config only through Pat's own HTTP API, and only the rigs that it

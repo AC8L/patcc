@@ -99,6 +99,61 @@ func TestPatReloadOwed(t *testing.T) {
 	}
 }
 
+// The name of a radio's model is in the file only for a radio that has one, so
+// that a file without it stays as an older patcc wrote it.
+func TestModelName(t *testing.T) {
+	dir := t.TempDir()
+	const older = `{
+  "version": 1,
+  "settings": {
+    "pat_addr": "",
+    "pat_bin": "",
+    "hamlib_dir": "",
+    "with_pat": false,
+    "first_port": 0
+  },
+  "radios": [
+    {
+      "name": "MP",
+      "kind": "serial",
+      "port": "",
+      "model": 2060,
+      "speed": 0,
+      "keying": "cat",
+      "extra": "",
+      "leave_lines": false,
+      "on": true,
+      "tcp_port": 45900,
+      "vfo": "",
+      "in_pat": false
+    }
+  ],
+  "pat_reload_owed": false
+}
+`
+	path := writeFile(t, dir, older)
+	f, err := Load(dir)
+	if err != nil || len(f.Radios) != 1 || f.Radios[0].ModelIs != "" {
+		t.Fatalf("Load = %+v, %v", f, err)
+	}
+	if err := Save(dir, f); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != older {
+		t.Errorf("file %s, %v; want %s", data, err, older)
+	}
+	f.Radios[0].ModelIs = "Lab599 TX-500MP"
+	if err := Save(dir, f); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(path); err != nil || !strings.Contains(string(data), `"model_is": "Lab599 TX-500MP"`) {
+		t.Errorf("file %s, %v", data, err)
+	}
+	if got, err := Load(dir); err != nil || !reflect.DeepEqual(got, f) {
+		t.Errorf("Load = %+v, %v; want %+v", got, err, f)
+	}
+}
+
 func TestSaveSetsVersion(t *testing.T) {
 	dir := t.TempDir()
 	if err := Save(dir, File{}); err != nil {

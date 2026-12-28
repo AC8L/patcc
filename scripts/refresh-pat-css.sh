@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Copy Pat's built stylesheet, its fonts and Pat's licence into patcc's page.
+# Copy Pat's built stylesheet, its fonts, Pat's licence and the notices of the
+# libraries that Pat's page is made with into patcc's page.
 #
 #   scripts/refresh-pat-css.sh PAT_DIR
 #
@@ -26,6 +27,8 @@ for ext in eot ttf woff; do
   cp "$pat/web/dist/fonts/glyphicons-halflings-regular.$ext" "$static/fonts/"
 done
 cp "$pat/LICENSE" "$static/PAT-LICENSE"
+# The stylesheet holds some of these libraries.
+cp "$pat/web/dist/static/LICENSES.md" "$static/PAT-WEB-LICENSES.md"
 
 if [ -e "$pat/.git" ]; then
   echo "copied from Pat $(git -C "$pat" rev-parse HEAD)"

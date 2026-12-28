@@ -7,6 +7,8 @@ import (
 	"maps"
 	"os"
 	"slices"
+
+	"github.com/AC8L/patcc/internal/carried"
 )
 
 // Version is the version of patcc. The program sets it from the file VERSION;
@@ -41,6 +43,8 @@ type Env struct {
 	Stdin          io.Reader
 	Stdout, Stderr io.Writer
 	Getenv         func(string) string
+	// Carried is what this patcc carries; a command learns it nowhere else.
+	Carried func() (carried.Set, error)
 }
 
 type command struct {
@@ -51,6 +55,9 @@ type command struct {
 
 // commands is filled by init functions, because help reads the table itself.
 var commands = map[string]command{}
+
+// hidden are the commands for the build service alone, which help does not list.
+var hidden = map[string]func(env *Env, args []string) int{"carried-check": runCarriedCheck}
 
 func init() {
 	commands["help"] = command{
@@ -76,6 +83,8 @@ func init() {
 			"Show the radios, Hamlib and Pat", runStatus},
 		"models": {"patcc models [TEXT]",
 			"List Hamlib's radio models, or those matching the text", runModels},
+		"components": {"patcc components [--json]",
+			"Name the third-party programs that patcc carries", runComponents},
 		"ports": {"patcc ports",
 			"List the serial ports", runPorts},
 		"add": {"patcc add NAME --port DEVICE --model MODEL [--speed N] [--keying cat|rts|dtr|none] [--extra \"ARGS\"] [--leave-lines] [--tcp-port N] [--vfo A|B]",
@@ -110,9 +119,17 @@ func init() {
 // Main runs one command line, without the program name, and returns the
 // exit status.
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	env := &Env{Stdin: stdin, Stdout: stdout, Stderr: stderr, Getenv: os.Getenv}
+	return dispatch(&Env{Stdin: stdin, Stdout: stdout, Stderr: stderr,
+		Getenv: os.Getenv, Carried: carried.Embedded}, args)
+}
+
+// dispatch is Main in the surroundings that env gives.
+func dispatch(env *Env, args []string) int {
 	if len(args) == 0 {
 		args = []string{"help"}
+	}
+	if run, ok := hidden[args[0]]; ok {
+		return run(env, args[1:])
 	}
 	cmd, ok := commands[args[0]]
 	if !ok {

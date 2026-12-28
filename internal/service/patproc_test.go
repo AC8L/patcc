@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AC8L/patcc/internal/carried"
+	"github.com/AC8L/patcc/internal/eventlog"
 	"github.com/AC8L/patcc/internal/fakepat"
 	"github.com/AC8L/patcc/internal/patapi"
 	"github.com/AC8L/patcc/internal/proc"
@@ -908,8 +910,297 @@ func TestPatBinChoice(t *testing.T) {
 		{"", "/set/pat", "/set/pat"},
 		{"", "", "/found/pat"},
 	} {
-		if got, err := patBin(c.env, c.setting, look); got != c.want || err != nil {
+		if got, _, err := patBin(c.env, c.setting, "", look); got != c.want || err != nil {
 			t.Errorf("patBin(%q, %q) = %q, %v", c.env, c.setting, got, err)
 		}
+	}
+}
+
+// noPATH makes a folder of the test the whole PATH, so that no program of the
+// machine can be found there, the real pat above all, and returns it.
+func noPATH(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	return dir
+}
+
+func TestPatBinOrder(t *testing.T) {
+	for have := range 16 {
+		dir := noPATH(t)
+		var env, setting, inside, onPath string
+		if have&1 != 0 {
+			env = "/env/pat"
+		}
+		if have&2 != 0 {
+			setting = "/set/pat"
+		}
+		if have&4 != 0 {
+			inside = "/carried/pat"
+		}
+		if have&8 != 0 {
+			onPath = standIn(t, dir, "pat")
+		}
+		want := cmp.Or(env, setting, inside, onPath)
+		got, fromCarried, err := patBin(env, setting, inside, exec.LookPath)
+		if got != want || fromCarried != (want != "" && want == inside) {
+			t.Errorf("patBin(%q, %q, %q), on the PATH %q: %q, carried %v, want %q", env, setting, inside, onPath, got, fromCarried, want)
+		}
+		switch {
+		case want != "" && err != nil:
+			t.Errorf("sources %04b: %v", have, err)
+		case want == "":
+			wantCode(t, err, "invalid")
+			if err == nil || !strings.Contains(err.Error(), "the program pat was not found") {
+				t.Errorf("with no source: %v", err)
+			}
+		}
+	}
+}
+
+// carryingPat carries the stand-in for pat as this version of Pat, with a
+// component inside it that has a file of its own.
+func carryingPat(t *testing.T, version string) carried.Set {
+	t.Helper()
+	m := carried.Manifest{
+		Components: []carried.Component{{ID: "pat", Name: "Pat", Version: version}, {ID: "lib", Inside: "pat"}},
+		Files:      []carried.File{{Path: exeName("pat/pat")}, {Path: "lib/data"}},
+	}
+	data := filepath.Join(t.TempDir(), "data")
+	if err := os.WriteFile(data, []byte("what Pat needs"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	files := map[string]string{m.Files[0].Path: standIn(t, t.TempDir(), "pat"), "lib/data": data}
+	if err := carried.Pack(dir, m, files); err != nil {
+		t.Fatal(err)
+	}
+	set, err := carried.Open(os.DirFS(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set
+}
+
+func exeName(name string) string {
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return name
+}
+
+// carriedPatOptions are the options of a service that carries the stand-in for
+// pat and has no Pat program named. The PATH is a folder of the test, returned
+// too, which is empty; the service looks for programs there as patcc does.
+func carriedPatOptions(t *testing.T) (o Options, addr, path string) {
+	t.Helper()
+	o, addr = patOptions(t, "")
+	o.Env = withEnv(o.Env, map[string]string{"PATCC_PAT_BIN": ""})
+	o.Carried = carryingPat(t, "1.2.3")
+	path = noPATH(t)
+	o.LookPath = exec.LookPath
+	return o, addr, path
+}
+
+// carriedPatFile is where the carried stand-in is once unpacked.
+func carriedPatFile(o Options) string {
+	return filepath.Join(o.StateDir, "carried", o.Carried.ID(), "pat", exeName("pat"))
+}
+
+func TestCarriedPatIsStarted(t *testing.T) {
+	o, addr, path := carriedPatOptions(t)
+	standIn(t, path, "pat") // the carried one goes before it
+	s := startSvc(t, o)
+	// A Hamlib folder is named, so nothing was unpacked at the start.
+	if dir := s.CarriedDir(); dir != "" {
+		t.Errorf("CarriedDir() before the start of Pat = %q", dir)
+	}
+	if v := s.Pat(); v.Carried || v.Version != "" {
+		t.Errorf("before the start: %+v", v)
+	}
+	startPat(t, s)
+	dir := filepath.Join(o.StateDir, "carried", o.Carried.ID())
+	if got := patStarts(t); !slices.Equal(got, []string{"http -a " + addr}) {
+		t.Errorf("starts %q", got)
+	}
+	if logged(s, "", "Pat started: "+carriedPatFile(o)+" http") != 1 {
+		dumpPat(t, s)
+		t.Error("the carried Pat was not started")
+	}
+	if want := "unpacked lib/data, " + exeName("pat/pat") + " into " + dir; logged(s, "", want) != 1 {
+		t.Errorf("no %q in the log: %v", want, s.Log("", 0))
+	}
+	if got := s.CarriedDir(); got != dir {
+		t.Errorf("CarriedDir() = %q, want %q", got, dir)
+	}
+	if v := s.Pat(); !v.Carried || v.Version != "1.2.3" {
+		t.Errorf("view: carried %v, version %q", v.Carried, v.Version)
+	}
+	if got := asJSON(t, s.Pat()); !strings.Contains(got, `"version":"1.2.3","carried":true`) {
+		t.Errorf("JSON = %s", got)
+	}
+	if err := s.PatStop(true); err != nil {
+		t.Fatal(err)
+	}
+	if got := asJSON(t, s.Pat()); !strings.Contains(got, `"version":"","carried":false`) {
+		t.Errorf("JSON once Pat is stopped = %s", got)
+	}
+}
+
+func TestSettingGoesBeforeCarriedPat(t *testing.T) {
+	o, _, _ := carriedPatOptions(t)
+	named := standIn(t, t.TempDir(), "pat")
+	if err := store.Save(o.ConfigDir, store.File{Settings: store.Settings{PatBin: named}}); err != nil {
+		t.Fatal(err)
+	}
+	s := startSvc(t, o)
+	startPat(t, s)
+	if logged(s, "", "Pat started: "+named+" http") != 1 {
+		dumpPat(t, s)
+		t.Error("the Pat of the setting was not started")
+	}
+	if v := s.Pat(); v.Carried || v.Version != "" {
+		t.Errorf("view: carried %v, version %q", v.Carried, v.Version)
+	}
+	if dir := s.CarriedDir(); dir != "" {
+		t.Errorf("something was unpacked into %q", dir)
+	}
+}
+
+func TestChangedCarriedPatIsPutBack(t *testing.T) {
+	o, _, _ := carriedPatOptions(t)
+	s := startSvc(t, o)
+	startPat(t, s)
+	if err := s.PatStop(true); err != nil {
+		t.Fatal(err)
+	}
+	pat := carriedPatFile(o)
+	dir := filepath.Dir(filepath.Dir(pat))
+	for _, name := range []string{pat, filepath.Join(dir, "lib", "data")} {
+		other := name + ".other"
+		if err := os.WriteFile(other, []byte("not what patcc carries"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(other, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	startPat(t, s) // the stand-in that is carried, or it would not answer
+	if got := patStarts(t); len(got) != 2 {
+		t.Errorf("starts %q", got)
+	}
+	if want := "put back lib/data, " + exeName("pat/pat") + " in " + dir; logged(s, "", want) != 1 {
+		dumpPat(t, s)
+		t.Errorf("no %q in the log", want)
+	}
+	if v := s.Pat(); !v.Carried {
+		t.Errorf("view: %+v", v)
+	}
+}
+
+func TestUnpackFailureRefusesPat(t *testing.T) {
+	o, _, path := carriedPatOptions(t)
+	standIn(t, path, "pat") // there is no falling back to it
+	root := filepath.Join(o.StateDir, "carried")
+	if err := os.MkdirAll(o.StateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root, []byte("in the way"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := startSvc(t, o)
+	err := s.PatStart()
+	wantCode(t, err, "invalid")
+	if err == nil || !strings.Contains(err.Error(), root) {
+		t.Errorf("PatStart() = %v, which does not name %s", err, root)
+	}
+	if v := s.Pat(); v.Started || v.Carried || patPID(s) != 0 || len(patStarts(t)) != 0 {
+		t.Errorf("a Pat was started: %+v, %q", v, patStarts(t))
+	}
+	s.Close()
+
+	named := standIn(t, t.TempDir(), "pat")
+	o.Env = withEnv(o.Env, map[string]string{"PATCC_PAT_BIN": named})
+	s = startSvc(t, o)
+	startPat(t, s)
+	if logged(s, "", "Pat started: "+named+" http") != 1 {
+		dumpPat(t, s)
+		t.Error("the Pat of PATCC_PAT_BIN was not started")
+	}
+}
+
+// olderSet is the folder of a set that another patcc unpacked, with the
+// stand-in for pat in it.
+func olderSet(t *testing.T, o Options) (dir, pat string) {
+	t.Helper()
+	dir = filepath.Join(o.StateDir, "carried", "000000000000")
+	if err := os.MkdirAll(filepath.Join(dir, "pat"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir, standIn(t, filepath.Join(dir, "pat"), "pat")
+}
+
+func TestLeftAlonePatKeepsItsSet(t *testing.T) {
+	o, addr := patOptions(t, "")
+	o.Carried = carryingPat(t, "2.0.0")
+	dir, bin := olderSet(t, o)
+	pid, exited := startByHand(t, bin, "http", "-a", addr)
+	eventually(t, 5*time.Second, func() bool { return answers(addr) })
+	writeRunFile(t, o.StateDir, runEntry{PID: pid, Program: bin})
+
+	for start := range 2 {
+		s := startSvc(t, o)
+		if _, err := os.Stat(dir); err != nil {
+			t.Errorf("start %d: %v", start, err)
+		}
+		if got := runEntries(t, o.StateDir); len(got) != 1 || got[0].PID != pid || got[0].Program != bin {
+			t.Errorf("start %d: run.json has %v", start, got)
+		}
+		data, err := os.ReadFile(filepath.Join(o.StateDir, eventlog.FileName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The file keeps the lines of the starts before.
+		if got := strings.Count(string(data), "patcc will not stop it"); got != start+1 {
+			t.Errorf("after start %d the log names the Pat %d times", start, got)
+		}
+		s.Close()
+		select {
+		case <-exited:
+			t.Fatal("the Pat of an earlier run was stopped")
+		default:
+		}
+	}
+
+	kill(t, pid)
+	<-exited
+	startSvc(t, o)
+	if got := runEntries(t, o.StateDir); len(got) != 0 {
+		t.Errorf("run.json still has %v", got)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the older set is still there: %v", err)
+	}
+}
+
+func TestUnreadableRunFileKeepsOlderSets(t *testing.T) {
+	o, _ := patOptions(t, "")
+	o.Carried = carryingPat(t, "2.0.0")
+	dir, _ := olderSet(t, o)
+	runFile := filepath.Join(o.StateDir, runFileName)
+	if err := os.WriteFile(runFile, []byte("[{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := startSvc(t, o)
+	if _, err := os.Stat(dir); err != nil {
+		t.Error(err)
+	}
+	const left = "the carried programs of an older patcc are left, as the list of running programs cannot be read"
+	if logged(s, "", left) != 1 {
+		t.Errorf("log: %v", s.Log("", 0))
+	}
+	// Nothing wrote the file again, and the check at the end reads it.
+	if err := os.Remove(runFile); err != nil {
+		t.Fatal(err)
 	}
 }

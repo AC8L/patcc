@@ -59,7 +59,8 @@ body {
   overflow-wrap: anywhere;
 }
 
-#status > div + div {
+#status > div + div,
+#hamlib-state > div + div {
   margin-top: 4px;
 }
 
@@ -264,14 +265,24 @@ input[type="number"]::-webkit-inner-spin-button {
 /* Pat's stylesheet takes the outline from buttons; the keyboard needs one. */
 .switch:focus-visible,
 .btn:focus-visible,
+.close:focus-visible,
 summary:focus-visible,
 .lines:focus-visible {
   outline: 2px solid #337ab7 !important;
   outline-offset: 2px;
 }
 
-/* The question before an action */
+/* The question before an action, and the About box. Pat's stylesheet places a
+   .modal-content in the page, for a box inside a layer of its own. These are
+   dialogs: they stay in the window whatever is scrolled, and one that is taller
+   than the window scrolls inside itself. */
 dialog.modal-content {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  max-height: calc(100% - 30px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   width: 480px;
   max-width: calc(100vw - 30px);
   padding: 0;
@@ -342,6 +353,7 @@ dialog p {
 
   .switch:focus-visible,
   .btn:focus-visible,
+  .close:focus-visible,
   summary:focus-visible,
   .lines:focus-visible {
     outline-color: #4d8fd1 !important;
@@ -350,6 +362,15 @@ dialog p {
   dialog.modal-content::backdrop {
     background-color: rgba(0, 0, 0, 0.65);
   }
+}
+
+/* What patcc carries, in the About box: an address of a source is long. */
+#about-components {
+  overflow-wrap: anywhere;
+}
+
+#about-components li {
+  margin-bottom: 6px;
 }
 
 /* The picture in the About box, as wide as Pat's is in its own. */

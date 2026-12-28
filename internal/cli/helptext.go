@@ -49,13 +49,23 @@ program with its arguments and the PATCC_ variables it was started with. This
 command prints the same line. A service that "patcc install" set up stays
 stopped until the next login, or until it is started by hand.`,
 
-	"status": `Shows which Hamlib is in use, where Pat is and whether it answers, and a line
-for each radio: its model, its serial port, the address of its rigctld,
-whether it is ready, whether it is a rig in Pat, and its frequency.`,
+	"status": `Shows which Hamlib is in use, or each carried one while those are in use,
+where Pat is and whether it answers, and a line for each radio: its model, its
+serial port, the address of its rigctld, whether it is ready, whether it is a
+rig in Pat, and its frequency.`,
 
-	"models": `Lists the radio models of the installed Hamlib with their numbers; with TEXT,
+	"models": `Lists the radio models of the Hamlib in use with their numbers; with TEXT,
 those whose maker or name contains it. "patcc add --model" takes the number,
-or text from the name. It works without the service too.`,
+or text from the name. It works without the service too; a patcc that uses the
+Hamlib it carries then needs it unpacked already, as after one run of
+"patcc http".`,
+
+	"components": `Names the third-party programs that are inside this patcc: the version of
+each, what it was built from, its licence and where its source is, what is
+part of it, and the folder they are unpacked into. It works without the
+service and unpacks nothing. --json prints the list as JSON.
+
+A patcc built from source carries none.`,
 
 	"ports": `Lists the serial ports of this machine by name. It opens none of them. It
 works without the service too.`,
@@ -146,7 +156,9 @@ setting after it.
 
 With options it changes those settings and leaves the others. A blank value,
 as in --pat-bin "", and --first-port 0 go back to the usual, and
---with-pat=false no longer starts Pat.
+--with-pat=false no longer starts Pat. For the pat program and Hamlib's folder
+the usual is what patcc carries, and else the pat on the PATH and wherever
+rigctld is found.
 
 While a Pat that patcc started is running, a new address or program for Pat
 is used only when Pat is started the next time. A new folder for Hamlib is
@@ -154,9 +166,9 @@ used after "patcc hamlib rescan", and a new first port for the next radio
 that is added.`,
 
 	"hamlib": `"patcc hamlib rescan" looks for Hamlib's rigctl and rigctld again and reads
-the list of radio models: in the folder of the setting, or of
-PATCC_HAMLIB_DIR, and else wherever rigctld is found. Use it after installing
-Hamlib or changing its folder.
+the list of radio models: in the folder of PATCC_HAMLIB_DIR, or of the
+setting; without one, in the Hamlib that patcc carries, and else wherever
+rigctld is found. Use it after installing Hamlib or changing its folder.
 
 A rigctld that runs goes on running. Radios that waited for Hamlib are
 started.`,

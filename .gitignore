@@ -9,3 +9,7 @@ CLAUDE.local.md
 # Build output
 /patcc
 /dist/
+
+# Carried programs
+/internal/carried/payload/*
+!/internal/carried/payload/.keep

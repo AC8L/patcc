@@ -208,3 +208,54 @@ keep the radio switched on.
 5. Run `patcc.exe install`.
    **See:** it installs nothing and says how to make a shortcut in the Startup folder. Make it, log out and in:
    patcc runs.
+
+## 12. A patcc that carries Hamlib and Pat
+
+For a patcc that carries them: `patcc components` names them. Start on a clean machine, with no Hamlib and no Pat
+installed, and leave the dummy load connected.
+
+1. Run `patcc components`, then `patcc http --with-pat`, and add the radio.
+   **See:** `patcc components` names each program it carries, with version, licence and source, and so does
+   **About patcc**. The box under the bar and `patcc status` say "carried by patcc" for Hamlib and for Pat. The
+   radio shows its frequency and is in Pat.
+2. With a Lab599 TX-500MP: set it up as model 2050, stop patcc and start it again.
+   **See:** the radio is still model 2050 and runs. The row "Hamlib" in its details names the released Hamlib,
+   not the one for the TX-500MP.
+3. Install a Hamlib. Enter its folder as **Hamlib's folder**, press **Save settings** and **Look for Hamlib
+   again**, then **Restart** on the radio.
+   **See:** the box has one Hamlib line, with that folder, and nothing about carried Hamlibs. The radio's command
+   uses `rigctld` from that folder.
+4. Empty **Hamlib's folder**, save, press **Look for Hamlib again**, and **Restart** the radio.
+   **See:** the box has a line for each carried Hamlib again, and the radio's command uses a carried `rigctld`.
+5. With a Lab599 TX-500MP set up as model 2060, **Default VFO** left at "Default" and its `rigctld` running:
+   put the radio into USB, then run `rigctl -m 2 -r ADDRESS M PKTUSB 0` and `rigctl -m 2 -r ADDRESS m`, with the
+   address in the radio's row. Any `rigctl` serves, such as a carried one, in a Hamlib's folder below the one
+   that `patcc components` names. Nothing is keyed.
+   **See:** the radio goes into DIG, and the second command answers `PKTUSB`.
+6. Change the radio to model 2050 with **Edit**, put it into USB, and run the same two commands.
+   **See:** the radio's mode stays as it was. This is the fault that the second Hamlib is carried for.
+
+## 13. On Windows 7
+
+The 32-bit patcc for Windows, and the Hamlib and Pat in it, are made to start on Windows 7 with Service Pack 1.
+Nothing on the build service runs Windows 7: it runs them on Windows Server 2022 and reads in the files what they
+need. So this is proven only when someone has done these steps there. Use a machine with no Hamlib and no Pat
+installed. No radio is needed. Note whether that Windows is the 32-bit or the 64-bit one, and whether its updates are
+installed. If `patcc.exe` or `pat.exe` disappears, or an antivirus program blocks it, note the name of that program,
+the file and what it says, and try again with that file allowed: that is not a fault of Windows 7.
+
+1. Unpack `patcc-VERSION-windows-386.zip`. In a console window in that folder run `patcc.exe version`, then
+   `patcc.exe carried-check`.
+   **See:** the first prints the version. The second names the version of each Hamlib and of Pat, and ends with
+   "The carried programs are as their manifest says." No window says that something is missing or that a program
+   has stopped working.
+2. Run `patcc.exe http` and open <http://127.0.0.1:8090/> in a browser. Note which browser it is.
+   **See:** the page shows, and the box under the bar says "carried by patcc" for each Hamlib.
+3. Press **Add a radio**, tick **Show test models**, choose Hamlib's Dummy, give a name, and press **Save and
+   start**.
+   **See:** the row shows a frequency within a few seconds.
+4. Choose **Start Pat** in the **Action** menu.
+   **See:** the box says that Pat is running, started by patcc and carried by patcc, and **Open Pat** opens Pat's
+   page. The radio is in Pat within a few seconds.
+5. Press Ctrl-C in the console window.
+   **See:** patcc ends, and the Task Manager shows no `rigctld.exe` and no `pat.exe`.

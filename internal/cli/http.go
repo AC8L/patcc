@@ -135,6 +135,10 @@ func runHTTP(env *Env, args []string) int {
 		return c.usage("the address %q is not HOST:PORT", addr)
 	}
 
+	set, err := env.Carried()
+	if err != nil {
+		return c.end(err)
+	}
 	config, err := dirs.Config(env.Getenv)
 	if err != nil {
 		return c.end(err)
@@ -168,6 +172,7 @@ func runHTTP(env *Env, args []string) int {
 		Env:          env.Getenv,
 		LogOut:       env.Stdout,
 		WithPat:      *withPat,
+		Carried:      set,
 		StartCommand: startCommand(runtime.GOOS, exe, append([]string{"http"}, args...), environ()),
 	})
 	if err != nil {

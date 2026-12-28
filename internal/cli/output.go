@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -19,6 +20,7 @@ import (
 // apiState is what of GET /api/state is printed.
 type apiState struct {
 	Hamlib        struct{ Dir, Version, Build, Error string }
+	Hamlibs       []service.HamlibView
 	Pat           service.PatView
 	Radios        []service.RadioView
 	OpenToNetwork bool   `json:"open_to_network"`
@@ -96,6 +98,9 @@ func printPat(env *Env, pat service.PatView) {
 	} else if pat.Started {
 		state = "started by patcc, not reachable"
 	}
+	if pat.Carried {
+		state += fmt.Sprintf(" (Pat %s, carried by patcc)", pat.Version)
+	}
 	fmt.Fprintf(env.Stdout, "Pat at %s: %s\n", pat.Addr, state)
 }
 
@@ -111,12 +116,35 @@ func printOtherRigs(env *Env, rigs []patapi.Rig) {
 	table(env.Stdout, rows)
 }
 
-func printStatus(env *Env, s apiState) {
-	if s.Hamlib.Error != "" {
+// printHamlibs prints a line for each carried Hamlib, and otherwise one line for
+// the Hamlib in use, with its folder.
+func printHamlibs(env *Env, s apiState) {
+	carried := func(h service.HamlibView) bool { return h.Origin == "carried" }
+	switch {
+	case slices.ContainsFunc(s.Hamlibs, carried):
+		for _, h := range s.Hamlibs {
+			line := h.Error
+			if line == "" {
+				line = hamlib.Name(h.Version, h.Build)
+				if h.Note != "" {
+					line += ", " + h.Note
+				}
+				line += ", carried by patcc"
+			}
+			if len(h.Only) > 0 {
+				line = "For the " + strings.Join(h.OnlyNames, ", ") + ": " + line
+			}
+			fmt.Fprintln(env.Stdout, line)
+		}
+	case s.Hamlib.Error != "":
 		fmt.Fprintln(env.Stdout, s.Hamlib.Error)
-	} else {
+	default:
 		fmt.Fprintf(env.Stdout, "%s in %s\n", hamlib.Name(s.Hamlib.Version, s.Hamlib.Build), s.Hamlib.Dir)
 	}
+}
+
+func printStatus(env *Env, s apiState) {
+	printHamlibs(env, s)
 	printPat(env, s.Pat)
 	if s.OpenToNetwork {
 		fmt.Fprintln(env.Stdout, "The page is open to the network and has no password.")
