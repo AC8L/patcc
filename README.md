@@ -1,12 +1,28 @@
-# patcc
+<p align="center">
+  <img src="internal/web/static/patcc_logo.svg" alt="patcc" width="96">
+</p>
 
-**Pat command and control**: a companion for [Pat](https://github.com/la5nta/pat), the Winlink client, that sets up and runs Hamlib's `rigctld` for your radios.
+<h1 align="center">patcc</h1>
+
+<p align="center">
+  <b>Pat command and control: a companion for <a href="https://github.com/la5nta/pat">Pat</a>, the Winlink client,<br>
+  that sets up and runs Hamlib's <code>rigctld</code> for your radios.</b>
+</p>
+
+<p align="center">
+  <a href="https://github.com/AC8L/patcc/actions/workflows/ci.yml"><img src="https://github.com/AC8L/patcc/actions/workflows/ci.yml/badge.svg" alt="Build patcc packages"></a>
+  <a href="https://github.com/AC8L/patcc/releases"><img src="https://img.shields.io/github/v/release/AC8L/patcc?include_prereleases&label=release" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/runs%20on-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-555" alt="Runs on macOS, Linux and Windows">
+</p>
 
 <p align="center">
   <a href="docs/screenshots/page.png"><img src="docs/screenshots/page.png" width="720" alt="patcc's page in release 0.2.0-beta2. Under the menu bar, with the green light, Open Pat and the Action menu, a box names what patcc carries: Hamlib 4.7.2, a second Hamlib for the Lab599 TX-500MP, and Pat 1.1.0, which patcc started and which runs at 127.0.0.1:8085. The Radios list has two radios of Hamlib's Dummy model: Test at 127.0.0.1:4750 on 7.102 500 MHz and Test 2 at 127.0.0.1:4751 on 14.105 000 MHz, both switched on and in Pat, each with a button for its details; under Test 2 a line says to choose it under VARA HF on Pat's Configure page. Below the list is the button Add a radio. Then come Other rigs in Pat with none, Modem to Radio Bindings, which is under construction, the closed sections Patcc Settings and Pat's output, and Patcc Log with the lines of adding the two radios, switching them off and on and restarting one"></a>
   <br>
   <sub>The page with two radios of Hamlib's Dummy model, which need no real radio</sub>
 </p>
+
+---
 
 > **Status: first version, a beta.** It was tried with a real radio, a QRP Labs QMX, on macOS with Pat. The
 > automated tests run it against Hamlib's Dummy radio, and the part that talks to Pat also against Pat's own
