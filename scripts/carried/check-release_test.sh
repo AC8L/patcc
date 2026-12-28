@@ -170,7 +170,8 @@ with_rust
 mkdir "$tmp/files/licenses/rust"
 echo x >"$tmp/files/licenses/rust/COPYRIGHT-library.html"
 pack
-if run; then ok "and passes when it does"; else bad "and passes when it does"; fi
+what="with Rust's library in the manifest and COPYRIGHT-library.html in the archives, the release passes"
+if run; then ok "$what"; else bad "$what"; fi
 
 fresh
 rm "$dist/patcc-1.0-linux-arm.tar.gz"
