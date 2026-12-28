@@ -40,7 +40,9 @@ patcc bind RADIO --mode hf|fm --capture ID --playback ID
 ```
 
 `patcc help bind` names the other options. The same command changes a binding that the radio has already.
-`patcc unbind RADIO --mode hf|fm` removes one; Pat's entry stays as it is.
+`patcc unbind RADIO --mode hf|fm` removes one; Pat's entry stays as it is. When that was the last binding of its
+mode and the entry still points at patcc, the log says so: enter another modem's address there on Pat's Configure
+page.
 
 The callsign and the VARA HF bandwidth are Pat's, so they are not set in patcc. A Pat with no bandwidth gets
 2300.

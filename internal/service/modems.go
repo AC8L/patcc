@@ -234,6 +234,7 @@ func (s *Service) listenForPat() {
 		case l == nil:
 		case !wanted[m]:
 			s.endListener(l, "it has no binding any more")
+			s.sayPatPointsHere(l)
 		case unusable[m] != "" || l.addr != addrs[m]:
 			s.endListener(l, "its address was changed")
 		}
@@ -303,6 +304,21 @@ func (s *Service) endListener(l *modemListener, why string) {
 	delete(s.listeners, l.modemMode)
 	s.mu.Unlock()
 	s.log.Add("", "%s: patcc no longer listens at %s, as %s", l, l.addr, why)
+}
+
+// sayPatPointsHere logs that Pat's entry still has the address of a listener that
+// has ended with its last binding, if it was so when Pat was last read. patcc
+// leaves the entry as it is, and its page has no line for the mode any more.
+func (s *Service) sayPatPointsHere(l *modemListener) {
+	s.mu.Lock()
+	points := s.pat.known && patapi.SameAddr(s.pat.vara[l.mode].Addr, l.addr)
+	s.mu.Unlock()
+	if points {
+		name := modeNames[l.mode]
+		s.log.Add("", "Pat's %s still points at %s, where patcc no longer listens, so its connects fail; "+
+			"enter another modem's address under %s on Pat's Configure page, or bind a radio for %s again",
+			name, l.addr, name, name)
+	}
 }
 
 // modemListeners are the listeners there are, in the order of modemModes.

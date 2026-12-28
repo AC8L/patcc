@@ -108,6 +108,46 @@ func TestUseClearsFirstHint(t *testing.T) {
 	}
 }
 
+// With the last binding of a mode the page's line for Pat's entry goes too, so the
+// log says that Pat still points at patcc.
+func TestLastBindingGoneWhilePatPointsHere(t *testing.T) {
+	const still = "Pat's VARA HF still points at "
+	for name, act := range map[string]func(s *service.Service) error{
+		"unbind":       func(s *service.Service) error { return s.Unbind("xara", "varahf", "Test", true) },
+		"remove radio": func(s *service.Service) error { return s.RemoveRadio("Test", true) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := twoOnHF(t, testkit.XaraOptions{})
+			st.start()
+			st.until("in use by Pat", func() bool { return st.view("varahf", "Test").UsedByPat })
+			if err := st.s.Unbind("xara", "varahf", "Second", true); err != nil {
+				t.Fatal(err)
+			}
+			if n := st.logged(still); n != 0 {
+				t.Errorf("said %d times while there is a binding", n)
+			}
+			if err := act(st.s); err != nil {
+				t.Fatal(err)
+			}
+			if st.logged(still+st.hf) != 1 || st.logged("Configure page") != 1 {
+				t.Errorf("log: %q", lines(t, st.o, "VARA HF"))
+			}
+		})
+	}
+	t.Run("points elsewhere", func(t *testing.T) {
+		st := newStation(t, testkit.XaraOptions{})
+		st.section("varahf")["addr"] = "localhost:8300"
+		st.start()
+		st.until("read Pat", func() bool { return st.s.Pat().Reachable })
+		if err := st.s.Unbind("xara", "varahf", "Test", true); err != nil {
+			t.Fatal(err)
+		}
+		if n := st.logged(still); n != 0 {
+			t.Errorf("said %d times", n)
+		}
+	})
+}
+
 func TestUseNoRadio(t *testing.T) {
 	st := newStation(t, testkit.XaraOptions{})
 	st.section("varahf")["addr"] = "localhost:8300"
