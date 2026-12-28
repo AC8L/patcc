@@ -67,21 +67,32 @@ comment at the top of each says how it is used and how it fails:
 
 | Script | What it does |
 | --- | --- |
-| `prepare.sh`, `build.sh` | Set up the build system, and build all programs for one platform there. They call `target.sh`, `fetch.sh`, `build-hamlib.sh`, `build-pat.sh`, `licence.sh` and `raspbian.sh` |
-| `needs.sh` | Fails if a program needs more than the oldest system it is for has |
+| `prepare.sh`, `build.sh` | Set up the build system, and build all programs for one platform there. They call `target.sh`, `fetch.sh`, `kept.sh`, `build-hamlib.sh`, `build-pat.sh`, `modules.sh`, `licence.sh` and `raspbian.sh` |
+| `kept.sh` | Fails if a text of `third_party/licenses/` is not the one in the source |
+| `modules.sh` | Names what Go put into a built program, for Pat and for patcc itself, with the licence texts |
+| `needs.sh` | Fails if a program needs more than the oldest system it is for has, or if one for Windows lacks a protection |
 | `check-armv6.sh` | Shows that the 32-bit Raspberry Pi programs ran on the first Pi's processor |
-| `notices.sh` | Writes `THIRD-PARTY.md` and `licenses/` of an archive, from the manifest |
-| `sources.sh` | Makes the source archives of a release, one for each GPL or LGPL source of the list |
-| `check-release.sh` | Fails if a release lacks an archive's licence texts or a source archive |
+| `notices.sh` | Writes `THIRD-PARTY.md` and `licenses/` of an archive, from the manifest and what `modules.sh` found in patcc |
+| `sources.sh` | Makes the source archives of a release: one for each GPL or LGPL source of the list, and one for each program with such a part linked in |
+| `check-release.sh` | Fails if a release lacks a platform of `third_party/platforms.txt`, an archive's licence texts or a source archive |
+
+**What the build trusts**, besides the sums and commits in the list:
+
+- GitHub's runners, with the tools on them, and GitHub's own actions, which the workflow names by tag
+- the archive keys of Debian and of Raspbian, with which apt checks each package
+- go.dev, for the sums in `scripts/carried/go.json`, and for the Go that `actions/setup-go` fetches for patcc
+- the release page of go-legacy-win7, for the sum of that toolchain, which has no signature
 
 **To raise a version in the list:**
 
 1. Change the source's entry: `version` with `archive` and `sha256`, or with `ref` and `commit`. Compare the SHA-256
    with the one that the project publishes. For a Hamlib and for Pat, `version` must be in what the program prints
    as its version, or `patcc carried-check` fails.
-2. Look at the licences of the new version. Bring `licence` and `third_party/licenses/ID.txt` up to date. A Go
-   module of Pat with a licence that `licence.sh` does not know stops the build. What that script lists by hand is
-   for one version of a module only: read the licence of a new one, then change the script.
+2. Look at the licences of the new version. Bring `licence` and `third_party/licenses/ID.txt` up to date. A Go module
+   of Pat with a licence that `licence.sh` does not know stops the build, and so does a text in
+   `third_party/licenses/` that the new source does not have. A new notice inside Hamlib's files stops nothing. What
+   `licence.sh` lists by hand is for one version of a module only: read the licence of a new one, then change the
+   script.
 3. A new commit for the TX-500MP Hamlib needs a new lasting tag in AC8L/Hamlib, `patcc-tx500mp-` and the next
    number, so that the commit can still be fetched when its branch is rebased. The owner decides on the commit and
    makes the tag. Never move a tag that is there.
@@ -113,6 +124,7 @@ The full build has these jobs. `carried`, `build` and `check` run once for each 
 - `sources`: makes the source archives of a release
 - `build`: places the carried programs inside patcc, and packs the archive with `THIRD-PARTY.md` and `licenses/`
 - `check`: runs the carried programs from the packed archive with `patcc carried-check`, and `needs.sh` on each
+- `release-check`: runs `check-release.sh` on all archives and source archives, as `release` does
 
 A draft build's archives stay with the run for 7 days. Its program says `<VERSION>-draft.<run number>`, a release's
 says `<VERSION>`, and one built with `go build` on your own computer says `<VERSION>-dev`.
@@ -123,13 +135,13 @@ archive. Anything that ends up in the program or in the archives is never on the
 `man/`, `LICENSE` and the page's files under `internal/web/static/`. When the answer is not clear, the build
 runs.
 
-**A release** is made only by a push to `main`, as by a merge, that changes `VERSION`, so raise it. Adding the
-file is not a change: the first release is the first change of `VERSION` after the file exists on `main`. The
-build does not check that the new number is higher. The tag is `v<VERSION>` and must not exist yet; if it does,
-the release fails and the tag is not moved. A version that holds `alpha`, `beta` or `rc` is marked as a
-pre-release. A release holds the seven archives, the source archives and `SHA256SUMS`, which lists them all;
-`check-release.sh` must pass before it is made. To try the release step, run the workflow by hand with
-`trial_release` ticked: it makes a draft release with the tag `trial-<run number>`.
+**A release** is made only by a push to `main`, as by a merge, that changes `VERSION`, so raise it. Adding the file is
+not a change: the first release is the first change of `VERSION` after the file exists on `main`. The build does not
+check that the new number is higher. The tag is `v<VERSION>` and must not exist yet; if it does, the release fails and
+the tag is not moved. A version that holds `alpha`, `beta` or `rc` is marked as a pre-release. A release holds
+thirteen files: the seven archives, five source archives and `SHA256SUMS`, which lists the other twelve;
+`check-release.sh` must pass before it is made. To try the release step, run the workflow by hand with `trial_release`
+ticked: it makes a draft release with the tag `trial-<run number>`.
 
 **When a release run fails.** If a job of the full build fails on that push to `main`, the `release` job is
 skipped and the run is red. "Re-run failed jobs" on that run makes the release once they pass; the run keeps its
@@ -139,13 +151,13 @@ again. When the commit `main` was at before a push is not known (as after a forc
 new), no release is made and `VERSION` must be changed again.
 
 **`gate` is the one check that `main` requires.** It passes when `changes`, the job that chooses the build,
-succeeded and so did the jobs of that build: `quick`, or `test`, `carried`, `sources`, `build` and `check`. When
-there is nothing to build it needs `changes` alone. The job carries the name `gate` only in the run that decides
-about the commit for `main`: the push to `v1`, or a pull request to `main` from any other branch, a fork's `v1`
-included. Elsewhere it is named `gate (not for main)`. `scripts/ci-mode.sh` decides the name; if `changes` fails
-before it has, the name is `gate (not for main)`. On the pull request from `v1`, the check `gate` comes from the
-push to `v1` and not from a run by hand, which is named `gate (not for main)`, so if it is missing, push a new
-commit to `v1`.
+succeeded and so did the jobs of that build: `quick`, or `test`, `carried`, `sources`, `build`, `check` and
+`release-check`. When there is nothing to build it needs `changes` alone. The job carries the name `gate` only
+in the run that decides about the commit for `main`: the push to `v1`, or a pull request to `main` from any
+other branch, a fork's `v1` included. Elsewhere it is named `gate (not for main)`. `scripts/ci-mode.sh` decides
+the name; if `changes` fails before it has, the name is `gate (not for main)`. On the pull request from `v1`,
+the check `gate` comes from the push to `v1` and not from a run by hand, which is named `gate (not for main)`,
+so if it is missing, push a new commit to `v1`.
 
 These rules rely on two settings on GitHub that are the owner's: the branch `v1` exists, and the protection of
 `main` requires the check `gate`. Without them the rules run but nothing enforces them.
@@ -186,7 +198,8 @@ are HTTP clients of it. Under `internal/`:
 - `fakepat`: a pretend Pat for tests and trial runs
 - `testkit`: stand-ins shared by the tests of several packages
 
-`scripts/refresh-pat-css.sh` copies Pat's stylesheet and fonts from a build of Pat. Do not edit the copies.
+`scripts/refresh-pat-css.sh` copies Pat's stylesheet and fonts, with their notices, from a build of Pat. Do not edit
+the copies.
 
 ## Safety when building and testing
 

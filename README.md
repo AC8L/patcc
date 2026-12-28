@@ -43,8 +43,9 @@ service.
 
 ## Requirements
 
-- macOS, Linux or Windows. Linux includes Raspberry Pi OS on a Raspberry Pi, down to the Pi Zero 2 W. For the
-  oldest system that each archive is made for, see [Releases](#releases).
+- macOS, Linux or Windows. Linux includes Raspberry Pi OS on a Raspberry Pi, down to the first Pi and the
+  Zero, which the 32-bit archive is for. For the oldest system that each archive is made for, see
+  [Releases](#releases).
 - Hamlib and Pat. The archives of a [release](#releases) carry both inside patcc, so that neither needs to be
   installed. A patcc that you build from source carries nothing and needs both installed. `patcc components` says
   what yours carries. To install them:
@@ -194,17 +195,22 @@ An archive holds:
 - the program, `patcc` or on Windows `patcc.exe`, with Hamlib and Pat inside it. You need no Go, no Hamlib and no
   Pat to run it;
 - `LICENSE`, the licence of patcc itself;
-- `THIRD-PARTY.md`, which names each program that patcc carries and what is inside it, with version, licence and
-  source, and `licenses/`, the licence text of each;
+- `THIRD-PARTY.md`, which names the parts of other projects inside patcc itself, then each program that patcc
+  carries and what is inside it, with version, licence and source, and `licenses/`, the licence text of each;
 - the manual pages `man/patcc.1` and `man/patcc-http.1`.
 
-Beside the archives a release has the source archives of the parts under the GPL or the LGPL, with `-source` in
-their names. You need them only to read, change or build those parts.
+Beside the archives a release has five source archives, with `-source` in their names: those of the parts under the
+GPL or the LGPL, and that of Pat, which has such a part linked in on Linux. You need them only to read, change or
+build those programs.
 
-**Oldest systems.** The build reads in each carried program that it needs nothing newer than the table says. It
-runs them on Debian 11 for the two 64-bit Linux archives, on a pretend first Raspberry Pi (qemu) for the 32-bit
-one, on macOS 26 (those for Intel under Rosetta) and on Windows Server 2022. They have not been run on a real
-Raspberry Pi, macOS 12, Windows 10 or Windows 7.
+**Oldest systems.** The build reads in the file of each carried program which system it asks for: on Linux the newest
+version of glibc that it names, on macOS and Windows the oldest system that it gives for itself, and everywhere the
+libraries that it loads. For 32-bit Windows it also compares each function that the program names with those of
+Windows 7. Functions that a program looks up only while it runs are not seen, and for macOS and 64-bit Windows no
+functions are compared. So this finds many faults, but it is no proof that a program starts there. The build also runs
+them on Debian 11 for the two 64-bit Linux archives, on a pretend first Raspberry Pi (qemu) for the 32-bit one, on
+macOS 26 (those for Intel under Rosetta) and on Windows Server 2022. They have not been run on a real Raspberry Pi,
+macOS 12, Windows 10 or Windows 7.
 
 **Windows 7** can be tried only by hand, as in part 13 of the [checklist](CHECKLIST.md), and nobody has done that
 yet. Neither the Go project nor the Pat project supports Windows 7. The 32-bit patcc and its Pat are built with
@@ -378,22 +384,27 @@ Copyright © 2026 Sardar Azari. Licensed under the [MIT License](LICENSE).
 ### Third-Party Components
 
 The page uses a copy of the stylesheet of **[Pat](https://github.com/la5nta/pat)** (`MIT`), which contains
-**Bootstrap 3** (`MIT`), and its Glyphicons font (`MIT`). Pat's notice is in
-[`internal/web/static/PAT-LICENSE`](internal/web/static/PAT-LICENSE). The program also contains
+**Bootstrap 3** (`MIT`), **bootstrap-select** (`MIT`) and **bootstrap-tokenfield** (`MIT`), and Bootstrap's
+Glyphicons font (`MIT`). Pat's notice is in
+[`internal/web/static/PAT-LICENSE`](internal/web/static/PAT-LICENSE), and those of the libraries are in
+[`internal/web/static/PAT-WEB-LICENSES.md`](internal/web/static/PAT-WEB-LICENSES.md), Pat's file for its whole web
+page. The program also contains the standard library of **[Go](https://go.dev/)** (`BSD-3-Clause`),
 **[pflag](https://github.com/spf13/pflag)** (`BSD-3-Clause`), and on Windows
-**[golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys)** (`BSD-3-Clause`).
+**[golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys)** (`BSD-3-Clause`). In the 32-bit program for Windows of a
+release the library is that of **[go-legacy-win7](https://github.com/thongtech/go-legacy-win7)** (`BSD-3-Clause`).
+An archive of a release holds all these notices, in `licenses/patcc/`.
 
 patcc itself is under the MIT License. The programs it runs, **Hamlib** (`GPLv2+` / `LGPLv2.1+`), **Pat** and
 what they use, are other projects' work under their own licences, and patcc runs them as separate programs. One
 that carries none, as one built from source, uses those you install. patcc has no button that updates them, and
 downloads nothing while it runs.
 
-The archives of a release carry them, built by patcc's build service and not by those projects. Neither Hamlib nor
-Pat is changed for it. [`third_party/components.json`](third_party/components.json) lists the sources they are built
-from, each with its exact version, and the scripts in [`scripts/carried/`](scripts/carried) build them. The command
-`patcc components`, **About patcc** and the archive's `THIRD-PARTY.md` name each component with its version, what it
-was built from, its licence and where its source is. The licence texts are in the archive's `licenses/`, and the
-source archives of both Hamlibs, libusb and libax25 are files of the release. A part of Hamlib is under the GPL
-version 3 or later, so the carried Hamlib programs as a whole go out under the GPL version 3.
+The archives of a release carry them, built by patcc's build service and not by those projects. Neither Hamlib nor Pat
+is changed for it. [`third_party/components.json`](third_party/components.json) lists the sources they are built from,
+each with its exact version, and the scripts in [`scripts/carried/`](scripts/carried) build them. The command `patcc
+components`, **About patcc** and the archive's `THIRD-PARTY.md` name each component with its version, what it was
+built from, its licence and where its source is. The licence texts are in the archive's `licenses/`, and the source
+archives of both Hamlibs, libusb, libax25 and Pat are files of the release. A part of Hamlib is under the GPL version
+3 or later, so the carried Hamlib programs as a whole go out under the GPL version 3.
 
 <p align="center"><br><b>73 de AC8L</b></p>

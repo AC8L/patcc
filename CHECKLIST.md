@@ -241,7 +241,8 @@ The 32-bit patcc for Windows, and the Hamlib and Pat in it, are made to start on
 Nothing on the build service runs Windows 7: it runs them on Windows Server 2022 and reads in the files what they
 need. So this is proven only when someone has done these steps there. Use a machine with no Hamlib and no Pat
 installed. No radio is needed. Note whether that Windows is the 32-bit or the 64-bit one, and whether its updates are
-installed.
+installed. If `patcc.exe` or `pat.exe` disappears, or an antivirus program blocks it, note the name of that program,
+the file and what it says, and try again with that file allowed: that is not a fault of Windows 7.
 
 1. Unpack `patcc-VERSION-windows-386.zip`. In a console window in that folder run `patcc.exe version`, then
    `patcc.exe carried-check`.
