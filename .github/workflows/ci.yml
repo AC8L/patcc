@@ -387,7 +387,7 @@ jobs:
   # Runs the carried programs from the packed archive. On Linux that is on a
   # system as old as the oldest they must start on. It has ALSA's library,
   # libasound2, which an operator must have there for XARA, and nothing else;
-  # the 32-bit one for the Raspberry Pi has not even that. No runner has the
+  # the 32-bit one for the Raspberry Pi has the same. No runner has the
   # processor of the first Raspberry Pi, so qemu plays the one that cpu names;
   # the runner is a fixed one because of its version of qemu.
   # There is no runner with macOS 12, so on macOS the programs run on the
@@ -455,7 +455,8 @@ jobs:
           path: out
 
       # There is no image of Raspberry Pi OS to take by name, so this makes one
-      # that holds the C library and nothing else.
+      # that holds the C library, the compiler's runtime and ALSA's library,
+      # which XARA needs, and nothing else.
       - name: Set up Raspberry Pi OS 11 and the first Pi's processor
         if: matrix.cpu
         env:
@@ -464,7 +465,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-user-static gcc-arm-linux-gnueabihf
-          bash scripts/carried/raspbian.sh system libc6
+          bash scripts/carried/raspbian.sh system libc6 libgcc-s1 libasound2
           mkdir -m 1777 system/tmp
           sudo tar -C system --owner 0 --group 0 -c . | docker import --platform "$TARGET" - "$SYSTEM"
 

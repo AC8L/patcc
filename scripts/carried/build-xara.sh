@@ -22,6 +22,9 @@
 # crates in XARA's vendor archive. cargo also reads the settings in every folder
 # above the source, so there may be none there.
 #
+# For linux/arm it is built on 64-bit Arm Linux, with the compiler for the first
+# Raspberry Pi that prepare.sh makes, and not run.
+#
 # On macOS the program is for macOS 12 and later, and it is built with Apple's
 # linker and SDK, for either processor on Apple silicon.
 #
@@ -74,7 +77,7 @@ case "$(uname -s) $(uname -m)" in
 *) die "knows no Rust for this machine, $(uname -s) $(uname -m)" ;;
 esac
 case "$machine $target" in
-"linux/amd64 linux/amd64" | "linux/arm64 linux/arm64") features=alsa,registered ;;
+"linux/amd64 linux/amd64" | "linux/arm64 linux/arm64" | "linux/arm64 linux/arm") features=alsa,registered ;;
 "darwin/arm64 darwin/arm64" | "darwin/arm64 darwin/amd64") features=registered ;;
 *) die "cannot build for $target on $machine" ;;
 esac
@@ -125,6 +128,15 @@ export PATH="$work/rust/bin:$PATH" CARGO_HOME="$work/cargo" RUSTFLAGS="--remap-p
 # the system's strip.
 case $target in
 darwin/*) export MACOSX_DEPLOYMENT_TARGET=12.0 SDKROOT="$sdk" CARGO_PROFILE_RELEASE_STRIP=false ;;
+linux/arm)
+	# For the first Raspberry Pi: the compiler that prepare.sh made links, and
+	# pkg-config finds ALSA's library in the folder with Raspberry Pi OS and not
+	# in this system, whose own is for another processor.
+	root=$("$cc" -print-sysroot)
+	[ -d "$root" ] || die "$cc names no folder with Raspberry Pi OS"
+	export CARGO_TARGET_ARM_UNKNOWN_LINUX_GNUEABIHF_LINKER="$cc" PKG_CONFIG_ALLOW_CROSS=1 \
+		PKG_CONFIG_SYSROOT_DIR="$root" PKG_CONFIG_LIBDIR="$root/usr/lib/arm-linux-gnueabihf/pkgconfig"
+	;;
 esac
 said=$(rustc --version) || die "the Rust that was fetched does not run"
 echo "$said"

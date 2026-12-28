@@ -51,7 +51,7 @@
           "sha256": "98300ab05909939d817a7f0a740dbebb95bf25eec5f52a658f5b5ebd7486604d"
         }
       ],
-      "platforms": ["linux/amd64", "linux/arm64", "darwin/arm64", "darwin/amd64"],
+      "platforms": ["linux/amd64", "linux/arm64", "linux/arm", "darwin/arm64", "darwin/amd64"],
       "note": "XaraNext 1.3.0 with Link705's drive change, which adds --drive-max-db; built from the files of AC8L/Link705 at commit ff600e4fe8"
     },
     {
