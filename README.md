@@ -96,10 +96,9 @@ cd patcc
 ```
 
 `./make.bash` builds patcc with the released Hamlib, the Hamlib for the Lab599 TX-500MP, Pat and the XARA modem
-inside, and `--without-hamlib`, `--without-pat` and `--without-xara` leave one of them out. It takes several
-minutes the first time. [Hamlib and Pat](HAMLIB_AND_PAT.md#building-patcc-with-or-without-them) says what it
-needs, and how to build a patcc without Hamlib, without Pat or without XARA, or without all three, which is a
-plain `go build`.
+inside. It takes several minutes the first time.
+[Hamlib and Pat](HAMLIB_AND_PAT.md#building-patcc-with-or-without-them) says what it needs, and which options
+leave programs out; without all three it is a plain `go build`.
 
 In the commands below, `patcc` stands for the program: type `./patcc` in its folder, or copy it to a folder on
 your PATH.
@@ -315,13 +314,15 @@ page. The program also contains the standard library of **[Go](https://go.dev/)*
 release the library is that of **[go-legacy-win7](https://github.com/thongtech/go-legacy-win7)** (`BSD-3-Clause`).
 An archive of a release holds all these notices, in `licenses/patcc/`.
 
-patcc itself is under the MIT License. The programs it runs, **Hamlib** (`GPLv2+` / `LGPLv2.1+`), **Pat** and
-what they use, are other projects' work under their own licences, and patcc runs them as separate programs. One
-that carries none, as one built from source, uses those you install. patcc has no button that updates them, and
-downloads nothing while it runs.
+patcc itself is under the MIT License. The programs it runs, **Hamlib** (`GPLv2+` / `LGPLv2.1+`), **Pat**,
+**XARA** (`MIT`) and what they use, are other projects' work under their own licences, and patcc runs them as separate
+programs. One that carries none, as one built with `go build`, uses those you install. patcc has no button that
+updates them, and downloads nothing while it runs.
 
-The archives of a release carry them, built by patcc's build service and not by those projects. Neither Hamlib nor Pat
-is changed for it. [`third_party/components.json`](third_party/components.json) lists the sources they are built from,
+The archives of a release carry them, those for Windows without XARA, built by patcc's build service and not by those
+projects. Neither Hamlib nor Pat is changed for it. XARA, which is XaraNext 1.3.0, has one change, Link705's, which
+adds the option `--drive-max-db`; see [XARA](XARA.md#what-patcc-carries). The Rust crates in it and Rust's standard
+library are named in the archive's `THIRD-PARTY.md`. [`third_party/components.json`](third_party/components.json) lists the sources they are built from,
 each with its exact version, and the scripts in [`scripts/carried/`](scripts/carried) build them. The command `patcc
 components`, **About patcc** and the archive's `THIRD-PARTY.md` name each component with its version, what it was
 built from, its licence and where its source is. The licence texts are in the archive's `licenses/`, and the source

@@ -23,8 +23,8 @@ An archive holds:
   carries and what is inside it, with version, licence and source, and `licenses/`, the licence text of each;
 - the manual pages `man/patcc.1` and `man/patcc-http.1`.
 
-The release holds no copies of the sources of Hamlib, Pat, XARA and the libraries in them. `THIRD-PARTY.md` gives, for each,
-the address of exactly the source that it was built from.
+The release holds no copies of the sources of Hamlib, Pat, XARA and the libraries in them. `THIRD-PARTY.md` gives,
+for each, the address of exactly the source that it was built from.
 
 **Oldest systems.** The build reads in the file of each carried program which system it asks for: on Linux the newest
 version of glibc that it names, on macOS and Windows the oldest system that it gives for itself, and everywhere the

@@ -216,10 +216,10 @@ against a pinned SHA-256 and unpacks it in its work folder. It installs nothing,
 machine. The change is applied to the source, and the program is built without the network, from the crates in the
 archive, with the features `alsa` and `registered` on Linux and `registered` on macOS.
 
-- On Linux it is built in Debian 11 and linked against that system's libasound. It needs no glibc newer than 2.31,
-  and loads only libasound, libgcc_s and glibc's own libraries.
+- For the two 64-bit Linux systems it is built in Debian 11 and linked against that system's libasound.
 - For the 32-bit Raspberry Pi it is built on 64-bit Arm, for the first Pi's processor (ARMv6), and linked against
   the libasound of Raspberry Pi OS 11.
+- On all three it needs no glibc newer than 2.31, and loads only libasound, libgcc_s and glibc's own libraries.
 - On macOS it is built for macOS 12 and later, for both processors on a Mac with Apple silicon.
 
 The build service runs XARA's own tests when it builds XARA for Linux on x86-64, for the 64-bit Raspberry Pi and for
