@@ -2,7 +2,10 @@
 # Installs what build.sh needs into a fresh build system. This is the one
 # list of those packages.
 #
-# Usage: prepare.sh TARGET
+# Usage: prepare.sh [--check] TARGET
+#
+# With --check, which is for macOS only, it installs nothing: it fails and
+# names the tools that are missing, with the command that installs them.
 #
 # For Linux and Windows, run it as root in a throwaway container of
 # debian:11; build.sh says how.
@@ -33,20 +36,30 @@ die() {
 	exit 1
 }
 
-[ $# -eq 1 ] || die "usage: prepare.sh TARGET"
+check=
+if [ "${1-}" = --check ]; then
+	check=1
+	shift
+fi
+[ $# -eq 1 ] || die "usage: prepare.sh [--check] TARGET"
 here=$(cd "$(dirname "$0")" && pwd)
 target=$1
 
 case $target in
 darwin/arm64 | darwin/amd64)
 	[ "$(uname -s)" = Darwin ] || die "prepares for $target on macOS only"
-	xcrun --find clang >/dev/null || die "Xcode's command line tools are not here"
+	xcrun --find clang >/dev/null 2>&1 ||
+		die "Xcode's command line tools are not here; install them with: xcode-select --install"
 	missing=
 	# Each tool, and the package of Homebrew that has it.
 	for pair in autoconf:autoconf automake:automake glibtoolize:libtool jq:jq pkg-config:pkgconf; do
 		command -v "${pair%:*}" >/dev/null 2>&1 || missing="$missing ${pair#*:}"
 	done
 	# The list is several words.
+	if [ -n "$check" ]; then
+		[ -z "$missing" ] || die "tools are missing; with Homebrew, install them with: brew install$missing"
+		exit 0
+	fi
 	# shellcheck disable=SC2086
 	[ -z "$missing" ] || brew install $missing
 	# What builds: Homebrew and the runner's Xcode change now and then.
@@ -57,6 +70,8 @@ darwin/arm64 | darwin/amd64)
 	exit 0
 	;;
 esac
+
+[ -z "$check" ] || die "--check is for macOS only"
 
 # Nothing here that Hamlib would pick up and link in when it finds it, such
 # as the -dev packages of readline, libxml2, INDI or libusb.
