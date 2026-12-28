@@ -125,7 +125,9 @@ can run their modems at once.
   first while its XARA runs.
 - When patcc stops.
 
-After XARA has ended for any reason, patcc tells the radio to stop transmitting. An XARA that ends by itself is
+After XARA has ended for any reason, patcc tells the radio to stop transmitting. If the radio cannot be reached at
+that moment, patcc tells it as soon as it answers, also after patcc was started again. A radio that cannot be
+reached cannot be unkeyed by software: its own time-out timer is the last guard. An XARA that ends by itself is
 not started again until Pat's next connect; its row shows its last lines.
 
 While XARA runs, its row links to XARA's own page, with the waterfall and the levels. That page is served like

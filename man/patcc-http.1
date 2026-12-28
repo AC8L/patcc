@@ -222,8 +222,10 @@ XARA is stopped 15 seconds after Pat's last connection closed. patcc closes a
 connection that Pat keeps after 5 minutes without a session, but not while Pat
 listens for calls. It also stops XARA on \fIStop\fP, before the radio or the
 binding is changed, and when patcc stops. After XARA has ended for any reason,
-the radio is told to stop transmitting. A XARA that ends by itself is not
-started again until Pat connects again.
+the radio is told to stop transmitting, or if it cannot be reached then, as
+soon as it answers. A radio that cannot be reached cannot be unkeyed by
+software: its own time-out timer is the last guard. A XARA that ends by itself
+is not started again until Pat connects again.
 .SS Patcc Settings
 The settings of patcc itself. Pat's own settings are on the Configure page of
 Pat.

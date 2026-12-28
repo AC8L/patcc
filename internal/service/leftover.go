@@ -22,7 +22,8 @@ import (
 const runFileName = "run.json"
 
 // runEntry is one program that patcc started and has not stopped: the rigctld
-// of a radio, a modem, or Pat.
+// of a radio, a modem, or Pat. That of a modem stays until its radio was told to
+// receive, so that the next patcc does it if this one cannot.
 type runEntry struct {
 	Radio   string `json:"radio"` // "" for Pat, as in the log
 	PID     int    `json:"pid"`
@@ -30,6 +31,10 @@ type runEntry struct {
 	VFOMode bool   `json:"vfo_mode,omitempty"` // the rigctld takes a VFO with every command
 	Program string `json:"program,omitempty"`  // the file that runs; "" in an older patcc's entry
 	Modem   string `json:"modem,omitempty"`    // "xara"; "" for a rigctld and for Pat
+
+	// over: the modem is gone, and its radio is still to be told. By now its
+	// process id may be that of another program, also of one in this list.
+	over bool
 }
 
 // runFile records the running programs, so that the next patcc knows of them if
@@ -48,10 +53,50 @@ func (r *runFile) add(e runEntry) error {
 	return r.save()
 }
 
+// remove takes out the program that runs, or ran until now, with this id.
 func (r *runFile) remove(pid int) error {
+	return r.removeIf(func(e runEntry) bool { return e.PID == pid && !e.over })
+}
+
+// told takes out the modems of a radio that are gone, as it was told to receive.
+func (r *runFile) told(radio string) error {
+	return r.removeIf(func(e runEntry) bool { return e.over && e.Radio == radio })
+}
+
+// removeIf writes the file only when there is something to take out.
+func (r *runFile) removeIf(which func(runEntry) bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.entries = slices.DeleteFunc(r.entries, func(e runEntry) bool { return e.PID == pid })
+	if !slices.ContainsFunc(r.entries, which) {
+		return nil
+	}
+	r.entries = slices.DeleteFunc(r.entries, which)
+	return r.save()
+}
+
+// ended notes that the modem of an entry is gone. The file does not say so: the
+// next patcc sees for itself.
+func (r *runFile) ended(e runEntry) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if i := slices.Index(r.entries, e); i >= 0 {
+		r.entries[i].over = true
+	}
+}
+
+// rename has the modems of a radio follow its new name.
+func (r *runFile) rename(old, name string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	found := false
+	for i, e := range r.entries {
+		if e.Modem != "" && e.Radio == old {
+			r.entries[i].Radio, found = name, true
+		}
+	}
+	if !found {
+		return nil
+	}
 	return r.save()
 }
 
@@ -120,7 +165,7 @@ func (s *Service) stopLeftovers() ([]runEntry, error) {
 			}
 			wg.Go(func() {
 				if s.stopLeftover(e) {
-					s.recorded(s.run.remove(e.PID))
+					s.recorded(s.run.removeIf(func(other runEntry) bool { return other == e }))
 				}
 			})
 		}
@@ -159,7 +204,8 @@ func (s *Service) stopLeftover(e runEntry) bool {
 	return true
 }
 
-// stopLeftoverModem is stopLeftover for a modem.
+// stopLeftoverModem is stopLeftover for a modem. Its entry stays while its radio
+// is still to be told to receive.
 func (s *Service) stopLeftoverModem(e runEntry) bool {
 	name := strings.ToUpper(e.Modem)
 	if !isOurModem(proc.CommandLine(e.PID), e.Program, e.TCPPort) {
@@ -171,8 +217,9 @@ func (s *Service) stopLeftoverModem(e runEntry) bool {
 		s.log.Add(e.Radio, "leftover %s of an earlier run (process %d, port %d) stopped", name, e.PID, e.TCPPort)
 	}
 	// However it ended, also while no patcc ran, it may have left the radio keyed.
-	if r, err := s.lookup(e.Radio); err == nil {
-		s.tellToReceive(r)
+	if r, err := s.lookup(e.Radio); err == nil && !s.tellToReceive(r) {
+		s.run.ended(e)
+		return false
 	}
 	return true
 }

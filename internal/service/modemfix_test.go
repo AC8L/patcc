@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/AC8L/patcc/internal/service"
+	"github.com/AC8L/patcc/internal/store"
 	"github.com/AC8L/patcc/internal/testkit"
 )
 
@@ -167,6 +168,9 @@ func TestRemovedRadioIsNotTold(t *testing.T) {
 	}
 	waitFor(t, st.s, "Test", "ready")
 	st.polled()
+	if n := len(st.modemEntries()); n != 0 {
+		t.Errorf("%d modems still recorded", n)
+	}
 	if n := st.unkeyed(); n != 0 {
 		t.Errorf("another radio of that name was told %d times", n)
 	}
@@ -257,5 +261,97 @@ func TestRadioOfXaraThatIsGoneIsTold(t *testing.T) {
 	st.told(0)
 	if st.logged("is no longer there; nothing stopped") != 1 || len(st.modemEntries()) != 0 {
 		t.Errorf("recorded %v, log: %q", st.modemEntries(), lines(t, st.o, ""))
+	}
+}
+
+// A radio that refuses is asked at the stop and once more when it answers.
+func TestRadioThatRefusesIsAskedTwice(t *testing.T) {
+	st := newStation(t, testkit.XaraOptions{})
+	t.Setenv("PATCC_TESTKIT_MODE", testkit.RigNoPTT)
+	st.start()
+	st.dial("varahf")
+	before := st.unkeyed()
+	if err := st.s.ModemStop("xara", "varahf", true); err != nil {
+		t.Fatal(err)
+	}
+	st.until("asked again", func() bool { return st.unkeyed() >= before+2 })
+	st.polled()
+	if n := st.unkeyed(); n != before+2 {
+		t.Errorf("asked %d times", n-before)
+	}
+	if n := len(st.modemEntries()); n != 0 {
+		t.Errorf("%d modems still recorded", n)
+	}
+}
+
+// again ends patcc and starts another one with the same files, after change.
+func (st *station) again(change func()) {
+	st.t.Helper()
+	st.s.Close()
+	f, err := store.Load(st.o.ConfigDir)
+	if err != nil {
+		st.t.Fatal(err)
+	}
+	st.file = f
+	if change != nil {
+		change()
+	}
+	st.start()
+}
+
+// That a radio is still to be told to receive outlives the patcc that could not
+// tell it, however often patcc is started before the radio answers.
+func TestUntoldRadioIsToldByALaterPatcc(t *testing.T) {
+	for name, rename := range map[string]bool{"same name": false, "renamed": true} {
+		t.Run(name, func(t *testing.T) {
+			st := newStation(t, testkit.XaraOptions{})
+			st.leaveXara()
+			st.file.Radios[0].On = false
+			st.start()
+			if rename {
+				in := service.RadioInput{Name: "Other", Model: 1, Keying: "cat"}
+				if _, err := st.s.EditRadio("Test", in, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			st.again(nil)
+			if n := len(st.modemEntries()); n != 1 || st.unkeyed() != 0 {
+				t.Fatalf("%d entries, told %d times while the radio was off", n, st.unkeyed())
+			}
+			st.again(func() { st.file.Radios[0].On = true })
+			st.told(0)
+			if n := len(st.modemEntries()); n != 0 {
+				t.Errorf("%d modems still recorded", n)
+			}
+		})
+	}
+}
+
+// The same for an XARA that this patcc started, and that ended while the rigctld
+// was away.
+func TestUntoldRadioOfThisRunIsToldByTheNext(t *testing.T) {
+	st := newStation(t, testkit.XaraOptions{})
+	st.o.Timings.BackoffMin, st.o.Timings.BackoffMax = time.Minute, time.Minute
+	st.start()
+	st.dial("varahf")
+	p, err := os.FindProcess(pid(t, st.o, "Test"))
+	if err == nil {
+		err = p.Kill()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, st.s, "Test", "stopped")
+	before := st.unkeyed()
+	if err := st.s.ModemStop("xara", "varahf", true); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(st.modemEntries()); n != 1 || st.unkeyed() != before {
+		t.Fatalf("%d modems recorded, told %d times", n, st.unkeyed()-before)
+	}
+	st.again(nil)
+	st.told(before)
+	if n := len(st.modemEntries()); n != 0 {
+		t.Errorf("%d modems still recorded", n)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"io"
 	"net"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -183,6 +184,57 @@ func TestIsOurModem(t *testing.T) {
 	}
 }
 
+// A rigctld that answers says no more than that it runs: the radio behind it may
+// not have taken the command. It is told once more, and only once, as some of
+// Hamlib's models cannot do that at all.
+func TestRefusedCommandIsTriedOnceMore(t *testing.T) {
+	for name, answers := range map[string][]string{
+		"taken then":    {"RPRT -5", "RPRT 0"},
+		"refused again": {"RPRT -11", "RPRT -11"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			port := testport.Block(t)
+			l, err := net.Listen("tcp", address(port))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer l.Close()
+			got := make(chan string, 8)
+			go func() {
+				for i := 0; ; i++ {
+					conn, err := l.Accept()
+					if err != nil {
+						return
+					}
+					if line, err := bufio.NewReader(conn).ReadString('\n'); err == nil {
+						got <- strings.TrimSpace(line)
+						io.WriteString(conn, answers[min(i, len(answers)-1)]+"\n")
+					}
+					conn.Close()
+				}
+			}()
+			log, err := eventlog.Open(eventlog.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := &Service{log: log, untold: map[string]bool{}}
+			s.o.Timings.RigTimeout = 5 * time.Second
+			r := store.Radio{Name: "QMX+", TCPPort: port}
+
+			s.tellToReceive(r)
+			for range 3 { // as at each answer about the frequency
+				s.tellUntold(r, "")
+			}
+			if len(got) != 2 || <-got != "T 0" || <-got != "T 0" {
+				t.Errorf("told %d times, want 2", len(got))
+			}
+			if s.untold[r.Name] {
+				t.Error("it is still to be told")
+			}
+		})
+	}
+}
+
 // A radio still to be told to receive is left alone while another listener has
 // it: the command would cut off that modem's transmission.
 func TestUntoldRadioThatAnotherModemHasIsLeft(t *testing.T) {
@@ -224,4 +276,36 @@ func TestUntoldRadioThatAnotherModemHasIsLeft(t *testing.T) {
 	if len(got) != 1 || <-got != "T 0" || s.untold[r.Name] {
 		t.Error("the listener that has the radio did not tell it")
 	}
+}
+
+// The entry of a modem that is gone may stay for long. By then the system may
+// have given its process id to another program of patcc's.
+func TestRunFileTellsAGoneModemFromItsProcessID(t *testing.T) {
+	dir := t.TempDir()
+	r := runFile{path: filepath.Join(dir, runFileName)}
+	modem := runEntry{Radio: "QMX+", PID: 500, TCPPort: 8320, Program: "/opt/xara", Modem: "xara"}
+	rigctld := runEntry{Radio: "QMX+", PID: 500, TCPPort: 4532, Program: "/opt/rigctld"}
+	newer := runEntry{Radio: "QMX+", PID: 501, TCPPort: 8323, Program: "/opt/xara", Modem: "xara"}
+	add := func(e runEntry) {
+		t.Helper()
+		if err := r.add(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(what string, err error, want ...runEntry) {
+		t.Helper()
+		if got := runEntries(t, dir); err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: %+v, %v; want %+v", what, got, err, want)
+		}
+	}
+	add(modem)
+	r.ended(modem)
+	add(rigctld)
+	check("the rigctld ended", r.remove(500), modem)
+	add(rigctld)
+	add(newer)
+	check("another radio was told", r.told("other"), modem, rigctld, newer)
+	check("the radio was told", r.told("QMX+"), rigctld, newer)
+	check("the radio was renamed", r.rename("QMX+", "QMX"), rigctld,
+		runEntry{Radio: "QMX", PID: 501, TCPPort: 8323, Program: "/opt/xara", Modem: "xara"})
 }

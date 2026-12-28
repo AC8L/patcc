@@ -140,7 +140,8 @@ type modemStart struct {
 	radio store.Radio // as it was for the start
 	ports modemPorts
 	start modem.Start
-	ran   bool // the program was started
+	ran   bool     // the program was started
+	entry runEntry // in the run file, once it was
 }
 
 // modemListener is where patcc listens for the connections of one of Pat's
@@ -273,7 +274,6 @@ func (s *Service) startListener(m modemMode, addr string) {
 		KeepLines: keepLines,
 		Log:       s.log.Add,
 		Started:   l.started,
-		Ended:     func(pid int) { s.recorded(s.run.remove(pid)) },
 	})
 	s.listeners[m] = l
 	s.log.Add("", "%s has a binding: patcc is to listen for Pat at %s and the next port", m, addr)
@@ -501,19 +501,24 @@ func (l *modemListener) started(radio string, p *proc.Proc) {
 	l.mu.Lock()
 	m := l.starts[len(l.starts)-1]
 	m.ran = true
+	m.entry = runEntry{Radio: radio, PID: p.PID(), TCPPort: m.ports[0], Program: m.start.Spec.Path, Modem: l.modem}
+	entry := m.entry
 	l.failure = nil // of a connect before this one
 	l.mu.Unlock()
-	l.s.recorded(l.s.run.add(runEntry{Radio: radio, PID: p.PID(), TCPPort: m.ports[0], Program: m.start.Spec.Path, Modem: l.modem}))
+	l.s.recorded(l.s.run.add(entry))
 }
 
 // after is the After of a start: its modem is gone, or none came of it. The
 // radio is told to receive before another modem can have it.
 func (l *modemListener) after(m *modemStart) {
 	l.mu.Lock()
-	ran := m.ran
+	ran, entry := m.ran, m.entry
 	l.mu.Unlock()
 	if ran {
-		l.s.tellToReceive(m.radio)
+		l.s.run.ended(entry)
+		if l.s.tellToReceive(m.radio) {
+			l.s.recorded(l.s.run.told(m.radio.Name))
+		}
 	}
 	l.s.modemPorts.give(m.ports)
 	// The launcher keeps the problem of before when it did not take up the start.
@@ -537,24 +542,25 @@ func (l *modemListener) giveUnused(radio string) {
 	}
 }
 
-// tellToReceive ends a transmission that a modem may have left behind. It does
-// not ask first whether there is one: not every Hamlib can say. A radio whose
-// rigctld does not answer is told when it does; see tellUntold.
-func (s *Service) tellToReceive(r store.Radio) {
+// tellToReceive ends a transmission that a modem may have left behind, and
+// reports whether the radio took that. It does not ask first whether there is
+// one: not every Hamlib can say. A radio that did not take it, or whose rigctld
+// does not answer, is told again later; see tellUntold.
+func (s *Service) tellToReceive(r store.Radio) bool {
 	err := s.client(r).SetPTT(false)
-	silent := noAnswer(err)
 	s.mu.Lock()
-	if silent {
+	if err != nil {
 		s.untold[r.Name] = true
 	} else {
 		delete(s.untold, r.Name)
 	}
 	s.mu.Unlock()
-	if silent {
+	if noAnswer(err) {
 		s.log.Add(r.Name, "radio could not be told to receive: %v; it is told when its rigctld answers", err)
-		return
+	} else {
+		s.logTold(r.Name, err)
 	}
-	s.logTold(r.Name, err)
+	return err == nil
 }
 
 func (s *Service) logTold(radio string, err error) {
@@ -565,8 +571,9 @@ func (s *Service) logTold(radio string, err error) {
 	s.log.Add(radio, "radio told to receive")
 }
 
-// tellUntold tells a radio to receive that tellToReceive could not reach, now
-// that its rigctld answers. It leaves a radio alone that a listener other than
+// tellUntold tells a radio to receive that did not take it from tellToReceive,
+// now that it answers. A refusal at this moment is final, as some of Hamlib's
+// models cannot do that at all. It leaves a radio alone that a listener other than
 // the one named has: that would cut off its modem's transmission.
 func (s *Service) tellUntold(r store.Radio, listener string) {
 	// Whoever takes the radio while it is being told waits here, before its modem
@@ -586,6 +593,7 @@ func (s *Service) tellUntold(r store.Radio, listener string) {
 	s.mu.Lock()
 	delete(s.untold, r.Name)
 	s.mu.Unlock()
+	s.recorded(s.run.told(r.Name))
 	s.logTold(r.Name, err)
 }
 

@@ -31,6 +31,7 @@ import (
 const (
 	RigOK     = "ok"     // it answers as a radio that receives on 7.074 MHz
 	RigSilent = "silent" // it takes connections and commands and never answers
+	RigNoPTT  = "noptt"  // as RigOK, but it refuses to key the radio and to unkey it
 )
 
 const (
@@ -158,8 +159,11 @@ func rigctld(n notes) {
 	}
 	time.AfterFunc(life, func() { os.Exit(4) })
 	answers := map[string]string{"f": "7074000\n", "t": "0\n", "T 0": "RPRT 0\n"}
-	if os.Getenv(envMode) == RigSilent {
+	switch os.Getenv(envMode) {
+	case RigSilent:
 		answers = nil
+	case RigNoPTT:
+		answers["T 0"] = "RPRT -11\n"
 	}
 	if slices.Contains(args, "--vfo") { // then every command names the VFO
 		answers = map[string]string{"f currVFO": "7074000\n", "t currVFO": "0\n", "T currVFO 0": "RPRT 0\n"}

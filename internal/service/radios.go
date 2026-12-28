@@ -240,6 +240,7 @@ func (s *Service) change(old, r store.Radio) (RadioView, error) {
 			s.untold[r.Name] = true
 		}
 		s.mu.Unlock()
+		s.recorded(s.run.rename(old.Name, r.Name))
 	}
 	s.start(r.Name, "settings changed")
 	if old.InPat && (renamed || retold) {
@@ -290,6 +291,7 @@ func (s *Service) RemoveRadio(name string, confirm bool) error {
 	s.mu.Lock()
 	delete(s.untold, name)
 	s.mu.Unlock()
+	s.recorded(s.run.told(name)) // there is none to tell any more
 	s.listenForPat()
 	if r.InPat {
 		s.removeRig(name)
