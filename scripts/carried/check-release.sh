@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Says whether the files of a release hold what the licences of the carried
-# programs ask for.
+# Says whether the archives of a release are one for each platform, and whether
+# each holds the notices and the licence texts of what is in it.
 #
 # Usage: check-release.sh FILES MANIFEST...
 #
@@ -16,9 +16,7 @@
 #     THIRD-PARTY.md or the licence text of a component,
 #   - when it lacks a licence text for patcc itself: that of the Go that built
 #     it, those of its page, or one that its THIRD-PARTY.md names,
-#   - when an archive has no manifest,
-#   - when a component that needs a source archive (source-archive.jq) has none
-#     among the files (sources.sh).
+#   - when an archive has no manifest.
 #
 # Needs jq, tar, and unzip for the archives for Windows.
 
@@ -32,13 +30,11 @@ say() { echo "check-release.sh: $*" >&2; }
 }
 files=$1
 shift
-here=$(cd "$(dirname "$0")" && pwd)
-platforms=$here/../../third_party/platforms.txt
+platforms=$(cd "$(dirname "$0")" && pwd)/../../third_party/platforms.txt
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 : >"$work/archives"
-: >"$work/sources"
 : >"$work/platforms"
 failed=0
 missing() {
@@ -48,10 +44,7 @@ missing() {
 
 for manifest in "$@"; do
 	if ! platform=$(jq -er 'select(.components | length > 0) | .platform' "$manifest") ||
-		! jq -r '.components[].id' "$manifest" >"$work/ids" ||
-		! jq -r -L "$here" 'include "source-archive";
-			.components as $all | $all[] | select(needs_source_archive($all))
-			| source_archive(.id; .version; .source)' "$manifest" >>"$work/sources"; then
+		! jq -r '.components[].id' "$manifest" >"$work/ids"; then
 		missing "$manifest cannot be read as a manifest"
 		continue
 	fi
@@ -113,14 +106,5 @@ done <"$work/platforms"
 for archive in "$files"/patcc-*; do
 	grep -qxF "${archive##*/}" "$work/archives" || missing "${archive##*/} has no manifest"
 done
-
-LC_ALL=C sort -u "$work/sources" >"$work/wanted"
-while IFS= read -r name; do
-	if [ -s "$files/$name" ]; then
-		echo "$name"
-	else
-		missing "the source archive $name is not there"
-	fi
-done <"$work/wanted"
 
 exit "$failed"

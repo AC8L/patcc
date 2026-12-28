@@ -86,13 +86,11 @@ check "the source is named" has '- Source: <https://example.org/part-0.2.tar.bz2
 check "the note is there" has '- Note: a build for a test'
 check "the project of a source of the list is named" has '- Project: <https://github.com/Hamlib/Hamlib>'
 check "what is not in the list has no such line" [ "$(grep -c '^- Project' "$out/THIRD-PARTY.md")" = 1 ]
-check "a draft build is told where its sources are" grep -q 'artifact `sources`' "$out/THIRD-PARTY.md"
+check "it says that a release holds no sources" grep -q 'holds no copies of the sources' "$out/THIRD-PARTY.md"
+check "and where the source of each is" grep -q 'the line Source gives the' "$out/THIRD-PARTY.md"
 check "the models are there" has "- Carried for these of Hamlib's models only: 2060"
-check "GPL: the source archive of a commit is named" has '- Source archive in the release: `hamlib-0123456789-source.tar.gz`'
-check "LGPL: the source archive of an archive is named" has '- Source archive in the release: `example.org/part-v0.2-source.tar.bz2`'
-check "no other component has one" [ "$(grep -c '^- Source archive' "$out/THIRD-PARTY.md")" = 2 ]
+check "GPL and LGPL: no source archive of the release is named" fails grep -q -i -e 'source archive in' -e '-source\.tar' "$out/THIRD-PARTY.md"
 check "there is one text for each component" [ "$(texts)" = './example.org/part.txt ./hamlib.txt ./other.txt ' ]
-check "a program that needs its source archive itself gets no reason" fails grep -q '^- Why' "$out/THIRD-PARTY.md"
 check "a text kept in the repository is that one" cmp "$out/licenses/hamlib.txt" "$here/../../third_party/licenses/hamlib.txt"
 check "a gathered text is that one" cmp "$out/licenses/example.org/part.txt" "$tmp/two/licenses/example.org/part.txt"
 check "Pat's web page is not spoken of without Pat" fails grep -q 'licenses/pat-web' "$out/THIRD-PARTY.md"
@@ -146,8 +144,8 @@ cat >"$tmp/linked/manifest.in.json" <<'JSON'
 JSON
 echo 'a text' >"$tmp/linked/licenses/ax.txt"
 check "a program with an LGPL part linked in: the script succeeds" notices linked
-check "its source archive is named" has '- Source archive in the release: `pat-0123456789-source.tar.gz`'
-check "and why" grep -q '^- Why its source archive is there: Libax is linked into it' "$out/THIRD-PARTY.md"
+check "the source of the part is named" has '- Source: <https://example.org/ax-2.tar.gz>'
+check "no source archive of the release is named for it" fails grep -q -i -e 'source archive' -e '-source\.tar' "$out/THIRD-PARTY.md"
 out=$tmp/pat-out
 rm -r "$tmp/pat/licenses/pat-web" "$out"
 check "Pat without them fails" refused notices pat
@@ -155,7 +153,8 @@ check "Pat without them fails" refused notices pat
 mkdir "$tmp/zip"
 sed 's,part-0\.2\.tar\.bz2,part.zip,' "$tmp/two/manifest.in.json" >"$tmp/zip/manifest.in.json"
 cp -R "$tmp/two/licenses" "$tmp/zip/licenses"
-check "an LGPL component without a source archive to name fails" refused notices zip
+check "an LGPL component whose source is no tar archive passes" notices zip
+check "and its source is named as it is" has '- Source: <https://example.org/part.zip>'
 mkdir "$tmp/bad"
 echo '{"platform": ' >"$tmp/bad/manifest.in.json"
 check "a manifest that cannot be read fails" refused notices bad
