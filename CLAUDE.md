@@ -5,8 +5,9 @@ client. It sets up and runs Hamlib's `rigctld` for each radio and adds it to Pat
 `README.md`. `HAMLIB_AND_PAT.md` is the part of it on which Hamlib and which Pat patcc uses, and on what it does
 with the ones it carries; the README has a few lines on that and a link.
 
-**Status (2026-12-26): first version; not yet tried with a real radio.** `CHECKLIST.md` is the list of
-checks to do by hand. Commit and push only when the owner asks.
+**Status (2026-12-28): first version, a beta; tried with a real radio (a QRP Labs QMX) on macOS with Pat, not yet
+by hand on Windows or Linux, nor starting at login.** `CHECKLIST.md` is the list of checks to do by hand. Commit
+and push only when the owner asks.
 
 The manual for operators is the two pages in `man/`, `patcc.1` and `patcc-http.1`. When the page, a command or a
 setting changes, change them, the README, `HAMLIB_AND_PAT.md` and the texts of `patcc help`

@@ -2,10 +2,10 @@
 
 **Pat command and control**: a companion for [Pat](https://github.com/la5nta/pat), the Winlink client, that sets up and runs Hamlib's `rigctld` for your radios.
 
-> **Status: first version; not yet tried with a real radio.** The automated tests run it against Hamlib's
-> Dummy radio, and the part that talks to Pat also against Pat's own program on macOS. Not tried so far: a
-> real radio, Windows and Linux by hand, and starting at login on a real machine. Make the first tries with a
-> dummy load; the [checklist](CHECKLIST.md) goes through them step by step.
+> **Status: first version, a beta.** It was tried with a real radio, a QRP Labs QMX, on macOS with Pat. The
+> automated tests run it against Hamlib's Dummy radio, and the part that talks to Pat also against Pat's own
+> program on macOS. Not tried so far: Windows and Linux by hand, and starting at login on a real machine. Make
+> the first tries with a dummy load; the [checklist](CHECKLIST.md) goes through them step by step.
 
 patcc is an independent project. It is not part of Pat and is not endorsed by the Pat project.
 
