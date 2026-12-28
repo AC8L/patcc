@@ -167,7 +167,7 @@ a Mac, ALSA on Linux, and which `xara` program patcc uses.
 | `patcc hamlib rescan` | Look for Hamlib again, as after installing it or changing its folder |
 | `patcc install [--with-pat] [--boot] [-a ADDRESS]` | Start the service at login |
 | `patcc uninstall` | No longer start the service at login |
-| `patcc stop [--yes]` | Stop the service, with its radios and the Pat it started; the log then says how to start it again |
+| `patcc stop [--yes]` | Stop the service, with its radios, the modems that it runs and the Pat it started; the log then says how to start it again |
 | `patcc version` | Print the version |
 
 `patcc help COMMAND` tells what a command does, and `patcc COMMAND --help` lists its options too. All but `http`,

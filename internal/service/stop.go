@@ -10,8 +10,18 @@ import "strings"
 // show.
 func (s *Service) Stop(confirm bool) (startCommand string, err error) {
 	if !confirm {
+		var running, stops []string
+		for _, l := range s.modemListeners() {
+			if radio := l.radioNow(l.launcher.State()); radio != "" {
+				running = append(running, l.about(radio))
+			}
+		}
+		if len(running) == 1 {
+			stops = append(stops, "it")
+		} else if len(running) > 1 {
+			stops = append(stops, "them")
+		}
 		s.mu.Lock()
-		var stops []string
 		if len(s.sups) > 0 {
 			stops = append(stops, "the rigctld of every radio")
 		}
@@ -21,8 +31,13 @@ func (s *Service) Stop(confirm bool) (startCommand string, err error) {
 		s.mu.Unlock()
 		what := "patcc's page will no longer answer"
 		if len(stops) > 0 {
-			what = "patcc will stop " + strings.Join(stops, " and ") + ", and its page will no longer answer"
+			last := stops[len(stops)-1]
+			if before := stops[:len(stops)-1]; len(before) > 0 {
+				last = strings.Join(before, ", ") + " and " + last
+			}
+			what = "patcc will stop " + last + ", and its page will no longer answer"
 		}
+		what = join(strings.Join(running, "; "), what)
 		return "", refuse("needs_confirm", "%s; confirm to stop patcc", what)
 	}
 	s.stopOnce.Do(func() {

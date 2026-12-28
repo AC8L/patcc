@@ -868,6 +868,29 @@ func TestModemStop(t *testing.T) {
 	}
 }
 
+// The question before patcc is stopped names what ends with it.
+func TestStopNamesTheModem(t *testing.T) {
+	st := newStation(t, testkit.XaraOptions{})
+	st.radio("Second")
+	st.bind("varafm", "Second")
+	st.section("varafm")["rig"] = "Second"
+	st.start()
+	_, err := st.s.Stop(false)
+	if refused(t, err, "needs_confirm", "patcc will stop the rigctld of every radio, "); strings.Contains(err.Error(), "XARA") {
+		t.Errorf("%q names a modem while none runs", err)
+	}
+	c := st.dial("varahf")
+	_, err = st.s.Stop(false)
+	refused(t, err, "needs_confirm", "XARA for VARA HF is running on Test; patcc will stop it and the rigctld of every radio, ")
+	if err := c.Connect("W1AW"); err != nil {
+		t.Fatal(err)
+	}
+	st.dial("varafm")
+	_, err = st.s.Stop(false)
+	refused(t, err, "needs_confirm", "XARA for VARA HF on Test is in a session with W1AW; XARA for VARA FM is running on Second; "+
+		"patcc will stop them and the rigctld of every radio, ")
+}
+
 // A patcc whose operator has radios and no binding leaves the program xara
 // alone and keeps its file in the version that an older patcc reads.
 func TestNoBindingAsksXaraNothing(t *testing.T) {

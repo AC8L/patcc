@@ -44,7 +44,7 @@ and the settings stay.`,
 	"stop": `Stops the running service, as Ctrl-C in its terminal does: it stops every
 rigctld that it started and the Pat that it started, and the page no longer
 answers. It asks first; --yes answers in advance. A modem that patcc runs is
-stopped too.
+stopped too, and the question names it and the session it is in.
 
 Before it stops, the service writes to its log how to start it again: the
 program with its arguments and the PATCC_ variables it was started with. This
