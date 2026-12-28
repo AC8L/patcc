@@ -177,8 +177,8 @@ work without it too. Those that talk to it take `--addr ADDRESS` if the service 
 
 `remove` and `unbind` always ask first. `edit`, `off`, `restart`, `move` and `pat stop` ask while Pat has a
 Winlink session or does not say whether it has one; all of these but `pat stop` also ask while the radio's modem
-runs. `--yes` answers yes in advance. Without a terminal to ask at, and without `--yes`, they fail and change
-nothing.
+runs. `bind` asks when it changes the binding of a modem that runs, and `modem RADIO stop` during a session.
+`--yes` answers yes in advance. Without a terminal to ask at, and without `--yes`, they fail and change nothing.
 
 ## Environment variables
 

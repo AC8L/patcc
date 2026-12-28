@@ -5,9 +5,9 @@ How to bind the XARA modem to a radio, how Pat comes to use it, and what patcc d
 
 ## What XARA is
 
-XARA (XaraNext, by x0rro, under the MIT License) is a software modem that speaks VARA's protocol. It runs on
-macOS and Linux; it has no Windows version. It reads the radio's receive audio from one sound device, writes its
-transmit audio to another, and keys the radio through the radio's `rigctld`.
+XARA is a software modem that speaks VARA's protocol. The program is XaraNext 1.3, which builds on xara by x0rro,
+under the MIT License. It runs on macOS and Linux; it has no Windows version. It reads the radio's receive audio
+from one sound device, writes its transmit audio to another, and keys the radio through the radio's `rigctld`.
 
 patcc starts XARA when Pat connects, passes the traffic between the two unchanged, and stops XARA when Pat is
 done. You do not start XARA yourself.
@@ -129,8 +129,8 @@ After XARA has ended for any reason, patcc tells the radio to stop transmitting.
 not started again until Pat's next connect; its row shows its last lines.
 
 While XARA runs, its row links to XARA's own page, with the waterfall and the levels. That page is served like
-patcc's own and can only be looked at. **Details** in the row, or `patcc modem RADIO`, shows the exact command of
-the last start and what XARA printed.
+patcc's own and can only be looked at. The arrow opens the row: there, as with `patcc modem RADIO`, are the exact
+command of the last start and what XARA printed.
 
 ## The drive, and the QMX
 
@@ -162,9 +162,14 @@ Settings, under Privacy & Security, Microphone.
 
 On Linux patcc starts XARA with `--audio alsa`. The `xara` that you use has to be built with ALSA, and the system
 needs the ALSA library, libasound (the package `libasound2` on Debian and Raspberry Pi OS, `libasound2t64` in
-their newer releases). If XARA cannot start for want of it, the row shows what the system said.
+their newer releases). If XARA cannot start for want of it, the section or the row shows what the system said.
 
 ## Using another xara program
+
+This patcc carries no XARA, so you need a `xara` program of your own. Link705 keeps XARA's source and the drive
+change together, with the script that builds it, in its folder
+[`third_party/xara`](https://github.com/AC8L/Link705/tree/main/third_party/xara); the README there names where XARA
+itself is maintained.
 
 patcc takes the first of these that there is:
 

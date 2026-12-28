@@ -263,8 +263,11 @@ the file and what it says, and try again with that file allowed: that is not a f
 ## 14. Modems
 
 For XARA on macOS or Linux, with a `xara` program named under **Patcc Settings** or on the PATH; see
-[XARA](XARA.md). The steps with another station transmit over the air: check the drive and the power on the dummy
-load first. Below, NAME is a radio that is in Pat.
+[XARA](XARA.md). Steps 2 and 3, and step 13 where it repeats them, drive a QMX above 0 dB and need a `xara` that
+knows `--drive-max-db`, which comes with Link705's change; XARA as released does not. To see whether the one in use
+has it, run it with `--help`, which then names `--drive-max-db`; the line for XARA in the box under the bar says
+where that program is. The steps with another station transmit over the air: check the drive and the power on the
+dummy load first. Below, NAME is a radio that is in Pat.
 
 1. Run `patcc audio`, and on the page press **Add a binding**.
    **See:** both name the same sound devices, the radio's among them.
@@ -275,8 +278,8 @@ load first. Below, NAME is a radio that is in Pat.
    **See:** the row says "in a session since" with the time, messages go through, and after the session the radio
    receives.
 4. With another radio, bind it and leave the drive blank, choose it for Pat's VARA HF and run a session.
-   **See:** the row says "drive -5 dB", the command in **Details** has no `--drive-db`, and the session goes
-   through.
+   **See:** the row says "drive -5 dB", the command shown when the arrow opens the row has no `--drive-db`, and
+   the session goes through.
 5. With two radios bound for VARA HF, choose one, then the other, then "No radio", each with **Set in Pat**, and
    connect from Pat after each.
    **See:** the line says "now in Pat" with the address and that rig, the radio chosen is the one that transmits,
@@ -305,5 +308,5 @@ load first. Below, NAME is a radio that is in Pat.
     **See:** the same.
 14. With a radio of patcc's that does FM, bind it for VARA FM, choose it for Pat's VARA FM and run a link with
     another station that uses the same FM width.
-    **See:** the line for VARA FM shows `127.0.0.1:8500`, the command in **Details** has `--fm` with that width,
-    and the link works.
+    **See:** the line for VARA FM shows `127.0.0.1:8500`, the command shown when the arrow opens the row has
+    `--fm` with that width, and the link works.

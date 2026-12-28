@@ -11,7 +11,8 @@ command does.`,
 	"http": `Runs the service until it is stopped: with Ctrl-C in its terminal, with
 "patcc stop", or with "Stop patcc" in the page's Action menu. The page and
 every other command only talk to this one. When it stops, it stops every
-rigctld that it started, and the Pat that it started.
+rigctld that it started, the modems that it runs, and the Pat that it
+started.
 
 -a ADDRESS, or the variable PATCC_ADDR, is where the page is served:
 127.0.0.1:8090 if neither is given. On 127.0.0.1 only this machine can open
