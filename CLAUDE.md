@@ -2,14 +2,15 @@
 
 patcc ("Pat command and control") is a companion for [Pat](https://github.com/la5nta/pat), the Winlink
 client. It sets up and runs Hamlib's `rigctld` for each radio and adds it to Pat as a rig. Start with
-`README.md`.
+`README.md`. `HAMLIB_AND_PAT.md` is the part of it on which Hamlib and which Pat patcc uses, and on what it does
+with the ones it carries; the README has a few lines on that and a link.
 
 **Status (2026-12-26): first version; not yet tried with a real radio.** `CHECKLIST.md` is the list of
 checks to do by hand. Commit and push only when the owner asks.
 
 The manual for operators is the two pages in `man/`, `patcc.1` and `patcc-http.1`. When the page, a command or a
-setting changes, change them, the README and the texts of `patcc help` (`internal/cli/helptext.go`) with it.
-`mandoc -T lint man/*.1` must print nothing.
+setting changes, change them, the README, `HAMLIB_AND_PAT.md` and the texts of `patcc help`
+(`internal/cli/helptext.go`) with it. `mandoc -T lint man/*.1` must print nothing.
 
 `scripts/release-notes.md` is the text that every release shows above its files: what the files are, the oldest
 system of each archive, what was not tried, and how to check a download. `scripts/release-notes.sh` puts it after
@@ -140,8 +141,8 @@ The full build has these jobs. `carried`, `build` and `check` run once for each 
 A draft build's archives stay with the run for 7 days. Its program says `<VERSION>-draft.<run number>`, a release's
 says `<VERSION>`, and one built with `go build` on your own computer says `<VERSION>-dev`.
 
-**Documentation only** is this list and nothing else: `README.md`, `CHECKLIST.md`, `CLAUDE.md` and
-`.gitignore` at the top of the repository, and everything under `docs/`. These files reach no build and no
+**Documentation only** is this list and nothing else: `README.md`, `HAMLIB_AND_PAT.md`, `CHECKLIST.md`, `CLAUDE.md`
+and `.gitignore` at the top of the repository, and everything under `docs/`. These files reach no build and no
 archive. Anything that ends up in the program or in the archives is never on the list, such as the pages in
 `man/`, `LICENSE` and the page's files under `internal/web/static/`. When the answer is not clear, the build
 runs.
