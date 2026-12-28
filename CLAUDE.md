@@ -122,8 +122,8 @@ workflow's.
 **To raise a version in the list:**
 
 1. Change the source's entry: `version` with `archive` and `sha256`, or with `ref` and `commit`. Compare the SHA-256
-   with the one that the project publishes. For a Hamlib and for Pat, `version` must be in what the program prints
-   as its version, or `patcc carried-check` fails.
+   with the one that the project publishes. For a Hamlib, for Pat and for XARA, `version` must be in what the program
+   prints as its version, or `patcc carried-check` fails. For XARA `build-xara.sh` wants exactly `xara VERSION`.
 2. Look at the licences of the new version. Bring `licence` and `third_party/licenses/ID.txt` up to date. A Go module
    of Pat with a licence that `licence.sh` does not know stops the build, and so does a text in
    `third_party/licenses/` that the new source does not have. A new notice inside Hamlib's files stops nothing. What
@@ -140,8 +140,10 @@ workflow's.
    one version of XARA, and Link705's `third_party/xara/README.md` says how to make it again. The version in XARA's
    `.rust-version` must be that of `rust.json`. The table in `crates.sh` is for these versions of the crates, so read
    the licence of a new one and then change the table. `xara --help` must still name `--drive-max-db`, or
-   `carried-check` fails.
-7. The version of Rust is named in `rust.json` alone. Take each sum from `xz_hash` in the Rust project's
+   `carried-check` fails. Some texts name these by hand and nothing compares them, so change them too: `XARA.md` has
+   XARA's version, Rust's version and the commit of Link705, `README.md` and `scripts/release-notes.md` have XARA's
+   version, and the `note` of XARA's entry in the list has its version and the commit.
+7. The build reads the version of Rust from `rust.json` alone. Take each sum from `xz_hash` in the Rust project's
    `channel-rust-VERSION.toml`, and compare it with the `.sha256` file beside the archive and with the sum of the
    downloaded archive: all three must agree.
 8. A push to a working branch builds none of this. Run the workflow by hand on the branch before it is merged, with
@@ -188,7 +190,7 @@ not a change: the first release is the first change of `VERSION` after the file 
 check that the new number is higher. The tag is `v<VERSION>` and must not exist yet; if it does, the release fails and
 the tag is not moved. A version that holds `alpha`, `beta` or `rc` is marked as a pre-release. A release holds
 eight files: the seven archives and `SHA256SUMS`, which lists them; `check-release.sh` must pass before it is made.
-It holds only patcc's own files, by the owner's word: no source archives of Hamlib, Pat or the libraries in them.
+It holds only patcc's own files, by the owner's word: no source archives of Hamlib, Pat, XARA or the libraries in them.
 `THIRD-PARTY.md` in each archive gives the address of each source instead. To try the release step, run the
 workflow by hand with `trial_release` ticked: it makes a draft release with the tag `trial-<run number>`.
 
