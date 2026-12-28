@@ -10,6 +10,11 @@ Pat does not know any radio's CAT protocol. To tune or key a radio it asks a
 rigctld for each radio, keeps it running, and adds it to Pat as a rig. It can
 start Pat too.
 .PP
+It can also bind the XARA modem to a radio: it then starts XARA when Pat
+connects and stops it when Pat is done. Pat has no entry named XARA: XARA
+speaks VARA's protocol, so Pat is pointed at it under VARA HF or VARA FM, with
+\fIuse\fP, on patcc's page, or on Pat's Configure page.
+.PP
 The service is \fBpatcc http\fP. It serves a page in the browser, in the look
 of Pat, and every other command talks to it. See \fIpatcc\-http\fP(1) for the
 service and its page.
@@ -19,7 +24,8 @@ the Pat project.
 .SS Commands
 .TP
 \fIhttp\fP [\-a ADDRESS] [\-\-with\-pat]
-Run the service: the page and each radio's rigctld. See \fIpatcc\-http\fP(1).
+Run the service: the page, each radio's rigctld and the modems. See
+\fIpatcc\-http\fP(1).
 .TP
 \fIstatus\fP
 Show the radios, Hamlib and Pat. With a binding of a modem, also what Pat's
@@ -56,11 +62,13 @@ the VFO the radio is on.
 .TP
 \fIedit\fP NAME [\-\-rename NEW] [options of add] [\-\-yes]
 Change a radio. What is not given stays as it is. It asks first while Pat has
-a Winlink session; \fB\-\-yes\fP answers in advance.
+a Winlink session; \fB\-\-yes\fP answers in advance. It asks too while the
+radio's modem runs, and stops that modem.
 .TP
 \fIremove\fP NAME [\-\-yes]
 Remove a radio, and its rig in Pat. It always asks first; \fB\-\-yes\fP
-answers in advance.
+answers in advance. A modem that runs on the radio is stopped, and the radio's
+bindings are removed with it.
 .TP
 \fIon\fP NAME
 Switch a radio on.
@@ -68,16 +76,18 @@ Switch a radio on.
 \fIoff\fP NAME [\-\-yes]
 Switch a radio off. It stays set up, and stays off when patcc starts the next
 time. It asks first while Pat has a Winlink session; \fB\-\-yes\fP answers in
-advance.
+advance. It asks too while the radio's modem runs, and stops that modem.
 .TP
 \fIrestart\fP NAME [\-\-yes]
 Start a radio's rigctld again. It asks first while Pat has a Winlink session;
-\fB\-\-yes\fP answers in advance.
+\fB\-\-yes\fP answers in advance. It asks too while the radio's modem runs,
+and stops that modem.
 .TP
 \fImove\fP NAME [\-\-to PORT] [\-\-yes]
 Move a radio's rigctld to another TCP port, the next free one if none is
 given, and give its rig in Pat the new address. It asks first while Pat has a
-Winlink session; \fB\-\-yes\fP answers in advance.
+Winlink session; \fB\-\-yes\fP answers in advance. It asks too while the
+radio's modem runs, and stops that modem.
 .TP
 \fIoutput\fP NAME
 Show what a radio's rigctld printed last.
@@ -153,7 +163,8 @@ No longer start the service at login.
 Stop the running service, with every rigctld and the Pat that it started. It
 asks first. Before it stops, the service writes to its log how to start it
 again, and this command prints that line. A service set up by \fIinstall\fP
-stays stopped until the next login, or until it is started by hand.
+stays stopped until the next login, or until it is started by hand. A modem
+that patcc runs is stopped too.
 .TP
 \fIversion\fP
 Print the version.

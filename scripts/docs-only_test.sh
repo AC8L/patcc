@@ -29,6 +29,7 @@ check() {
 check 'the README' 0 README.md
 check 'the documents at the top' 0 README.md CHECKLIST.md CLAUDE.md .gitignore
 check 'the document on Hamlib and Pat' 0 HAMLIB_AND_PAT.md
+check 'the document on XARA' 0 XARA.md
 check 'another document at the top' 1 OTHER.md
 check 'files under docs/' 0 docs/radio.png docs/sub/a.md
 check 'no path at all' 1

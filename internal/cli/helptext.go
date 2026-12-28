@@ -42,7 +42,8 @@ and the settings stay.`,
 
 	"stop": `Stops the running service, as Ctrl-C in its terminal does: it stops every
 rigctld that it started and the Pat that it started, and the page no longer
-answers. It asks first; --yes answers in advance.
+answers. It asks first; --yes answers in advance. A modem that patcc runs is
+stopped too.
 
 Before it stops, the service writes to its log how to start it again: the
 program with its arguments and the PATCC_ variables it was started with. This
@@ -104,10 +105,12 @@ Example: patcc add IC7300 --model 3073 --port /dev/ttyUSB0`,
 rigctld is then started again.
 
 It asks first while Pat has a Winlink session, or does not say whether it has
-one; --yes answers in advance.`,
+one; --yes answers in advance. It asks too while the radio's modem runs, and
+stops that modem.`,
 
 	"remove": `Stops the radio's rigctld, forgets the radio and takes its rig out of Pat.
-It always asks first; --yes answers in advance.`,
+It always asks first; --yes answers in advance. A modem that runs on the radio
+is stopped, and the radio's bindings are removed with it.`,
 
 	"on": `Starts the radio's rigctld again after "patcc off", and keeps it running.`,
 
@@ -116,23 +119,26 @@ next time. The radio stays set up, and its rig stays in Pat. "patcc on"
 starts it again.
 
 It asks first while Pat has a Winlink session, or does not say whether it has
-one; --yes answers in advance.`,
+one; --yes answers in advance. It asks too while the radio's modem runs, and
+stops that modem.`,
 
 	"restart": `Stops the radio's rigctld and starts it again with the same values, as after
 a change at the radio itself.
 
 It asks first while Pat has a Winlink session, or does not say whether it has
-one; --yes answers in advance.`,
+one; --yes answers in advance. It asks too while the radio's modem runs, and
+stops that modem.`,
 
 	"move": `Gives the radio's rigctld another TCP port, and its rig in Pat the new
 address. --to PORT names the port; without it patcc takes the next free one.
 
 patcc never moves a radio by itself. This is the way out when another program
-has taken the radio's port and cannot give it up. A modem that keys through
-the old address has to be given the new one too.
+has taken the radio's port and cannot give it up. A modem that you set up
+yourself and that keys through the old address has to be given the new one too.
 
 It asks first while Pat has a Winlink session, or does not say whether it has
-one; --yes answers in advance.`,
+one; --yes answers in advance. It asks too while the radio's modem runs, and
+stops that modem.`,
 
 	"output": `Shows the last lines that the radio's rigctld printed. Look here first when a
 radio does not start or does not answer.`,

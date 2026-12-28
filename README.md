@@ -28,6 +28,8 @@
 > automated tests run it against Hamlib's Dummy radio, and the part that talks to Pat also against Pat's own
 > program on macOS. Not tried so far: Windows and Linux by hand, and starting at login on a real machine. Make
 > the first tries with a dummy load; the [checklist](CHECKLIST.md) goes through them step by step.
+>
+> The first modem, [XARA](XARA.md), is new, and has not been tried with a radio through patcc.
 
 patcc is an independent project. It is not part of Pat and is not endorsed by the Pat project.
 
@@ -60,20 +62,24 @@ service.
   config.
 - It runs by itself next to a Pat that is already running, or starts Pat together with itself.
 - It keeps a log of everything it does, and changes no setting by itself.
+- On macOS and Linux it binds the XARA modem to a radio, and starts XARA when Pat connects; see
+  [Modems](#modems).
 - It is one program, and is meant to be small enough for a Raspberry Pi Zero 2 W. A patcc that carries Hamlib
-  and Pat needs nothing else installed; see [Requirements](#requirements).
+  and Pat needs nothing else installed for them; see [Requirements](#requirements).
 
 ## Requirements
 
 - macOS, Linux or Windows. Linux includes Raspberry Pi OS on a Raspberry Pi, down to the first Pi and the
   Zero, which the 32-bit archive is for. The text of each [release](https://github.com/AC8L/patcc/releases) says
   which archive is for which system, and the oldest system it is made for.
-- Nothing else: patcc carries Hamlib and Pat inside.
+- Nothing else for radios and Pat: patcc carries Hamlib and Pat inside.
+- For the XARA modem only: the `xara` program, which patcc does not carry yet, on macOS or Linux.
 - [Go](https://go.dev/) 1.26 or later, only to build patcc from source.
 
 ## Install and start
 
-All in one: the archive of a release holds patcc with Hamlib and Pat inside it. Nothing else needs to be installed.
+All in one: the archive of a release holds patcc with Hamlib and Pat inside it. Nothing else needs to be installed
+for them.
 
 1. Download the archive for your system from the [releases](https://github.com/AC8L/patcc/releases) and unpack
    it.
@@ -97,10 +103,10 @@ your PATH.
 
 Leave `patcc http` running and open <http://127.0.0.1:8090/>. Press **Add a radio**, choose the serial port
 and the model, and press **Save and start**. When the radio answers, its frequency appears and the rig is
-added to Pat. Then choose the rig for VARA HF, or for another transport, on Pat's Configure page. Ctrl-C stops
-patcc and every `rigctld` it started; so do `patcc stop` and **Stop patcc** in the **Action** menu at the top of
-the page, which first write to the log how to start patcc again. Starting and stopping Pat, and **About**, are in
-that menu too.
+added to Pat. Then choose the rig for a transport on Pat's Configure page; for XARA as the modem of VARA HF or
+VARA FM, see [Modems](#modems). Ctrl-C stops patcc, every `rigctld` it started and a modem it runs; so do
+`patcc stop` and **Stop patcc** in the **Action** menu at the top of the page, which first write to the log how to
+start patcc again. Starting and stopping Pat, and **About**, are in that menu too.
 
 To look around without a radio, tick **Show test models** in the form and choose Hamlib's Dummy, or run
 `patcc add Test --model 1`. This also adds a rig named Test to Pat; removing the radio takes it out again.
@@ -117,6 +123,22 @@ those on the PATH. `patcc components` names what yours carries.
 [Hamlib and Pat](HAMLIB_AND_PAT.md) has the rest: the order in which they are chosen, how to use your own, the
 second Hamlib for the Lab599 TX-500MP, where the carried programs are unpacked, and how to build patcc with or
 without them.
+
+## Modems
+
+patcc's first modem is XARA, which speaks VARA's protocol. You bind it to one of patcc's radios, for VARA HF or
+VARA FM: under **Modem to Radio Bindings** press **Add a binding**, or run `patcc audio` and `patcc bind`. patcc
+then starts XARA when Pat connects, and stops it when Pat is done.
+
+Pat has no entry named XARA, so Pat is pointed at it under **VARA HF** or **VARA FM**, in one of two ways:
+
+- On patcc's page, choose the radio in the line "Pat's VARA HF uses" (or VARA FM) and press **Set in Pat**, or run
+  `patcc use hf RADIO` (or `fm`).
+- Or on Pat's Configure page, under **VARA HF**, enter `127.0.0.1:8400` as the modem's address and choose the radio
+  as the rig; under **VARA FM** the address is `127.0.0.1:8500`. Then restart Pat as that page offers.
+
+[XARA](XARA.md) has the rest: the fields of a binding, the drive and the QMX, registered speeds, the microphone on
+a Mac, ALSA on Linux, and which `xara` program patcc uses.
 
 ## Commands
 
@@ -153,16 +175,17 @@ without them.
 work without it too. Those that talk to it take `--addr ADDRESS` if the service is not at the usual address, and
 `--json`. The exit status is 0 for done, 1 for could not, and 2 for a wrong command line.
 
-`remove` and `unbind` always ask first. `edit`, `off`, `restart`, `move` and `pat stop` ask while Pat has a Winlink session
-or does not say whether it has one. `--yes` answers yes in advance. Without a terminal to ask at, and without
-`--yes`, they fail and change nothing.
+`remove` and `unbind` always ask first. `edit`, `off`, `restart`, `move` and `pat stop` ask while Pat has a
+Winlink session or does not say whether it has one; all of these but `pat stop` also ask while the radio's modem
+runs. `--yes` answers yes in advance. Without a terminal to ask at, and without `--yes`, they fail and change
+nothing.
 
 ## Environment variables
 
-For Pat's address and program, Hamlib's folder, the first port and starting Pat, the page and `patcc settings`
-have settings too, and `patcc settings` has them for the four of XARA. A variable goes before the setting; `patcc settings` then shows the variable's value and
-names the variable. The variables that count are those of the running service: one started by `patcc install`
-does not see the variables of your terminal.
+For Pat's address and program, Hamlib's folder, the first port, starting Pat and the four values of XARA, the
+page and `patcc settings` have settings too. A variable goes before the setting; `patcc settings` then shows the
+variable's value and names the variable. The variables that count are those of the running service: one started by
+`patcc install` does not see the variables of your terminal.
 
 | Variable | Meaning | If not set |
 | --- | --- | --- |
@@ -223,8 +246,8 @@ does not see the variables of your terminal.
   radio. Upper and lower case make no difference.
 - Only one patcc can run with the same config or state folder. A second one ends with a message.
 - If another program takes a radio's port, the page shows the conflict. patcc does not choose another port by
-  itself: free the port, or give the radio a new one. A modem that keys through the old address needs the new
-  one too.
+  itself: free the port, or give the radio a new one. A modem that you set up yourself and that keys through the
+  old address needs the new one too; XARA as patcc starts it gets it by itself.
 - RTS and DTR are held off when `rigctld` starts, except a line you chose for keying, so that starting it
   should not key the radio. "Leave RTS and DTR as Hamlib sets them" (`--leave-lines`) turns that off.
 - A radio whose model uses hardware handshake, as several Yaesu and Kenwood models do, does not start until
@@ -251,8 +274,7 @@ does not see the variables of your terminal.
 
 ## Not in the first version
 
-- Modems (VARA, XARA, ARDOP) and their sound cards, and radios behind a TCI server. Both are planned; see
-  below.
+- Modems other than XARA, such as VARA and ARDOP, and radios behind a TCI server. Both are planned; see below.
 - Setting up radios reached over the network. Add such a radio in Pat itself; patcc lists it and leaves it
   as it is.
 - A menu entry inside Pat, which would need a change in Pat.
@@ -267,10 +289,11 @@ Planned, in this order:
    radio, as it runs `rigctld` for a serial one, so that Pat can tune it.
 2. **Audio for TCI radios.** Moving a TCI radio's receive and transmit audio to and from local sound
    devices, on macOS, Windows and Linux, so that a modem can use that radio.
-3. **Modems.** Setting up VARA, ARDOP and other modems, and starting them when a connection needs them.
+3. **Modems.** XARA is in, for patcc's own radios; see [Modems](#modems). ARDOP, VARA on Windows and VARA through
+   Wine or CrossOver are to follow.
 
-From the modem step on, every radio, local or remote, is to be added in patcc, because patcc will then set
-up the modems as well as Pat.
+A later part of the modem step is to let a modem be bound to a rig that patcc does not run. From then on every
+radio, local or remote, is to be added in patcc, because patcc will then set up the modems as well as Pat.
 
 ## License
 
