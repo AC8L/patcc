@@ -43,11 +43,6 @@ working there.
 **Not signed.** The programs are not signed with a developer's certificate for macOS or Windows, and not notarised
 by Apple. The system, or an antivirus program, may refuse to run a downloaded one.
 
-**WiNRADiO receivers.** The carried Hamlibs lack some models that Hamlib has. On Linux WR-1000, WR-1500, WR-1550,
-WR-3100, WR-3150, WR-3500, WR-3700 and WR-G313 are left out, because the licence of a file for their Linux driver
-does not go together with that of other parts of Hamlib. Hamlib itself has none of them on macOS, and only WR-G313
-on Windows.
-
 ## Check a download
 
 Put the release's file `SHA256SUMS` in the folder that holds the downloaded archive, and run there:

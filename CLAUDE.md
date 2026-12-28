@@ -81,6 +81,12 @@ comment at the top of each says how it is used and how it fails:
 | `sources.sh` | Makes the source archives of a release: one for each GPL or LGPL source of the list, and one for each program with such a part linked in |
 | `check-release.sh` | Fails if a release lacks a platform of `third_party/platforms.txt`, an archive's licence texts or a source archive |
 
+**WiNRADiO receivers.** The carried Hamlibs lack some models that Hamlib has. On Linux WR-1000, WR-1500, WR-1550,
+WR-3100, WR-3150, WR-3500, WR-3700 and WR-G313 are left out, because the licence of a file for their Linux driver
+does not go together with that of other parts of Hamlib: `build-hamlib.sh` builds without them there, and fails if
+they get in. Hamlib itself has none of them on macOS, and only WR-G313 on Windows. This is said here only: the owner
+took it out of the releases' text.
+
 **What the build trusts**, besides the sums and commits in the list:
 
 - GitHub's runners, with the tools on them, and GitHub's own actions, which the workflow names by tag
