@@ -345,11 +345,9 @@ func (s server) bind(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	// As the service takes them, so that the answer finds what it added.
-	modem, mode, radio := strings.TrimSpace(in.Modem), strings.TrimSpace(in.Mode), strings.TrimSpace(in.Radio)
-	add := in.input(modem, mode, radio, r)
+	add := in.input(in.Modem, in.Mode, in.Radio, r)
 	add.New = true
-	s.binding(w, http.StatusCreated, modem, mode, radio, s.svc.Bind(add))
+	s.binding(w, http.StatusCreated, in.Modem, in.Mode, in.Radio, s.svc.Bind(add))
 }
 
 func (s server) editBinding(w http.ResponseWriter, r *http.Request) {

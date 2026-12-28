@@ -804,6 +804,7 @@ func (s *Service) Bindings() []BindingView {
 // BindingDetails is one binding, with the command and the output of its last
 // modem.
 func (s *Service) BindingDetails(modem, mode, radio string) (BindingView, error) {
+	modem, mode, radio = trimmed(modem, mode, radio)
 	for _, v := range s.bindingViews() {
 		if v.Modem == modem && v.Mode == mode && v.Radio == radio {
 			return v, nil

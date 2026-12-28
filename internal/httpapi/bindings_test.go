@@ -124,6 +124,34 @@ func TestBindingAddShowChangeRemove(t *testing.T) {
 	}
 }
 
+// Spaces around a name do no harm, and the answer is about the binding that the
+// request was for.
+func TestBindingNamesAreTrimmed(t *testing.T) {
+	a := newXaraAPI(t)
+	var v service.BindingView
+	a.into(201, "POST", "/api/bindings", newBody(" varahf ", " "+radioName+" "), &v)
+	if v.Radio != radioName || v.Mode != "varahf" {
+		t.Errorf("added %+v", v)
+	}
+	padded := "/api/bindings/" + url.PathEscape(" xara") + "/" + url.PathEscape("varahf ") + "/" + url.PathEscape(" "+radioName+" ")
+	v = service.BindingView{}
+	a.into(200, "PUT", padded, `{"drive":"-7"}`, &v)
+	if v.Radio != radioName || v.Drive != "-7" {
+		t.Errorf("changed %+v", v)
+	}
+	v = service.BindingView{}
+	a.into(200, "GET", padded, "", &v)
+	if v.Radio != radioName {
+		t.Errorf("shown %+v", v)
+	}
+	if status, body := a.send("DELETE", padded+"?confirm=1", ""); status != 204 {
+		t.Errorf("DELETE: %d %q", status, body)
+	}
+	if got := a.modems().Bindings; len(got) != 0 {
+		t.Errorf("bindings %+v", got)
+	}
+}
+
 func TestBindingRefusalIs4xxWithReason(t *testing.T) {
 	a := newXaraAPI(t)
 	// What is not there is not added by a change.

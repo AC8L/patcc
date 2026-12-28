@@ -60,7 +60,7 @@ func (s *Service) Bind(in BindingInput) error {
 	}
 	defer end()
 
-	in.Modem, in.Mode, in.Radio = strings.TrimSpace(in.Modem), strings.TrimSpace(in.Mode), strings.TrimSpace(in.Radio)
+	in.Modem, in.Mode, in.Radio = trimmed(in.Modem, in.Mode, in.Radio)
 	s.mu.Lock()
 	old, exists := s.binding(in.Modem, in.Mode, in.Radio)
 	s.mu.Unlock()
@@ -220,6 +220,7 @@ func (s *Service) Unbind(modem, mode, radio string, confirm bool) error {
 	}
 	defer end()
 
+	modem, mode, radio = trimmed(modem, mode, radio)
 	s.mu.Lock()
 	b, found := s.binding(modem, mode, radio)
 	s.mu.Unlock()
@@ -251,6 +252,12 @@ func (s *Service) Unbind(modem, mode, radio string, confirm bool) error {
 	s.forgetFailure(b)
 	s.listenForPat()
 	return nil
+}
+
+// trimmed are the names of a binding as an operator may have typed them, without
+// the spaces around them. Whatever takes them from outside does this first.
+func trimmed(modem, mode, radio string) (string, string, string) {
+	return strings.TrimSpace(modem), strings.TrimSpace(mode), strings.TrimSpace(radio)
 }
 
 func noBinding(modem, mode, radio string) error {
