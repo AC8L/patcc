@@ -19,18 +19,23 @@
 # Rust comes from fetch.sh, as rust.json has it, and is unpacked in a working
 # folder: nothing is installed on this machine, and no Rust that is on it is
 # used, nor any setting for one. cargo builds without the network, from the
-# crates in XARA's vendor archive.
+# crates in XARA's vendor archive. cargo also reads the settings in every folder
+# above the source, so there may be none there.
+#
+# On macOS the program is for macOS 12 and later, and it is built with Apple's
+# linker and SDK, for either processor on Apple silicon.
 #
 # With PATCC_XARA_TESTS=1 it also runs XARA's own tests. They open TCP ports on
 # 127.0.0.1 and start XARA's programs, so they are for a build system that
 # nobody works on. Where this machine cannot run a program for TARGET it says
 # so and goes on.
 #
-# It fails, and puts nothing into OUT, when XARA does not build, when the Rust
-# is not the one that XARA names, when the drive change is not in the source or
-# in the program, when the program needs something that it may not (needs.sh),
-# when it holds the path of the working folder, when a test fails, and when
-# crates.sh cannot name what is inside.
+# It fails, and puts nothing into OUT, when a folder above SRC has settings for
+# cargo, when XARA does not build, when the Rust is not the one that XARA names,
+# when the drive change is not in the source or in the program, when the program
+# needs something that it may not (needs.sh), when it holds the path of the
+# working folder, when a test fails, and when crates.sh cannot name what is
+# inside.
 
 set -euo pipefail
 
@@ -49,6 +54,16 @@ target=$2
 src=$(cd "$1" && pwd -P)
 [ "${src##*/}" = xara ] || die "the folder of XARA's source must be named xara, and this is $src"
 above=$(dirname "$src")
+# cargo reads these in every folder above the one it builds in, whatever
+# CARGO_HOME is: a builder's own settings would change the program.
+folder=$above
+while :; do
+	for file in "${folder%/}/.cargo/config.toml" "${folder%/}/.cargo/config"; do
+		[ ! -e "$file" ] || die "$file holds settings for cargo, which would count for XARA; build where no cargo settings lie above the source"
+	done
+	[ "$folder" != / ] || break
+	folder=$(dirname "$folder")
+done
 mkdir -p "$3"
 out=$(cd "$3" && pwd)
 
@@ -103,6 +118,10 @@ for name in $(compgen -e); do
 	esac
 done
 export PATH="$work/rust/bin:$PATH" CARGO_HOME="$work/cargo" RUSTFLAGS="--remap-path-prefix=$above=/build"
+# The oldest macOS that the program starts on, and the SDK that target.sh found.
+case $target in
+darwin/*) export MACOSX_DEPLOYMENT_TARGET=12.0 SDKROOT="$sdk" ;;
+esac
 said=$(rustc --version) || die "the Rust that was fetched does not run"
 echo "$said"
 case $said in
