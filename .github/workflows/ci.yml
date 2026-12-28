@@ -259,30 +259,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Makes the source archives that a release holds. They are the same for all
-  # platforms, so this runs once. Only release uses them, but it takes seconds,
-  # so every full build does it: a source that can no longer be fetched is then
-  # found before main. It takes nothing from the cache of carried.
-  sources:
-    needs: changes
-    if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Make the source archives
-        run: |
-          bash scripts/carried/sources.sh sources
-          sha256sum sources/*
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: sources
-          path: sources/
-          if-no-files-found: error
-          retention-days: 7
-
   build:
     name: build (${{ matrix.name }})
     needs: [changes, carried]
@@ -640,7 +616,7 @@ jobs:
           [ "$(carries)" = "" ]
 
   release-check:
-    needs: [changes, sources, build, check]
+    needs: [changes, build, check]
     if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -653,25 +629,20 @@ jobs:
           merge-multiple: true
           path: dist
 
-      - uses: actions/download-artifact@v8
-        with:
-          name: sources
-          path: dist
-
       # Each lies in a folder with the name of its artifact.
       - uses: actions/download-artifact@v8
         with:
           pattern: manifest-*
           path: manifests
 
-      - name: Check that the licence texts and the sources are there
+      - name: Check that the archives and their licence texts are there
         run: bash scripts/carried/check-release.sh dist manifests/*/components.json
 
-  # Publishes the archives of the build job and the source archives: a release
-  # when VERSION was raised on main, a draft release when a run by hand asks for
-  # a trial.
+  # Publishes the archives of the build job with the list of their sums, and
+  # nothing else: a release when VERSION was raised on main, a draft release
+  # when a run by hand asks for a trial.
   release:
-    needs: [changes, test, sources, build, check]
+    needs: [changes, test, build, check]
     if: needs.changes.outputs.mode == 'release' || (github.event_name == 'workflow_dispatch' && inputs.trial_release)
     runs-on: ubuntu-latest
     permissions:
@@ -688,18 +659,13 @@ jobs:
           merge-multiple: true
           path: dist
 
-      - uses: actions/download-artifact@v8
-        with:
-          name: sources
-          path: dist
-
       # Each lies in a folder with the name of its artifact.
       - uses: actions/download-artifact@v8
         with:
           pattern: manifest-*
           path: manifests
 
-      - name: Check that the licence texts and the sources are there
+      - name: Check that the archives and their licence texts are there
         run: bash scripts/carried/check-release.sh dist manifests/*/components.json
 
       # Only the file names go into the list, so that it can be checked
@@ -741,7 +707,7 @@ jobs:
   # scripts/ci-mode.sh says which run that is.
   gate:
     name: ${{ needs.changes.outputs.gate || 'gate (not for main)' }}
-    needs: [changes, quick, test, carried, sources, build, check, release-check, make]
+    needs: [changes, quick, test, carried, build, check, release-check, make]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -752,19 +718,18 @@ jobs:
           QUICK: ${{ needs.quick.result }}
           TEST: ${{ needs.test.result }}
           CARRIED: ${{ needs.carried.result }}
-          SOURCES: ${{ needs.sources.result }}
           BUILD: ${{ needs.build.result }}
           CHECK: ${{ needs.check.result }}
           RELEASE_CHECK: ${{ needs.release-check.result }}
           MAKE: ${{ needs.make.result }}
         run: |
-          echo "mode=$MODE changes=$CHANGES quick=$QUICK test=$TEST carried=$CARRIED sources=$SOURCES build=$BUILD check=$CHECK release-check=$RELEASE_CHECK make=$MAKE"
+          echo "mode=$MODE changes=$CHANGES quick=$QUICK test=$TEST carried=$CARRIED build=$BUILD check=$CHECK release-check=$RELEASE_CHECK make=$MAKE"
           [ "$CHANGES" = success ] || exit 1
           case $MODE in
             none) ;;
             quick) [ "$QUICK" = success ] || exit 1 ;;
             draft | release)
-              [ "$TEST" = success ] && [ "$CARRIED" = success ] && [ "$SOURCES" = success ] &&
+              [ "$TEST" = success ] && [ "$CARRIED" = success ] &&
                 [ "$BUILD" = success ] && [ "$CHECK" = success ] && [ "$RELEASE_CHECK" = success ] &&
                 [ "$MAKE" = success ] || exit 1
               ;;

@@ -22,10 +22,9 @@
 # of each project in third_party/components.json, and fixed sentences.
 #
 # It fails, and puts nothing into OUT, when a component or a part of patcc has
-# no licence text, when one that needs a source archive (source-archive.jq) has
-# a source that sources.sh makes no archive of, when a component is inside one
-# that is not a program of the manifest, since such a one would be left out,
-# and when OUT has one of the two already.
+# no licence text, when a component is inside one that is not a program of the
+# manifest, since such a one would be left out, and when OUT has one of the two
+# already.
 
 set -euo pipefail
 
@@ -80,7 +79,7 @@ for text in PAT-LICENSE PAT-WEB-LICENSES.md; do
 	cp "$page/$text" "$work/licenses/patcc/page/$text"
 done
 
-jq -r -L "$here" --rawfile modules "$patcc/modules.txt" --slurpfile list "$list" 'include "source-archive";
+jq -r --rawfile modules "$patcc/modules.txt" --slurpfile list "$list" '
 	.components as $all
 	# A source inside several programs has the id SOURCE-in-PROGRAM. A Go module
 	# is not in the list, and has no line for its project.
@@ -93,10 +92,6 @@ jq -r -L "$here" --rawfile modules "$patcc/modules.txt" --slurpfile list "$list"
 		"- Built by: \(.built_by)\(if .inside then "" else ", not by its own project" end)",
 		"- Licence: \(.licence), with the text in [licenses/\(.id).txt](licenses/\(.id).txt)",
 		"- Source: <\(.source)>",
-		(select(needs_source_archive($all))
-			| "- Source archive in the release: `\(source_archive(.id; .version; .source))`"),
-		(select(.licence | asks_for_source | not) | parts_with_source($all) | select(length > 0)
-			| "- Why its source archive is there: \(join(", ")) is linked into it. With that archive and the one of the part you can change the part and build the program with it again."),
 		(select(.note) | "- Note: \(.note)"),
 		(select(.models) | "- Carried for these of Hamlib\u0027s models only: \(.models | map(tostring) | join(", "))"),
 		(select(.id == "pat")
@@ -135,10 +130,8 @@ jq -r -L "$here" --rawfile modules "$patcc/modules.txt" --slurpfile list "$list"
 	"Where a licence line joins several licences with AND, each is the licence of some part of that component. A program",
 	"with a part under GPL-3.0-or-later goes out, as a whole, under the GPL version 3.",
 	"",
-	"Of each component under the GPL or the LGPL, and of each program with such a part linked in, the release holds the",
-	"source archive, under the name given here: it is beside this archive on",
-	"<https://github.com/AC8L/patcc/releases>. A draft build belongs to no release. The run on GitHub that made it has",
-	"the source archives as its artifact `sources`.",
+	"A release of patcc holds no copies of the sources of these programs. For each component, the line Source gives the",
+	"address of exactly the source that it was built from.",
 	($all[] | select(.inside == null) | . as $program
 		| "",
 		"## \(.name) \(.version)",
