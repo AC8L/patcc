@@ -103,6 +103,10 @@ func (s *Service) EditRadio(name string, in RadioInput, confirm bool) (RadioView
 			return RadioView{}, err
 		}
 	}
+	if bound := s.boundTo(name); in.VFO != "" && len(bound) > 0 {
+		return RadioView{}, refuse("invalid", "%s is bound (%s), and XARA cannot key through a rigctld in VFO mode; "+
+			"remove the binding before giving the radio a Default VFO", name, strings.Join(bound, ", "))
+	}
 	if err := s.askFirst(confirm, "change "+name); err != nil {
 		return RadioView{}, err
 	}
@@ -181,7 +185,19 @@ func (s *Service) change(old, r store.Radio) (RadioView, error) {
 		// Pat still has the rig as it was, and that is no edit made in Pat.
 		r.PatSeen = asSeen(asWritten(old))
 	}
-	if err := s.replace(old.Name, func(stored *store.Radio) { *stored = r }); err != nil {
+	err := s.update(func(f *store.File) {
+		for i := range f.Radios {
+			if f.Radios[i].Name == old.Name {
+				f.Radios[i] = r
+			}
+		}
+		for i := range f.Bindings {
+			if f.Bindings[i].Radio == old.Name {
+				f.Bindings[i].Radio = r.Name
+			}
+		}
+	})
+	if err != nil {
 		return RadioView{}, err
 	}
 	if renamed {
@@ -229,8 +245,10 @@ func (s *Service) RemoveRadio(name string, confirm bool) error {
 	if !confirm {
 		return s.askBeforeRemoval(r)
 	}
+	bound := s.boundTo(name)
 	err = s.update(func(f *store.File) {
 		f.Radios = slices.DeleteFunc(f.Radios, func(r store.Radio) bool { return r.Name == name })
+		f.Bindings = slices.DeleteFunc(f.Bindings, func(b store.Binding) bool { return b.Radio == name })
 	})
 	if err != nil {
 		return err
@@ -239,6 +257,9 @@ func (s *Service) RemoveRadio(name string, confirm bool) error {
 	s.forgetPat(name)
 	s.mu.Unlock()
 	s.log.Add(name, "radio removed by the operator")
+	if len(bound) > 0 {
+		s.log.Add(name, "its bindings removed with it: %s", strings.Join(bound, ", "))
+	}
 	s.stopRadio(name, "radio removed")
 	if r.InPat {
 		s.removeRig(name)

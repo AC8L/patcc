@@ -393,15 +393,18 @@ func (s *Service) carriedPat() string {
 	return s.o.Carried.Path(s.carriedRoot(), patComponent+"/"+program)
 }
 
-// checkPat is checkCarried for Pat. With a Hamlib folder named, nothing was
-// unpacked at the start of patcc, so this may be what unpacks Pat. The caller
-// does not hold mu.
-func (s *Service) checkPat() error {
+// checkPat is checkUnpacked for Pat.
+func (s *Service) checkPat() error { return s.checkUnpacked(patComponent) }
+
+// checkUnpacked is checkCarried for a program that is not Hamlib's. With a
+// Hamlib folder named, nothing was unpacked at the start of patcc, so this may
+// be what unpacks it. The caller does not hold mu.
+func (s *Service) checkUnpacked(component string) error {
 	s.checking.Lock()
 	defer s.checking.Unlock()
 	dir := s.carriedSetDir()
-	_, missing := os.Stat(filepath.Join(dir, patComponent))
-	written, err := s.o.Carried.CheckProgram(s.carriedRoot(), patComponent)
+	_, missing := os.Stat(filepath.Join(dir, component))
+	written, err := s.o.Carried.CheckProgram(s.carriedRoot(), component)
 	if len(written) > 0 {
 		files := strings.Join(written, ", ")
 		if missing != nil {

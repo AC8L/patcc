@@ -341,7 +341,13 @@ func (s server) settings(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s server) updateSettings(w http.ResponseWriter, r *http.Request) {
-	var in settingsBody
+	// The page and the commands do not know the settings of modems: one that
+	// is not sent stays as it is, and a blank one that is sent is blank.
+	stored := s.svc.Settings()
+	in := settingsBody{Settings: store.Settings{
+		XaraBin: stored.XaraBin, XaraHFAddr: stored.XaraHFAddr, XaraFMAddr: stored.XaraFMAddr,
+		FirstModemPort: stored.FirstModemPort,
+	}}
 	if !readJSON(w, r, &in) {
 		return
 	}

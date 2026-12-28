@@ -308,11 +308,15 @@ func (s *Service) sessionAt(c patapi.Client) string {
 }
 
 // askBeforeRemoval is the refusal to remove a radio without confirm. It names
-// the transports in Pat that would be left without a rig.
+// the bindings that go with it, and the transports in Pat that would be left
+// without a rig.
 func (s *Service) askBeforeRemoval(r store.Radio) error {
 	msg := fmt.Sprintf("confirm to remove %s", r.Name)
 	if about := s.sessionAt(s.patClient()); about != "" {
 		msg = about + "; " + msg
+	}
+	if bound := s.boundTo(r.Name); len(bound) > 0 {
+		msg += " with its bindings (" + strings.Join(bound, ", ") + ")"
 	}
 	if r.InPat {
 		msg += " and its rig in Pat"

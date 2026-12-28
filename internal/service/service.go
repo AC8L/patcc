@@ -20,6 +20,7 @@ import (
 	"github.com/AC8L/patcc/internal/proc"
 	"github.com/AC8L/patcc/internal/serialports"
 	"github.com/AC8L/patcc/internal/store"
+	"github.com/AC8L/patcc/internal/xara"
 )
 
 // Timings are the intervals and limits the service works with.
@@ -98,6 +99,8 @@ type Service struct {
 	patRun      *patRun    // nil unless patcc runs Pat
 	patChild    *proc.Proc // the newest Pat that patcc started; kept for its output
 	patCarried  bool       // patChild is the Pat that patcc carries
+	// xaraKnown is what the program xara that was last asked told of itself.
+	xaraKnown xara.Program
 
 	// What the service does with Pat in the background ends with bg.
 	bg     context.Context
@@ -253,6 +256,7 @@ func (s *Service) update(change func(*store.File)) error {
 func (s *Service) updateLocked(change func(*store.File)) error {
 	f := s.file
 	f.Radios = slices.Clone(f.Radios)
+	f.Bindings = slices.Clone(f.Bindings)
 	change(&f)
 	if err := store.Save(s.o.ConfigDir, f); err != nil {
 		return err
@@ -280,7 +284,8 @@ func (s *Service) Settings() store.Settings {
 }
 
 // settingVars are the variables that go before a stored setting.
-var settingVars = []string{"PATCC_PAT_ADDR", "PATCC_PAT_BIN", "PATCC_HAMLIB_DIR", "PATCC_WITH_PAT", "PATCC_FIRST_PORT"}
+var settingVars = []string{"PATCC_PAT_ADDR", "PATCC_PAT_BIN", "PATCC_HAMLIB_DIR", "PATCC_WITH_PAT", "PATCC_FIRST_PORT",
+	"PATCC_XARA_BIN", "PATCC_XARA_HF_ADDR", "PATCC_XARA_FM_ADDR", "PATCC_FIRST_MODEM_PORT"}
 
 // SettingsEnv are the variables that the service runs with and that go before
 // a stored setting, with their values. It is never nil.
@@ -310,6 +315,9 @@ func (s *Service) UpdateSettings(in store.Settings) error {
 	in.PatAddr = strings.TrimSpace(in.PatAddr)
 	in.PatBin = strings.TrimSpace(in.PatBin)
 	in.HamlibDir = strings.TrimSpace(in.HamlibDir)
+	in.XaraBin = strings.TrimSpace(in.XaraBin)
+	in.XaraHFAddr = strings.TrimSpace(in.XaraHFAddr)
+	in.XaraFMAddr = strings.TrimSpace(in.XaraFMAddr)
 	if in.PatAddr != "" {
 		if _, err := patapi.Normalize(in.PatAddr); err != nil {
 			return refuse("invalid", "%v", err)
@@ -317,6 +325,9 @@ func (s *Service) UpdateSettings(in store.Settings) error {
 	}
 	if in.FirstPort != 0 && (in.FirstPort < minPort || in.FirstPort > maxPort) {
 		return refuse("invalid", "the first port must be a number from %d to %d", minPort, maxPort)
+	}
+	if err := checkModemSettings(in); err != nil {
+		return err
 	}
 
 	old, base := s.Settings(), s.patClient().Base
@@ -335,6 +346,10 @@ func (s *Service) UpdateSettings(in store.Settings) error {
 		{"Hamlib's folder", "PATCC_HAMLIB_DIR", in.HamlibDir != old.HamlibDir, false, true},
 		{"start Pat with patcc", "PATCC_WITH_PAT", in.WithPat != old.WithPat, false, false},
 		{"the first port", "PATCC_FIRST_PORT", in.FirstPort != old.FirstPort, false, false},
+		{"the xara program", "PATCC_XARA_BIN", in.XaraBin != old.XaraBin, false, false},
+		{"XARA's VARA HF address", "PATCC_XARA_HF_ADDR", in.XaraHFAddr != old.XaraHFAddr, false, false},
+		{"XARA's VARA FM address", "PATCC_XARA_FM_ADDR", in.XaraFMAddr != old.XaraFMAddr, false, false},
+		{"the first modem port", "PATCC_FIRST_MODEM_PORT", in.FirstModemPort != old.FirstModemPort, false, false},
 	} {
 		switch {
 		case !f.changed:

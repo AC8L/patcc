@@ -420,6 +420,33 @@ func TestLog(t *testing.T) {
 	}
 }
 
+// The page and the commands do not know the settings of modems: what they send
+// leaves those as they are, and a blank one that is sent goes back to the default.
+func TestSettingsKeepsThoseOfModems(t *testing.T) {
+	a := newAPI(t, testkit.RigOK, `{}`, nil)
+	var got store.Settings
+	a.into(200, "PUT", "/api/settings",
+		`{"xara_bin":"/opt/xara","xara_hf_addr":"127.0.0.1:9000","xara_fm_addr":"127.0.0.1:9100","first_modem_port":9200}`, &got)
+	want := store.Settings{XaraBin: "/opt/xara", XaraHFAddr: "127.0.0.1:9000", XaraFMAddr: "127.0.0.1:9100", FirstModemPort: 9200}
+	if got != want {
+		t.Fatalf("stored %+v, want %+v", got, want)
+	}
+
+	got = store.Settings{}
+	a.into(200, "PUT", "/api/settings", `{"pat_addr":"","pat_bin":"","hamlib_dir":"","with_pat":true,"first_port":5000}`, &got)
+	want.WithPat, want.FirstPort = true, 5000
+	if got != want {
+		t.Errorf("stored %+v, want %+v", got, want)
+	}
+
+	got = store.Settings{}
+	a.into(200, "PUT", "/api/settings",
+		`{"xara_bin":"","xara_hf_addr":"","xara_fm_addr":"","first_modem_port":0,"with_pat":true,"first_port":5000}`, &got)
+	if want = (store.Settings{WithPat: true, FirstPort: 5000}); got != want {
+		t.Errorf("stored %+v, want %+v", got, want)
+	}
+}
+
 func TestSettings(t *testing.T) {
 	a := newAPI(t, testkit.RigOK, `{}`, nil)
 	var shown struct {
