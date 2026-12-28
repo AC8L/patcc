@@ -14,7 +14,18 @@ here=$(cd "$(dirname "$0")" && pwd)
 script=$here/needs.sh
 failed=0
 
-tmp=$(mktemp -d) || exit 1
+# The small programs are built in a folder of the repository's own .build/,
+# which git ignores, and not in the system's folder for temporary files. A
+# virus scanner on a developer's computer may take the ones for Windows for
+# malware and remove them, and a folder with a lasting name can be left out of
+# its scans. Where .build/ cannot be written, as in a container that has the
+# repository read-only, the system's folder serves.
+top=$(cd "$here/../.." && pwd)
+tmp=
+if mkdir -p "$top/.build" 2>/dev/null; then
+	tmp=$(mktemp -d "$top/.build/needs-test.XXXXXX" 2>/dev/null)
+fi
+[ -n "$tmp" ] || tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
 ok() { echo "ok - $1"; }
