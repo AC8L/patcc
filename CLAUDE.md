@@ -81,8 +81,7 @@ comment at the top of each says how it is used and how it fails:
 | `needs.sh` | Fails if a program needs more than the oldest system it is for has, or if one for Windows lacks a protection |
 | `check-armv6.sh` | Shows that the 32-bit Raspberry Pi programs ran on the first Pi's processor |
 | `notices.sh` | Writes `THIRD-PARTY.md` and `licenses/` of an archive, from the manifest and what `modules.sh` found in patcc |
-| `sources.sh` | Makes the source archives of a release: one for each GPL or LGPL source of the list, and one for each program with such a part linked in |
-| `check-release.sh` | Fails if a release lacks a platform of `third_party/platforms.txt`, an archive's licence texts or a source archive |
+| `check-release.sh` | Fails if a release lacks a platform of `third_party/platforms.txt` or an archive's licence texts |
 
 **WiNRADiO receivers.** The carried Hamlibs lack some models that Hamlib has. On Linux WR-1000, WR-1500, WR-1550,
 WR-3100, WR-3150, WR-3500, WR-3700 and WR-G313 are left out, because the licence of a file for their Linux driver
@@ -143,10 +142,9 @@ The full build has these jobs. `carried`, `build` and `check` run once for each 
 - `test`: the tests on macOS, Linux and Windows
 - `carried`: builds the third-party programs, or takes them from the cache while the list, the licence texts and
   `scripts/carried/` are unchanged
-- `sources`: makes the source archives of a release
 - `build`: places the carried programs inside patcc, and packs the archive with `THIRD-PARTY.md` and `licenses/`
 - `check`: runs the carried programs from the packed archive with `patcc carried-check`, and `needs.sh` on each
-- `release-check`: runs `check-release.sh` on all archives and source archives, as `release` does
+- `release-check`: runs `check-release.sh` on all archives, as `release` does
 - `make`: runs `./make.bash` on Linux and on macOS, as a person who builds from source does, and on Linux with
   each option too
 
@@ -163,9 +161,10 @@ runs.
 not a change: the first release is the first change of `VERSION` after the file exists on `main`. The build does not
 check that the new number is higher. The tag is `v<VERSION>` and must not exist yet; if it does, the release fails and
 the tag is not moved. A version that holds `alpha`, `beta` or `rc` is marked as a pre-release. A release holds
-thirteen files: the seven archives, five source archives and `SHA256SUMS`, which lists the other twelve;
-`check-release.sh` must pass before it is made. To try the release step, run the workflow by hand with `trial_release`
-ticked: it makes a draft release with the tag `trial-<run number>`.
+eight files: the seven archives and `SHA256SUMS`, which lists them; `check-release.sh` must pass before it is made.
+It holds only patcc's own files, by the owner's word: no source archives of Hamlib, Pat or the libraries in them.
+`THIRD-PARTY.md` in each archive gives the address of each source instead. To try the release step, run the
+workflow by hand with `trial_release` ticked: it makes a draft release with the tag `trial-<run number>`.
 
 **When a release run fails.** If a job of the full build fails on that push to `main`, the `release` job is
 skipped and the run is red. "Re-run failed jobs" on that run makes the release once they pass; the run keeps its
@@ -175,8 +174,8 @@ again. When the commit `main` was at before a push is not known (as after a forc
 new), no release is made and `VERSION` must be changed again.
 
 **`gate` is the one check that `main` requires.** It passes when `changes`, the job that chooses the build,
-succeeded and so did the jobs of that build: `quick`, or `test`, `carried`, `sources`, `build`, `check` and
-`release-check`. When there is nothing to build it needs `changes` alone. The job carries the name `gate` only
+succeeded and so did the jobs of that build: `quick`, or `test`, `carried`, `build`, `check`, `release-check` and
+`make`. When there is nothing to build it needs `changes` alone. The job carries the name `gate` only
 in the run that decides about the commit for `main`: the push to `v1`, or a pull request to `main` from any
 other branch, a fork's `v1` included. Elsewhere it is named `gate (not for main)`. `scripts/ci-mode.sh` decides
 the name; if `changes` fails before it has, the name is `gate (not for main)`. On the pull request from `v1`,

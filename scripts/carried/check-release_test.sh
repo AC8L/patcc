@@ -46,15 +46,12 @@ fresh() {
 		echo x | tee patcc licenses/ham.txt licenses/usb-in-ham.txt licenses/ax.txt \
 			licenses/example.org/m/v2.txt licenses/pat.txt licenses/patcc/go-standard-library.txt \
 			licenses/patcc/example.org/flag.txt licenses/patcc/page/PAT-LICENSE \
-			licenses/patcc/page/PAT-WEB-LICENSES.md >"$dist/ham-0123456789-source.tar.gz"
+			licenses/patcc/page/PAT-WEB-LICENSES.md >/dev/null
 		{
 			echo '## Inside patcc itself'
 			echo '- Licence: X, with the text in [licenses/patcc/example.org/flag.txt](licenses/patcc/example.org/flag.txt)'
 		} >THIRD-PARTY.md
 	)
-	echo x >"$dist/usb-1.0-source.tar.bz2"
-	echo x >"$dist/ax-3-source.tar.gz"
-	echo x >"$dist/pat-0123456789-source.tar.gz"
 	pack
 }
 
@@ -95,18 +92,7 @@ refused() {
 fresh
 if run; then ok "a whole release passes"; else bad "a whole release passes"; fi
 
-rm "$dist/usb-1.0-source.tar.bz2"
-refused "a missing source archive of a part fails" usb-1.0-source.tar.bz2
-fresh
-: >"$dist/ham-0123456789-source.tar.gz"
-refused "an empty source archive fails" ham-0123456789-source.tar.gz
-fresh
-mv "$dist/usb-1.0-source.tar.bz2" "$dist/usb-1.1-source.tar.bz2"
-refused "the source archive of another version fails" usb-1.0-source.tar.bz2
-
-fresh
-rm "$dist/pat-0123456789-source.tar.gz"
-refused "a missing source archive of a program with an LGPL part fails" pat-0123456789-source.tar.gz
+if grep -q -- '-source' "$tmp/said"; then bad "it asks for no source archive"; else ok "it asks for no source archive"; fi
 
 fresh
 rm "$tmp/files/licenses/example.org/m/v2.txt"

@@ -22,9 +22,8 @@ An archive holds:
   carries and what is inside it, with version, licence and source, and `licenses/`, the licence text of each;
 - the manual pages `man/patcc.1` and `man/patcc-http.1`.
 
-Beside the archives the release has five source archives, with `-source` in their names: those of the parts under the
-GPL or the LGPL, and that of Pat, which has such a part linked in on Linux. You need them only to read, change or
-build those programs.
+The release holds no copies of the sources of Hamlib, Pat and the libraries in them. `THIRD-PARTY.md` gives, for each,
+the address of exactly the source that it was built from.
 
 **Oldest systems.** The build reads in the file of each carried program which system it asks for: on Linux the newest
 version of glibc that it names, on macOS and Windows the oldest system that it gives for itself, and everywhere the
