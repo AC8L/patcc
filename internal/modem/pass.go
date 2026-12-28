@@ -172,7 +172,7 @@ type traffic struct {
 	mu       sync.Mutex
 	follower Follower // nil while Pat has no connection to the first port
 	session  bool
-	last     time.Time // of a new connection, or of bytes that the follower does not see
+	last     time.Time // of a connection's begin or end, or of bytes that the follower does not see
 }
 
 func (t *traffic) fromClient(index int, p []byte) { t.see(index, p, Follower.FromClient) }
@@ -213,7 +213,7 @@ func (t *traffic) unfollow() {
 	t.note(false, "", ": Pat's connection is closed")
 }
 
-// touch counts a new connection as activity.
+// touch counts a new connection, or the end of one, as activity.
 func (t *traffic) touch() {
 	t.mu.Lock()
 	defer t.mu.Unlock()

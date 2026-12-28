@@ -817,6 +817,26 @@ func TestDataIsActivity(t *testing.T) {
 	checkClosed(t, c)
 }
 
+// What the follower knew is gone with the client of the first port, but not that
+// it was in use until then.
+func TestEndOfConnectionIsActivity(t *testing.T) {
+	r, o := newRig(t)
+	o.Timings.IdleRelease = 600 * time.Millisecond
+	r.listen(o)
+	c := r.ready()
+	data := r.dial(1)
+	ask(t, data, "more", "more")
+	quiet := time.Now()
+	for time.Since(quiet) < 2*o.Timings.IdleRelease {
+		say(t, c, "VERSION")
+		time.Sleep(20 * time.Millisecond)
+	}
+	c.Close()
+	r.until("without its command connection", func(s State) bool { return s.Connections == 1 })
+	checkOpen(t, data, o.Timings.IdleRelease/2)
+	checkClosed(t, data)
+}
+
 func TestNoIdleReleaseInSession(t *testing.T) {
 	r, o := newRig(t)
 	o.Timings.IdleRelease = 100 * time.Millisecond

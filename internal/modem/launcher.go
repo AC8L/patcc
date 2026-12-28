@@ -310,8 +310,11 @@ func (o *owner) remove(k *link) {
 	if k.conn != nil {
 		k.conn.Close()
 	}
-	if k.modem != nil && k.index == 0 && !o.following() {
-		k.modem.traffic.unfollow()
+	if k.modem != nil {
+		k.modem.traffic.touch() // for the connections that stay
+		if k.index == 0 && !o.following() {
+			k.modem.traffic.unfollow()
+		}
 	}
 	if len(o.links) == 0 {
 		o.empty = time.Now()
