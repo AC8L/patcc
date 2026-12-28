@@ -113,7 +113,9 @@ func (s *Service) Bind(in BindingInput) error {
 	}
 
 	start, most := xara.Limit(r.Model, cmp.Or(r.ModelIs, s.listedName(r.Model)))
-	if !exists {
+	// A xara without --drive-max-db starts at its own level: a drive that
+	// nobody gave must not make the binding fail.
+	if !exists && program.DriveMax {
 		b.Drive = start
 	}
 	b.Drive = strings.TrimSpace(given(in.Drive, b.Drive))

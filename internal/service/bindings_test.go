@@ -224,6 +224,26 @@ func TestBindStartsQMXAtFour(t *testing.T) {
 		"invalid", "at most 12")
 }
 
+// A starting drive that nobody gave must not make a binding fail.
+func TestBindStartsBlankWithoutDriveMax(t *testing.T) {
+	s, o := bindService(t)
+	settings := s.Settings()
+	settings.XaraBin = testkit.NewXara(t, testkit.XaraOptions{NoDriveMax: true}).Path
+	if err := s.UpdateSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	bind(t, s, newBinding("QMX", "varahf"))
+	if got := bindings(t, o)[0].Drive; got != "" {
+		t.Errorf("drive %q", got)
+	}
+	in := newBinding("QMX", "varafm")
+	in.Drive = text("4")
+	refused(t, s.Bind(in), "invalid", "--drive-max-db")
+	if n := len(bindings(t, o)); n != 1 {
+		t.Errorf("%d bindings", n)
+	}
+}
+
 func TestBindRefusesDriveAboveMost(t *testing.T) {
 	s, o := bindService(t)
 	in := newBinding("Dummy", "varahf")
@@ -380,8 +400,6 @@ func TestXaraView(t *testing.T) {
 	if v = s.Xara(); v.Path != old.Path || v.Version != "1.2.0" || v.DriveMax {
 		t.Errorf("view %+v", v)
 	}
-	// The drive the form starts with cannot be had from such a program.
-	refused(t, s.Bind(newBinding("QMX", "varahf")), "invalid", "--drive-max-db")
 }
 
 func TestNoXaraProgram(t *testing.T) {
