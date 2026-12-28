@@ -1,0 +1,31 @@
+{
+  "about": "The Rust that builds XARA, in one version for every platform. An id that is a platform is the toolchain of the machine that builds there; one that starts with std/ is the standard library for a target that is not the machine's own. The sums are those of static.rust-lang.org.",
+  "version": "1.99.1",
+  "sources": [
+    {
+      "id": "linux/amd64",
+      "archive": "https://static.rust-lang.org/dist/2026-10-15/rust-1.99.1-x86_64-unknown-linux-gnu.tar.xz",
+      "sha256": "231fcae47ee950621374725b5fc3b5441d2fbda2955ac45dd7dc816d8876cfe7"
+    },
+    {
+      "id": "linux/arm64",
+      "archive": "https://static.rust-lang.org/dist/2026-10-15/rust-1.99.1-aarch64-unknown-linux-gnu.tar.xz",
+      "sha256": "a48fb1e853be56ce9b8e2751f5464dbd5e16440cd81e237920f3a5e7e806333e"
+    },
+    {
+      "id": "darwin/arm64",
+      "archive": "https://static.rust-lang.org/dist/2026-10-15/rust-1.99.1-aarch64-apple-darwin.tar.xz",
+      "sha256": "30976378b6aaefd1861ba475905c6ba22a44c981418ce52285006af26337f98c"
+    },
+    {
+      "id": "std/arm-unknown-linux-gnueabihf",
+      "archive": "https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-arm-unknown-linux-gnueabihf.tar.xz",
+      "sha256": "32278298365b7b78cf5b67ec34bf5e11821679dfea8a6d867725af860c4cbe50"
+    },
+    {
+      "id": "std/x86_64-apple-darwin",
+      "archive": "https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-apple-darwin.tar.xz",
+      "sha256": "484d5b88b424ddd29df196e1eb9420c8335bb5fac90a3c37140253345a8c65c4"
+    }
+  ]
+}

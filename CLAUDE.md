@@ -111,6 +111,8 @@ macOS. `scripts/make_test.sh` tests it with stand-ins and compares its Debian wi
 - the archive keys of Debian and of Raspbian, with which apt checks each package
 - go.dev, for the sums in `scripts/carried/go.json`, and for the Go that `actions/setup-go` fetches for patcc
 - the release page of go-legacy-win7, for the sum of that toolchain, which has no signature
+- rust-lang.org, for the sums in `scripts/carried/rust.json`: the Rust that builds XARA, whose standard library
+  becomes a part of it
 
 **To raise a version in the list:**
 

@@ -41,6 +41,8 @@ mkdir -p "$tmp/pack/thing-1.0/sub" "$tmp/pack/other"
 echo source >"$tmp/pack/thing-1.0/sub/file"
 tar -czf "$tmp/one.tar.gz" -C "$tmp/pack" thing-1.0 || exit 1
 tar -czf "$tmp/two.tar.gz" -C "$tmp/pack" thing-1.0 other || exit 1
+# A file that is no archive, with a line that ends with CR LF.
+printf 'a change\r\n' >"$tmp/change.patch"
 
 # A repository whose first commit has a plain and an annotated tag, and
 # with a tagged commit that is on no branch.
@@ -60,6 +62,11 @@ list=$tmp/list.json
 cat >"$list" <<JSON
 {"sources": [
   {"id": "right-sum", "archive": "$url/one.tar.gz", "sha256": "$(sum "$tmp/one.tar.gz")"},
+  {"id": "comes-with", "archive": "$url/one.tar.gz", "sha256": "$(sum "$tmp/one.tar.gz")", "with": [
+    {"id": "with-archive", "archive": "$url/one.tar.gz", "sha256": "$(sum "$tmp/one.tar.gz")"},
+    {"id": "with-wrong-sum", "archive": "$url/one.tar.gz", "sha256": "$(sum "$tmp/two.tar.gz")"},
+    {"id": "with-file", "archive": "$url/change.patch", "sha256": "$(sum "$tmp/change.patch")"}
+  ]},
   {"id": "wrong-sum", "archive": "$url/one.tar.gz", "sha256": "$(sum "$tmp/two.tar.gz")"},
   {"id": "two-folders", "archive": "$url/two.tar.gz", "sha256": "$(sum "$tmp/two.tar.gz")"},
   {"id": "no-archive", "archive": "$url/absent.tar.gz", "sha256": "$(sum "$tmp/one.tar.gz")"},
@@ -162,6 +169,18 @@ for id in wrong-sum plain; do
 		ok "--packed fails for $id"
 	fi
 done
+
+if fetch with-archive && [ "$(cat "$dest/sub/file" 2>/dev/null)" = source ]; then
+	ok "a file that a source comes with is fetched by its own id"
+else
+	bad "a file that a source comes with is fetched by its own id"
+fi
+refused with-wrong-sum "such a file with a wrong sum fails and leaves nothing"
+if packed with-file && cmp "$dest" "$tmp/change.patch" >>"$tmp/out" 2>&1; then
+	ok "--packed gives such a file byte for byte, when it is no archive"
+else
+	bad "--packed gives such a file byte for byte, when it is no archive"
+fi
 
 # What is in DEST already is not the script's to remove.
 dest=$tmp/dest/used
