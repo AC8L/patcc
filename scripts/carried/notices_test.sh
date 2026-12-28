@@ -150,6 +150,28 @@ out=$tmp/pat-out
 rm -r "$tmp/pat/licenses/pat-web" "$out"
 check "Pat without them fails" refused notices pat
 
+mkdir -p "$tmp/rust/licenses/rust"
+cat >"$tmp/rust/manifest.in.json" <<'JSON'
+{"platform": "linux/arm64", "components": [
+  {"id": "xara", "name": "XARA", "version": "1", "from": "release 1", "licence": "MIT",
+   "source": "https://example.org/xara.tar.gz", "built_by": "patcc's build service"},
+  {"id": "rust-standard-library", "name": "Rust standard library", "version": "1.2", "from": "the Rust toolchain 1.2",
+   "licence": "MIT", "source": "https://example.org/rust.tar.xz", "inside": "xara", "built_by": "patcc's build service"}
+]}
+JSON
+echo 'the text of the library' >"$tmp/rust/licenses/rust-standard-library.txt"
+echo 'the parts of the library' >"$tmp/rust/licenses/rust/COPYRIGHT-library.html"
+check "with Rust's library in the manifest: the script succeeds" notices rust
+check "with Rust's library in the manifest, licenses/rust/ is copied" \
+	cmp "$tmp/rust/licenses/rust/COPYRIGHT-library.html" "$out/licenses/rust/COPYRIGHT-library.html"
+check "and THIRD-PARTY.md links it" \
+	grep -qF '[licenses/rust/COPYRIGHT-library.html](licenses/rust/COPYRIGHT-library.html)' "$out/THIRD-PARTY.md"
+cp -R "$tmp/rust" "$tmp/rustless"
+rm "$tmp/rustless/licenses/rust/COPYRIGHT-library.html"
+check "without COPYRIGHT-library.html it fails" refused notices rustless
+check "and says so" grep -q '^notices\.sh: .*COPYRIGHT-library\.html' "$tmp/said"
+check "and writes nothing" nothing_written
+
 mkdir "$tmp/zip"
 sed 's,part-0\.2\.tar\.bz2,part.zip,' "$tmp/two/manifest.in.json" >"$tmp/zip/manifest.in.json"
 cp -R "$tmp/two/licenses" "$tmp/zip/licenses"

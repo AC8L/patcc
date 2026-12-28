@@ -2,10 +2,15 @@
 # Installs what build.sh needs into a fresh build system. This is the one
 # list of those packages.
 #
-# Usage: prepare.sh [--check] TARGET
+# Usage: prepare.sh [--check | --to-run] TARGET
 #
 # With --check, which is for macOS only, it installs nothing: it fails and
 # names the tools that are missing, with the command that installs them.
+#
+# With --to-run, which is for linux/amd64 and linux/arm64 only, it makes the
+# system that the programs are tried in and not the one that builds them: it
+# installs what an operator must have there, which is ALSA's library for XARA,
+# and nothing else.
 #
 # For Linux and Windows, run it as root in a throwaway container of
 # debian:11; build.sh says how.
@@ -37,13 +42,27 @@ die() {
 }
 
 check=
-if [ "${1-}" = --check ]; then
+to_run=
+case ${1-} in
+--check)
 	check=1
 	shift
-fi
-[ $# -eq 1 ] || die "usage: prepare.sh [--check] TARGET"
+	;;
+--to-run)
+	to_run=1
+	shift
+	;;
+esac
+[ $# -eq 1 ] || die "usage: prepare.sh [--check | --to-run] TARGET"
 here=$(cd "$(dirname "$0")" && pwd)
 target=$1
+
+if [ -n "$to_run" ]; then
+	case $target in
+	linux/amd64 | linux/arm64) ;;
+	*) die "--to-run is for linux/amd64 and linux/arm64 only" ;;
+	esac
+fi
 
 case $target in
 darwin/arm64 | darwin/amd64)
@@ -74,15 +93,17 @@ esac
 [ -z "$check" ] || die "--check is for macOS only"
 
 # Nothing here that Hamlib would pick up and link in when it finds it, such
-# as the -dev packages of readline, libxml2, INDI or libusb.
+# as the -dev packages of readline, libxml2, INDI or libusb. That of ALSA is for
+# XARA; Hamlib does not look for it.
 packages="autoconf automake binutils bzip2 ca-certificates curl gcc git jq libc6-dev libtool make pkg-config"
 case $target in
-linux/amd64 | linux/arm64) ;;
+linux/amd64 | linux/arm64) packages="$packages libasound2-dev patch xz-utils" ;;
 linux/arm) packages="$packages gcc-arm-linux-gnueabihf" ;;
 windows/amd64) packages="$packages gcc-mingw-w64-x86-64" ;;
 windows/386) packages="$packages gcc-mingw-w64-i686" ;;
 *) die "cannot prepare for $target" ;;
 esac
+[ -z "$to_run" ] || packages=libasound2
 
 system=$(. /etc/os-release 2>/dev/null && echo "$ID $VERSION_ID") || system="an unknown system"
 [ "$system" = "debian 11" ] || die "knows Debian 11 only, and this is $system"

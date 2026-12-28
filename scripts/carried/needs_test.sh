@@ -45,10 +45,11 @@ for word in ${NEEDS_TEST_MUST:-}; do
 	esac
 done
 
-# expect STATUS WORDS FILE TARGET WHAT runs needs.sh and wants that exit
-# status and those words, if any, in what it prints.
+# expect STATUS WORDS FILE TARGET WHAT [COMPONENT] runs needs.sh, for that
+# component if one is given, and wants that exit status and those words, if
+# any, in what it prints.
 expect() {
-	bash "$script" "$3" "$4" >"$tmp/out" 2>&1
+	bash "$script" "$3" "$4" ${6:+"$6"} >"$tmp/out" 2>&1
 	status=$?
 	if [ "$status" -ne "$1" ]; then
 		bad "$5: exit status $status, not $1"
@@ -111,6 +112,7 @@ else
 	expect 1 "not a program for darwin/arm64" "$tmp/libusb.dylib" darwin/arm64 "a library is not a program"
 	build_mac brewed 12.0 -Wl,-needed_library,"$tmp/libusb.dylib"
 	expect 1 "needs $outside" "$tmp/brewed" darwin/arm64 "a program that needs a library of Homebrew fails and names it"
+	expect 1 "needs $outside" "$tmp/brewed" darwin/arm64 "a component's name changes nothing for macOS" xara
 	build_mac weak 12.0 -Wl,-weak_library,"$tmp/libusb.dylib"
 	expect 1 "needs $outside" "$tmp/weak" darwin/arm64 "a library outside the system that may be missing fails too"
 	build_mac librel.dylib 12.0 -dynamiclib -install_name @rpath/librel.dylib
@@ -331,6 +333,19 @@ void _start(void) { _exit(zlibVersion()); }
 C
 build zipped -nostartfiles "$tmp/libz.so"
 expect 1 "needs libz.so.1" "$tmp/zipped" "$target" "a program that needs libz fails and names it"
+expect 1 "needs libz.so.1" "$tmp/zipped" "$target" "as XARA's, a program that needs libz still fails" xara
+
+# A stand-in for libasound, for the same reason.
+echo 'int snd_pcm_open(void) { return 0; }' >"$tmp/libasound.so.c"
+build libasound.so -shared -fPIC -Wl,-soname,libasound.so.2
+cat >"$tmp/sound.c" <<'C'
+#include <unistd.h>
+int snd_pcm_open(void);
+void _start(void) { _exit(snd_pcm_open()); }
+C
+build sound -nostartfiles "$tmp/libasound.so"
+expect 0 libasound.so.2 "$tmp/sound" "$target" "a program that needs libasound passes as XARA's" xara
+expect 1 "needs libasound.so.2" "$tmp/sound" "$target" "the same program fails as another component's, and names libasound.so.2" hamlib
 
 echo text >"$tmp/text"
 expect 1 "not a program for $target" "$tmp/text" "$target" "a file that is no program fails"

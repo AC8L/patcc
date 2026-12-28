@@ -84,7 +84,7 @@ comment at the top of each says how it is used and how it fails:
 
 | Script | What it does |
 | --- | --- |
-| `prepare.sh`, `build.sh` | Set up the build system, and build all programs for one platform there. They call `target.sh`, `fetch.sh`, `kept.sh`, `build-hamlib.sh`, `build-pat.sh`, `modules.sh`, `licence.sh` and `raspbian.sh` |
+| `prepare.sh`, `build.sh` | Set up the build system, and build all programs for one platform there. They call `target.sh`, `fetch.sh`, `kept.sh`, `build-hamlib.sh`, `build-pat.sh`, `build-xara.sh`, `modules.sh`, `crates.sh`, `licence.sh` and `raspbian.sh` |
 | `kept.sh` | Fails if a text of `third_party/licenses/` is not the one in the source |
 | `modules.sh` | Names what Go put into a built program, for Pat and for patcc itself, with the licence texts |
 | `crates.sh` | Names the crates that cargo put into XARA, with the licence texts |

@@ -2,11 +2,14 @@
 # Builds the programs that patcc carries, for one platform, from the sources
 # in third_party/components.json.
 #
-# Usage: build.sh [--without-hamlib] [--without-pat] TARGET OUT
+# Usage: build.sh [--without-hamlib] [--without-pat] [--without-xara] TARGET OUT
 #
-# --without-hamlib leaves both Hamlibs out, and --without-pat leaves Pat out;
-# the manifest then names only what was built. The variable PATCC_BUILT_BY
-# says who builds, for the manifest; without it that is patcc's build service.
+# --without-hamlib leaves both Hamlibs out, --without-pat leaves Pat out, and
+# --without-xara leaves XARA out; the manifest then names only what was built.
+# XARA is built only for the platforms that the list has it for. The variable
+# PATCC_BUILT_BY says who builds, for the manifest; without it that is patcc's
+# build service. With PATCC_XARA_TESTS=1 XARA's own tests run too
+# (build-xara.sh).
 #
 # It runs inside the build system for TARGET and starts no container itself.
 # For Linux that is Debian 11, so that the programs need no newer glibc than
@@ -42,8 +45,10 @@
 # licenses/. That folder holds licenses/ID.txt for the ID of each component of
 # the manifest that has no third_party/licenses/ID.txt: a text is in the one
 # place or the other. The ID of a Go module is its path, so the text of
-# github.com/adrg/xdg is licenses/github.com/adrg/xdg.txt. licenses/pat-web/ has
-# the notices of the libraries in Pat's web page (build-pat.sh).
+# github.com/adrg/xdg is licenses/github.com/adrg/xdg.txt, and that of a Rust
+# crate is crates.io/ and its name. licenses/pat-web/ has the notices of the
+# libraries in Pat's web page (build-pat.sh), and licenses/rust/ the list of
+# what Rust's standard library holds (build-xara.sh).
 # All else happens in a temporary folder, which is removed.
 #
 # It fails on a TARGET it cannot build for, when a text of
@@ -63,19 +68,22 @@ die() {
 
 hamlibs="hamlib hamlib-tx500mp"
 pat=pat
+xara=xara
 while [ $# -gt 0 ]; do
 	case $1 in
 	--without-hamlib) hamlibs= ;;
 	--without-pat) pat= ;;
+	--without-xara) xara= ;;
 	-*) die "knows no option $1" ;;
 	*) break ;;
 	esac
 	shift
 done
-[ $# -eq 2 ] || die "usage: build.sh [--without-hamlib] [--without-pat] TARGET OUT"
-[ -n "$hamlibs$pat" ] || die "nothing is left to build"
+[ $# -eq 2 ] || die "usage: build.sh [--without-hamlib] [--without-pat] [--without-xara] TARGET OUT"
+[ -n "$hamlibs$pat$xara" ] || die "nothing is left to build"
 # Read here: for macOS the variables of the caller are dropped below.
 built_by=${PATCC_BUILT_BY:-patcc\'s build service}
+xara_tests=${PATCC_XARA_TESTS:-}
 target=$1
 out=$2
 here=$(cd "$(dirname "$0")" && pwd)
@@ -110,9 +118,16 @@ darwin/*)
 	;;
 esac
 
-# The programs of the list that this script builds.
-programs=${hamlibs:+$hamlibs }$pat
-programs=${programs% }
+# The list says which platforms XARA is built for.
+if [ -n "$xara" ]; then
+	xara=$(jq -r --arg target "$target" '
+		.sources[] | select(.id == "xara") | select(.platforms | index($target)) | .id' "$list" | tr -d '\r')
+	[ -n "$hamlibs$pat$xara" ] || die "nothing is left to build: the list has no XARA for $target"
+fi
+
+# The programs of the list that this script builds. The lists are several words.
+# shellcheck disable=SC2086
+programs=$(printf '%s\n' $hamlibs $pat $xara | paste -s -d ' ' -)
 
 # The texts of third_party/licenses/ are kept by hand. Each is compared with the
 # source that it is for (kept.sh); modules.sh does so for go-legacy-win7.
@@ -152,6 +167,19 @@ if [ -n "$pat" ]; then
 	cp "$work/pat/modules.txt" "$modules"
 fi
 
+# What is inside xara; nothing without XARA.
+crates=$work/crates.txt
+: >"$crates"
+if [ -n "$xara" ]; then
+	bash "$here/fetch.sh" xara "$work/src/xara"
+	bash "$here/kept.sh" "$texts/xara.txt" "$work/src/xara" LICENSE
+	PATCC_XARA_TESTS=$xara_tests bash "$here/build-xara.sh" "$work/src/xara" "$target" "$work/xara"
+	mkdir "$work/out/xara"
+	cp "$work/xara/xara" "$work/out/xara/xara"
+	cp -R "$work/xara/licenses/." "$work/out/licenses/"
+	cp "$work/xara/crates.txt" "$crates"
+fi
+
 # Of the compiler's runtime, a program for Windows holds more than one for
 # another system: MinGW-w64's start of a program, its C functions and its
 # thread library. Their licences ask for a notice in every copy. So the
@@ -181,8 +209,9 @@ esac
 
 # The manifest names the programs and what is inside them. A source inside
 # several programs becomes one component for each. What is inside pat besides
-# the sources of the list is in modules.txt.
-jq --rawfile modules "$modules" --arg target "$target" --arg programs "$programs" --arg built_by "$built_by" \
+# the sources of the list is in modules.txt, and what is inside xara in
+# crates.txt, with the same columns.
+jq --rawfile modules "$modules" --rawfile crates "$crates" --arg target "$target" --arg programs "$programs" --arg built_by "$built_by" \
 	--arg hamlibs "$hamlibs" --arg runtime "$runtime" --arg runtime_version "$runtime_version" '
 	($programs | split(" ")) as $programs
 	| def component($id; $inside): {
@@ -199,6 +228,18 @@ jq --rawfile modules "$modules" --arg target "$target" --arg programs "$programs
 		note,
 		models
 	} | with_entries(select(.value != null));
+	def parts($lines; $inside):
+		$lines | rtrimstr("\n") | select(. != "") | split("\n")[] | split("\t") | {
+			id: .[0],
+			name: .[1],
+			version: .[2],
+			from: .[4],
+			licence: .[3],
+			source: .[5],
+			inside: $inside,
+			built_by: $built_by,
+			note: .[6]
+		} | with_entries(select(.value != ""));
 	{
 		platform: $target,
 		components: ([
@@ -213,17 +254,7 @@ jq --rawfile modules "$modules" --arg target "$target" --arg programs "$programs
 				| component(if $several then "\(.id)-in-\($program)" else .id end; $program)
 			end
 		] + [
-			$modules | rtrimstr("\n") | select(. != "") | split("\n")[] | split("\t") | {
-				id: .[0],
-				name: .[1],
-				version: .[2],
-				from: .[4],
-				licence: .[3],
-				source: .[5],
-				inside: "pat",
-				built_by: $built_by,
-				note: .[6]
-			} | with_entries(select(.value != ""))
+			parts($modules; "pat"), parts($crates; "xara")
 		] + [
 			select($runtime != "") | $hamlibs | split(" ")[] | {
 				id: "mingw-w64-in-\(.)",
