@@ -344,7 +344,8 @@ class BindingForm {
   }
 
   // renderDevices fills both lists. A stored device stays chosen, also when the
-  // list of now lacks it.
+  // list of now lacks it. It is called missing only if a list was read: one that
+  // could not be says nothing about the devices.
   renderDevices() {
     for (const use of ['capture', 'playback']) {
       const select = this.fields[use];
@@ -355,9 +356,11 @@ class BindingForm {
       const choices = list.map((d) => [d.id, twice(d.name) ? `${d.name} (${d.id})` : d.name]);
       if (stored && !list.some((d) => d.id === stored)) {
         const name = this.binding[`${use}_name`];
-        choices.unshift([stored, this.devices ? `${name} (not present)` : name]);
+        choices.unshift([stored, this.devices && !this.listError ? `${name} (not present)` : name]);
       }
-      if (!stored) choices.unshift(['', this.devices ? 'Choose a sound device' : 'asking…']);
+      let blank = this.devices ? 'Choose a sound device' : 'asking…';
+      if (this.listError) blank = 'The sound devices could not be listed';
+      if (!stored) choices.unshift(['', blank]);
       const first = select.options.length === 0 || select.value === '';
       setOptions(select, choices);
       if (first && stored) select.value = stored;

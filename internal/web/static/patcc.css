@@ -208,7 +208,9 @@ details[open] > summary .glyphicon-chevron-right,
 }
 
 /* The reason names the path of a program. */
-#no-xara {
+#no-xara,
+#bindings form [data-is="error"],
+#binding-add [data-is="error"] {
   overflow-wrap: anywhere;
 }
 
