@@ -28,7 +28,10 @@ type link struct {
 	ctx   context.Context
 	close context.CancelFunc
 
-	modem  *modem        // set before served is closed; only its owner reads it earlier
+	// These are set before served is closed; only the owner reads them earlier.
+	modem *modem
+	conn  net.Conn // to the modem if there is one already, or nil to make one
+
 	served chan struct{} // closed when the client is to be joined to modem
 }
 
@@ -42,9 +45,11 @@ func newLink(index int, client net.Conn) *link {
 // closing reports whether the link has ended or is about to.
 func (k *link) closing() bool { return k.ctx.Err() != nil }
 
-// serve joins the client to the modem, which must be ready.
-func (k *link) serve(m *modem) {
-	k.modem = m
+// serve joins the client to the modem, which must be ready, over conn if that is
+// not nil. The owner closes conn once the link has left, for a client that went
+// away before it was used.
+func (k *link) serve(m *modem, conn net.Conn) {
+	k.modem, k.conn = m, conn
 	// The deadline ends the read that hold waits in. It comes before the close of
 	// served, since hold takes the deadline away again after that.
 	k.client.SetReadDeadline(time.Unix(1, 0))
@@ -87,12 +92,15 @@ func (k *link) hold() (held []byte, ok bool) {
 // pass copies bytes both ways, first those that were held.
 func (k *link) pass(held []byte) {
 	m := k.modem
-	conn, err := m.dialPort(k.ctx, k.index)
-	if err != nil {
-		if !k.closing() {
-			m.log("%s does not answer on its port %d: %v; Pat's connection closed", m.start.Label, k.index+1, err)
+	conn := k.conn
+	if conn == nil {
+		var err error
+		if conn, err = m.dialPort(k.ctx, k.index); err != nil {
+			if !k.closing() {
+				m.log("%s does not answer on its port %d: %v; Pat's connection closed", m.start.Label, k.index+1, err)
+			}
+			return
 		}
-		return
 	}
 	defer conn.Close()
 	stop := context.AfterFunc(k.ctx, func() { conn.Close() })
@@ -155,31 +163,54 @@ func dial(ctx context.Context, addr string, pause time.Duration) (net.Conn, erro
 // traffic is what is known of the bytes that passed to and from one modem, over
 // all of its connections.
 type traffic struct {
-	follower Follower
-	board    *board
-	log      func(format string, args ...any)
+	board *board
+	log   func(format string, args ...any)
 
 	// mu puts the lines about sessions in the log in the order in which the
 	// sessions began and ended. It is not the board's lock, so log may read the
 	// launcher's state.
-	mu      sync.Mutex
-	session bool
-	last    time.Time // of a new connection, or of bytes that the follower does not see
+	mu       sync.Mutex
+	follower Follower // nil while Pat has no connection to the first port
+	session  bool
+	last     time.Time // of a new connection, or of bytes that the follower does not see
 }
 
-func (t *traffic) fromClient(index int, p []byte) { t.see(index, p, t.follower.FromClient) }
+func (t *traffic) fromClient(index int, p []byte) { t.see(index, p, Follower.FromClient) }
 
-func (t *traffic) fromModem(index int, p []byte) { t.see(index, p, t.follower.FromModem) }
+func (t *traffic) fromModem(index int, p []byte) { t.see(index, p, Follower.FromModem) }
 
-func (t *traffic) see(index int, p []byte, follow func([]byte)) {
+func (t *traffic) see(index int, p []byte, follow func(Follower, []byte)) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if index != 0 {
 		t.last = time.Now()
 		return
 	}
-	follow(p)
-	t.note(t.follower.Session())
+	follow(t.follower, p)
+	on, peer := t.follower.Session()
+	t.note(on, peer, "")
+}
+
+// follow gives a client of the first port a follower, unless one is there that
+// has the port already.
+func (t *traffic) follow(kind Kind) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.follower == nil {
+		t.follower = kind.NewFollower()
+		t.board.follow(t.follower)
+	}
+}
+
+// unfollow forgets what was known, once the last client of the first port has
+// left. Nobody reads any more what the modem says of a session, so it counts as
+// over, and the next client begins anew.
+func (t *traffic) unfollow() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.follower = nil
+	t.board.follow(nil)
+	t.note(false, "", ": Pat's connection is closed")
 }
 
 // touch counts a new connection as activity.
@@ -189,21 +220,15 @@ func (t *traffic) touch() {
 	t.last = time.Now()
 }
 
-// end closes a session that the modem's end cut off.
-func (t *traffic) end() {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.note(false, "")
-}
-
-// inSession reports whether a session is under way that was not cut off.
+// inSession reports whether a session is under way.
 func (t *traffic) inSession() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.session
 }
 
-func (t *traffic) note(on bool, peer string) {
+// note takes what is known of the session now. why is for the log, if it ended.
+func (t *traffic) note(on bool, peer, why string) {
 	changed := on != t.session
 	t.session = on
 	t.board.set(func(s *State) {
@@ -217,7 +242,7 @@ func (t *traffic) note(on bool, peer string) {
 	switch {
 	case !changed:
 	case !on:
-		t.log("session ended")
+		t.log("session ended%s", why)
 	case peer == "":
 		t.log("session began")
 	default:
@@ -228,14 +253,16 @@ func (t *traffic) note(on bool, peer string) {
 // idleSince returns when something last happened, and false while the modem is
 // needed whatever the time: in a session, or when Pat listens for calls.
 func (t *traffic) idleSince() (time.Time, bool) {
-	if on, _ := t.follower.Session(); on || t.follower.Listening() {
-		return time.Time{}, false
-	}
-	last := t.follower.LastActivity()
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.last.After(last) {
-		last = t.last
+	last := t.last
+	if f := t.follower; f != nil {
+		if on, _ := f.Session(); on || f.Listening() {
+			return time.Time{}, false
+		}
+		if a := f.LastActivity(); a.After(last) {
+			last = a
+		}
 	}
 	return last, true
 }

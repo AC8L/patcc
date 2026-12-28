@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strconv"
 	"sync"
 	"time"
@@ -48,7 +49,8 @@ type Kind interface {
 	// dropped, and After not run, if a modem with an equal Key still runs: so
 	// asking again for an equal Key must do no harm.
 	Plan(ctx context.Context) (Start, error)
-	// NewFollower is asked once for each modem that is started.
+	// NewFollower is asked for each client of the modem's first port: what one
+	// left behind does not count for the next.
 	NewFollower() Follower
 }
 
@@ -305,6 +307,12 @@ func (o *owner) add(k *link) {
 
 func (o *owner) remove(k *link) {
 	delete(o.links, k)
+	if k.conn != nil {
+		k.conn.Close()
+	}
+	if k.modem != nil && k.index == 0 && !o.following() {
+		k.modem.traffic.unfollow()
+	}
 	if len(o.links) == 0 {
 		o.empty = time.Now()
 	}
@@ -316,8 +324,24 @@ func (o *owner) count() {
 }
 
 func (o *owner) serve(k *link) {
-	o.modem.traffic.touch()
-	k.serve(o.modem)
+	m := o.modem
+	m.traffic.touch()
+	var conn net.Conn
+	if k.index == 0 {
+		m.traffic.follow(o.l.o.Kind)
+		conn, m.first = m.first, nil
+	}
+	k.serve(m, conn)
+}
+
+// following reports whether a connection is joined to the modem's first port.
+func (o *owner) following() bool {
+	for k := range o.links {
+		if k.modem != nil && k.index == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // waiting reports whether a connection is not joined to a modem yet.
@@ -426,7 +450,8 @@ func (o *owner) rules() {
 }
 
 // open finds a modem for the connections that wait: the one of a moment ago, or
-// a new one. If there is none for them, it closes them.
+// a new one. If there is none for them, it closes them. If the start was given up,
+// those that came since are a new connect, and wait for the next open.
 func (o *owner) open() {
 	ctx, cancel := context.WithCancel(o.ctx)
 	defer cancel()
@@ -438,8 +463,11 @@ func (o *owner) open() {
 	before, empty := o.modem, o.empty
 
 	if err := o.find(ctx); err != nil {
-		o.problem(err.Error())
-		o.drop(func(*link) bool { return true })
+		// Whoever this start was for has left or was closed when it was given up.
+		if err != errGivenUp && err != errPatLeft {
+			o.problem(err.Error())
+			o.drop(func(*link) bool { return true })
+		}
 		if m := o.modem; m != nil && !m.ready {
 			why := "it was not ready"
 			if m.exited() {
@@ -528,9 +556,7 @@ func (o *owner) launch(ctx context.Context, s Start) error {
 	if err != nil {
 		return fail(fmt.Errorf("%s could not be started: %w", s.Label, err))
 	}
-	m := &modem{l: o.l, start: s, proc: p, traffic: &traffic{
-		follower: o.l.o.Kind.NewFollower(), board: &o.l.board, log: log,
-	}}
+	m := &modem{l: o.l, start: s, proc: p, traffic: &traffic{board: &o.l.board, log: log}}
 	o.modem = m
 	o.l.board.started(m)
 	o.l.o.Started(s.Radio, p)
@@ -540,7 +566,7 @@ func (o *owner) launch(ctx context.Context, s Start) error {
 	}
 	log("Pat connected for %s; %s started on %s%s", o.l.o.Name, s.Label, s.Addr, page)
 
-	o.await(func() { err = m.waitReady(ctx) })
+	o.await(func() { m.first, err = m.waitReady(ctx) })
 	if err != nil {
 		log("%v; Pat's connections closed", err)
 		return err
@@ -566,7 +592,9 @@ func (o *owner) end(why string) {
 	m := o.modem
 	o.phase(stopping)
 	o.drop(func(k *link) bool { return k.modem == m })
-	m.traffic.end()
+	if m.first != nil {
+		m.first.Close()
+	}
 	o.await(func() {
 		if !m.exited() {
 			m.stop()

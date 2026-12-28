@@ -91,12 +91,15 @@ type rig struct {
 	modem  int // the modem's first
 	cancel context.CancelFunc
 	over   chan struct{} // closed when Run has returned
+	// release lets an After go on that holdAfter holds, also in a test that failed.
+	release func()
 
 	mu     sync.Mutex
 	args   []string // of the modem, before its addresses
 	change func(*Start)
 	refuse error
-	slow   time.Duration // how long Plan takes
+	slow   time.Duration    // how long Plan takes
+	after  func(key string) // called at the beginning of After, if set
 	plans  int
 	events []string // "start KEY", "gone KEY", "after KEY"
 	afters []int    // by plan, how often its After ran
@@ -138,7 +141,11 @@ func (r *rig) Plan(ctx context.Context) (Start, error) {
 		r.change(&s)
 	}
 	key := s.Key
+	after := r.after
 	s.After = func() {
+		if after != nil {
+			after(key)
+		}
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.afters[n]++
@@ -171,7 +178,7 @@ func newRig(t *testing.T, args ...string) (*rig, *Options) {
 	base := testport.Block(t)
 	r := &rig{
 		t: t, port: base, modem: base + 5, args: args,
-		procs: map[int]*proc.Proc{}, pids: map[int]string{},
+		procs: map[int]*proc.Proc{}, pids: map[int]string{}, release: func() {},
 	}
 	o := &Options{
 		Name:  "Standin for tests",
@@ -251,6 +258,7 @@ func (r *rig) listen(o *Options) {
 
 func (r *rig) end() {
 	r.t.Helper()
+	r.release()
 	r.cancel()
 	select {
 	case <-r.over:
@@ -298,6 +306,32 @@ func (r *rig) ready() net.Conn {
 	c := r.dial(0)
 	ask(r.t, c, "VERSION", "VERSION,1")
 	return c
+}
+
+// untilLeft waits until the modem has seen its client leave, and would take
+// another.
+func (r *rig) untilLeft() {
+	r.t.Helper()
+	r.until("free for another client", func(s State) bool {
+		return s.Connections == 0 && len(s.Output) > 0 && s.Output[len(s.Output)-1] == freeAgain
+	})
+}
+
+// holdAfter makes the first After wait until release is called. In it, held is
+// closed.
+func (r *rig) holdAfter() (held chan struct{}, release func()) {
+	held = make(chan struct{})
+	free := make(chan struct{})
+	release = sync.OnceFunc(func() { close(free) })
+	r.release = release
+	hold := sync.OnceFunc(func() {
+		close(held)
+		<-free
+	})
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.after = func(string) { hold() }
+	return held, release
 }
 
 func (r *rig) seen() (plans int, events []string, afters []int) {
@@ -365,7 +399,24 @@ func checkOpen(t *testing.T, c net.Conn, d time.Duration) {
 func TestStartsOnceForConnectionsTogether(t *testing.T) {
 	r, o := newRig(t, "--slow", "50ms")
 	r.listen(o)
-	command, data := r.dial(0), r.dial(1)
+	var conns [2]net.Conn
+	var wg sync.WaitGroup
+	for index := range conns {
+		wg.Go(func() {
+			c, err := net.Dial("tcp", addrs(r.port)[index])
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			t.Cleanup(func() { c.Close() })
+			conns[index] = c
+		})
+	}
+	wg.Wait()
+	if t.Failed() {
+		return
+	}
+	command, data := conns[0], conns[1]
 	ask(t, command, "VERSION", "VERSION,1")
 	ask(t, data, "hello", "hello")
 	s := r.l.State()
@@ -379,6 +430,41 @@ func TestStartsOnceForConnectionsTogether(t *testing.T) {
 		t.Errorf("planned %d times", plans)
 	}
 	r.checkEvents("start one")
+}
+
+// A modem takes one client for each port, and may still be busy with the last one
+// when the next connects. So the launcher connects for a client of Pat's only.
+func TestNoConnectionOnlyToLook(t *testing.T) {
+	r, o := newRig(t)
+	r.listen(o)
+	c := r.ready()
+	ask(t, c, "SAY 73", "73")
+	if err := r.l.StopNow(false); err != nil {
+		t.Fatal(err)
+	}
+	took := 0
+	for _, line := range r.l.State().Output {
+		if line == tookClient {
+			took++
+		}
+	}
+	if took != 1 {
+		t.Errorf("the modem took %d connections, want 1", took)
+	}
+}
+
+func TestSecondClientOnOnePort(t *testing.T) {
+	r, o := newRig(t)
+	r.listen(o)
+	first := r.ready()
+	say(t, first, "CONNECT A W1AW")
+	r.until("in a session", func(s State) bool { return s.Session })
+	checkClosed(t, r.dial(0))
+	s := r.until("back to one connection", func(s State) bool { return s.Connections == 1 })
+	if !s.Session {
+		t.Error("the second client ended the session of the first")
+	}
+	ask(t, first, "VERSION", "VERSION,1")
 }
 
 func TestPassesBytesUnchanged(t *testing.T) {
@@ -507,7 +593,7 @@ func TestReuseWithinGraceSameKey(t *testing.T) {
 	r, o := newRig(t)
 	r.listen(o)
 	r.ready().Close()
-	r.until("without connections", func(s State) bool { return s.Connections == 0 })
+	r.untilLeft()
 	r.ready()
 	if err := r.l.StopNow(false); err != nil {
 		t.Fatal(err)
@@ -515,6 +601,136 @@ func TestReuseWithinGraceSameKey(t *testing.T) {
 	plans, _, afters := r.seen()
 	if plans != 2 || !slices.Equal(afters, []int{1, 0}) {
 		t.Errorf("planned %d times, After ran %v times", plans, afters)
+	}
+	r.checkEvents("start one", "gone one", "after one")
+}
+
+// checkNewStart checks that a client that came while a start was given up has got
+// a modem of its own.
+func (r *rig) checkNewStart(c net.Conn) {
+	r.t.Helper()
+	ask(r.t, c, "VERSION", "VERSION,1")
+	if s := r.l.State(); s.Problem != "" || s.Phase != "running" {
+		r.t.Errorf("State() = %+v", s)
+	}
+}
+
+func TestClientComesWhileStartIsDropped(t *testing.T) {
+	r, o := newRig(t)
+	r.slow = 200 * time.Millisecond
+	held, release := r.holdAfter()
+	r.listen(o)
+	r.dialAndLeave()
+	<-held // no client is left, so the start is dropped
+	c := r.dial(0)
+	r.until("connected", func(s State) bool { return s.Connections == 1 })
+	release()
+	r.checkNewStart(c)
+	r.checkEvents("after one", "start one")
+}
+
+func TestClientComesAfterStopNow(t *testing.T) {
+	r, o := newRig(t)
+	r.slow = 200 * time.Millisecond
+	held, release := r.holdAfter()
+	r.listen(o)
+	before := r.dial(0)
+	r.until("connected", func(s State) bool { return s.Connections == 1 })
+	stopped := make(chan error, 1)
+	go func() { stopped <- r.l.StopNow(false) }()
+	checkClosed(t, before)
+	<-held
+	c := r.dial(0)
+	r.until("connected", func(s State) bool { return s.Connections == 1 })
+	release()
+	if err := <-stopped; err != nil {
+		t.Error(err)
+	}
+	r.checkNewStart(c)
+	r.checkEvents("after one", "start one")
+}
+
+func TestClientComesWhileOldModemStops(t *testing.T) {
+	r, o := newRig(t)
+	held, release := r.holdAfter()
+	r.listen(o)
+	r.ready().Close()
+	r.untilLeft()
+	r.mu.Lock()
+	r.change = func(s *Start) { s.Key = "two" }
+	r.mu.Unlock()
+	before := r.dial(0)
+	<-held // the modem of key one is being stopped for before
+	stopped := make(chan error, 1)
+	go func() { stopped <- r.l.StopNow(false) }()
+	checkClosed(t, before)
+	r.until("without connections", func(s State) bool { return s.Connections == 0 })
+	c := r.dial(0)
+	r.until("connected", func(s State) bool { return s.Connections == 1 })
+	release()
+	if err := <-stopped; err != nil {
+		t.Error(err)
+	}
+	r.checkNewStart(c)
+	r.checkEvents("start one", "gone one", "after one", "after two", "start two")
+}
+
+// dialAndLeave connects and goes away once the launcher has seen it.
+func (r *rig) dialAndLeave() {
+	r.t.Helper()
+	c := r.dial(0)
+	r.until("connected", func(s State) bool { return s.Connections == 1 })
+	c.Close()
+}
+
+// What one client left behind on the command connection is not the next one's.
+func TestSessionEndsWithItsClient(t *testing.T) {
+	r, o := newRig(t)
+	o.Timings.IdleRelease = time.Second
+	r.listen(o)
+	c := r.dial(0)
+	say(t, c, "LISTEN ON")
+	say(t, c, "CONNECT A W1AW")
+	r.until("in a session", func(s State) bool { return s.Session && s.PatListening })
+	if _, err := io.WriteString(c, "CONNECT A"); err != nil { // a line that will have no end
+		t.Fatal(err)
+	}
+	c.Close()
+	s := r.until("without connections", func(s State) bool { return s.Connections == 0 })
+	if s.Phase != "running" || s.Session || s.Peer != "" || !s.Since.IsZero() || s.PatListening {
+		t.Errorf("State() = %+v after the client left", s)
+	}
+	if n := r.logged("session ended"); n != 1 {
+		t.Errorf("%d lines about the end of the session", n)
+	}
+	r.untilLeft()
+
+	c = r.dial(0)
+	say(t, c, " W1AW")
+	ask(t, c, "VERSION", "VERSION,1")
+	if s := r.l.State(); s.Session || s.PatListening {
+		t.Errorf("State() = %+v for the next client", s)
+	}
+	checkClosed(t, c) // by the idle release
+	r.untilLeft()
+
+	r.ready()
+	if err := r.l.StopNow(false); err != nil {
+		t.Errorf("StopNow: %v", err)
+	}
+	r.checkEvents("start one", "gone one", "after one")
+}
+
+func TestStopNowAfterClientLeftSession(t *testing.T) {
+	r, o := newRig(t)
+	r.listen(o)
+	c := r.dial(0)
+	say(t, c, "CONNECT A W1AW")
+	r.until("in a session", func(s State) bool { return s.Session })
+	c.Close()
+	r.until("without connections", func(s State) bool { return s.Connections == 0 })
+	if err := r.l.StopNow(false); err != nil {
+		t.Error(err)
 	}
 	r.checkEvents("start one", "gone one", "after one")
 }
@@ -843,24 +1059,23 @@ func TestStopsOnlyWhatItStarted(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { other.Stop(0) })
-	for end := time.Now().Add(patience); ; time.Sleep(5 * time.Millisecond) {
-		if c, err := net.Dial("tcp", addrs(r.modem)[0]); err == nil {
-			c.Close()
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatal("the stand-in does not listen")
-		}
-	}
 	checkRuns := func(when string) {
 		t.Helper()
-		c, err := net.Dial("tcp", addrs(r.modem)[0])
-		if err != nil {
-			t.Fatalf("%s: %v", when, err)
+		// It may not listen yet, or still count the client before.
+		for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			if c, err := net.Dial("tcp", addrs(r.modem)[0]); err == nil {
+				c.SetDeadline(time.Now().Add(patience))
+				io.WriteString(c, "VERSION\r")
+				got, _ := bufio.NewReader(c).ReadString('\r')
+				c.Close()
+				if got == "VERSION,1\r" {
+					return
+				}
+			}
 		}
-		defer c.Close()
-		ask(t, c, "VERSION", "VERSION,1")
+		t.Fatalf("%s: the test's own stand-in does not answer", when)
 	}
+	checkRuns("before the launcher")
 	r.listen(o)
 	checkClosed(t, r.dial(0))
 	r.untilIdle()

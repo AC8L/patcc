@@ -17,7 +17,10 @@ type modem struct {
 	start   Start
 	proc    *proc.Proc
 	traffic *traffic
-	ready   bool // it has answered; for the owner only
+
+	// For the owner only.
+	ready bool     // it has answered
+	first net.Conn // the connection it answered on, until a client is joined to it
 }
 
 func (m *modem) log(format string, args ...any) { m.l.o.Log(m.start.Radio, format, args...) }
@@ -31,8 +34,11 @@ func (m *modem) exited() bool {
 	}
 }
 
-// waitReady returns nil once the modem answers.
-func (m *modem) waitReady(ctx context.Context) error {
+// waitReady returns a connection to the modem's first port once the modem
+// answers there. That connection is for the first client: a modem may take one
+// client at a time and need a moment after it has left, so one made only to look
+// would stand in the client's way.
+func (m *modem) waitReady(ctx context.Context) (net.Conn, error) {
 	t := m.l.o.Timings
 	waiting, cancel := context.WithTimeout(ctx, m.start.Ready)
 	defer cancel()
@@ -51,18 +57,19 @@ func (m *modem) waitReady(ctx context.Context) error {
 	case <-time.After(t.Retry):
 	}
 	conn, err := dial(waiting, m.start.Addr, t.Retry)
-	if err == nil {
-		conn.Close()
-	}
 	switch {
 	case ctx.Err() != nil:
-		return errGivenUp
+		err = errGivenUp
 	case m.exited():
-		return errors.New(m.start.Label + " ended before it was ready" + m.lastLines())
+		err = errors.New(m.start.Label + " ended before it was ready" + m.lastLines())
 	case err != nil:
-		return fmt.Errorf("%s did not answer on %s within %s", m.start.Label, m.start.Addr, inWords(m.start.Ready))
+		err = fmt.Errorf("%s did not answer on %s within %s", m.start.Label, m.start.Addr, inWords(m.start.Ready))
 	}
-	return nil
+	if err != nil && conn != nil {
+		conn.Close()
+		conn = nil
+	}
+	return conn, err
 }
 
 // dialPort connects to one of the modem's ports. The first has answered before,

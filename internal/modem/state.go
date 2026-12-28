@@ -39,7 +39,7 @@ type board struct {
 	mu       sync.Mutex
 	state    State      // without PatListening and Output
 	proc     *proc.Proc // the last modem, for its output; nil if it did not start
-	follower Follower   // of the modem that runs, or nil
+	follower Follower   // of the client of the first port, or nil
 }
 
 func (b *board) set(change func(*State)) {
@@ -62,7 +62,13 @@ func (b *board) started(m *modem) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.state.Page = m.start.Page
-	b.proc, b.follower = m.proc, m.traffic.follower
+	b.proc = m.proc
+}
+
+func (b *board) follow(f Follower) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.follower = f
 }
 
 // gone notes that no modem runs. What the last one printed stays.
@@ -70,7 +76,6 @@ func (b *board) gone() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.state.Page = ""
-	b.follower = nil
 }
 
 func (b *board) read() State {
