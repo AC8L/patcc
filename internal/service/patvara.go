@@ -97,12 +97,14 @@ func (s *Service) Use(mode, modem, radio string) error {
 	}
 	m := modemMode{modem, mode}
 	var addr, rig string
+	var r store.Radio
 	did := fmt.Sprintf("Pat's %s set to no radio by the operator", modeNames[mode])
 	if radio != "" {
 		addrs, unusable := s.modemAddrs(s.Settings())
 		s.mu.Lock()
 		b, bound := s.binding(modem, mode, radio)
-		r, missing := s.radio(radio)
+		var missing error
+		r, missing = s.radio(radio)
 		s.mu.Unlock()
 		switch {
 		case !bound || missing != nil:
@@ -118,9 +120,10 @@ func (s *Service) Use(mode, modem, radio string) error {
 	}
 
 	_, err = s.writePat(entryName(mode), func(c patapi.Config) (string, error) {
-		// InPat stays set when the rig is removed in Pat, so the config is asked.
-		if _, has := c.Rig(rig); rig != "" && !has {
-			return "", refuse("invalid", "rig %q is no longer in Pat: it was removed or renamed there; add %s to Pat again", rig, radio)
+		if rig != "" {
+			if why := rigNotKept(c, r); why != "" {
+				return "", refuse("invalid", "%s", why)
+			}
 		}
 		have := c.Vara(mode)
 		if have.Rig == rig && (addr == "" || have.Addr == addr) {

@@ -398,6 +398,9 @@ func (l *modemListener) plan(ctx context.Context) (_ modem.Start, every bool, er
 	case !bound:
 		return refuse(r.Name, "%s has no binding of %s", r.Name, l)
 	}
+	if why := rigNotKept(config, r); why != "" {
+		return refuse(r.Name, "%s", why)
+	}
 
 	if holder, ok := s.claims.take(r.Name, l.String()); !ok {
 		return refuse(r.Name, "%s is in use by %s", r.Name, holder)

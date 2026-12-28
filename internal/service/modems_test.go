@@ -393,6 +393,48 @@ func TestRefusals(t *testing.T) {
 	}
 }
 
+// Pat's config of this moment counts, and not what patcc saw of it before: Pat
+// would tune one radio while XARA keys another.
+func TestRefusedWhenPatHasAnotherRigOfThatName(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(patapi.Config)
+		words  []string
+	}{
+		"removed": {func(c patapi.Config) { c.RemoveRig("Test"); c.SetVara("varahf", "", "Test") },
+			[]string{`rig "Test" is no longer in Pat`}},
+		"made anew": {func(c patapi.Config) { c.SetRig("Test", "192.168.1.20:4532") },
+			[]string{`rig "Test"`, "edited in Pat", "192.168.1.20:4532"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := newStation(t, testkit.XaraOptions{})
+			st.o.Timings.PatPoll = time.Hour // patcc has not seen it
+			st.start()
+			st.until("read Pat", func() bool { return st.view("varahf", "Test").UsedByPat })
+			st.edit(c.change)
+			st.refused("varahf")
+			v := st.untilState("varahf", "Test", "cannot start")
+			for _, w := range c.words {
+				if !strings.Contains(v.Detail, w) || st.logged(w) == 0 {
+					t.Errorf("the view says %q, the log %q, not %q", v.Detail, lines(t, st.o, "refused"), w)
+				}
+			}
+			if n := len(st.xara.Runs(t)); n != 0 {
+				t.Errorf("started %d times", n)
+			}
+			refused(t, st.s.Use("varahf", "xara", "Test"), "invalid", c.words...)
+		})
+	}
+}
+
+// A rig that Pat has yet to take at the radio's new port is still the radio's.
+func TestServedWhilePatIsBehind(t *testing.T) {
+	st := newStation(t, testkit.XaraOptions{})
+	st.file.Radios[0].PatSeen = "127.0.0.1:4999"
+	st.config["hamlib_rigs"].(map[string]any)["Test"].(map[string]any)["address"] = "127.0.0.1:4999"
+	st.start()
+	st.dial("varahf")
+}
+
 // What answers at the port of a radio that patcc does not run is not the radio.
 func TestRefusedWhileRadioDoesNotAnswer(t *testing.T) {
 	st := newStation(t, testkit.XaraOptions{})
