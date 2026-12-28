@@ -18,17 +18,22 @@ system of each archive, what was not tried, and how to check a download. `script
 the list of changes. Change it when a platform, an oldest system or the contents of an archive change. Links in it
 need full addresses.
 
-Documents are placed as in Pat's repo: manual pages in `man/`, the other documents at the top, and no `docs`
-folder.
+Documents are placed as in Pat's repo: manual pages in `man/`, and the other documents at the top. `docs/` holds
+no documents, only the README's pictures in `docs/screenshots/`.
+
+The picture at the top of the README, `docs/screenshots/page.png`, shows a release's own program, started with
+`http --with-pat` in folders of its own, with two radios of Hamlib's Dummy model. It is a full-page picture of a
+window 1040 wide, with the log scrolled to its end so that no line with a folder of the machine shows. Take it again
+when the page changes, and bring its `alt` text in the README up to date.
 
 The page follows Pat's own pages: Pat's menu bar with the status light and the Action menu, Pat's stylesheet for
 colours and fonts, and notes under fields as on Pat's Configure page. Look at Pat's `web/src` before adding to it.
 
-The logo is the drawing `internal/web/static/patcc_logo.svg`. The PNG files beside it are made from it and must
-be made again when it changes: `rsvg-convert -w 512 -h 512` gives `patcc_logo.png`, the same with 192 gives
-`patcc_logo_192.png`, and the drawing without its `clip-path` attribute gives `patcc_icon.png` at 512, the
-square one for systems that cut an app's icon themselves. `manifest.json` names them for a browser that keeps
-the page as an app.
+The logo is the drawing `internal/web/static/patcc_logo.svg`. The README shows it at its top, from that path. The
+PNG files beside it are made from it and must be made again when it changes: `rsvg-convert -w 512 -h 512` gives
+`patcc_logo.png`, the same with 192 gives `patcc_logo_192.png`, and the drawing without its `clip-path` attribute
+gives `patcc_icon.png` at 512, the square one for systems that cut an app's icon themselves. `manifest.json` names
+them for a browser that keeps the page as an app.
 
 ## Commands
 
