@@ -51,6 +51,24 @@ func bindService(t *testing.T) (*service.Service, service.Options) {
 	return s, o
 }
 
+// The form of a binding names a radio's drive before the radio has one.
+func TestRadioViewNamesItsDrive(t *testing.T) {
+	s, _ := bindService(t)
+	want := map[string]struct {
+		start string
+		most  int
+	}{"Dummy": {"", 0}, "QMX": {"4", 12}}
+	for _, v := range s.Radios() {
+		if w := want[v.Name]; v.DriveStart != w.start || v.DriveMost != w.most {
+			t.Errorf("%s: drive starts at %q and may be %d, want %q and %d", v.Name, v.DriveStart, v.DriveMost, w.start, w.most)
+		}
+		delete(want, v.Name)
+	}
+	if len(want) > 0 {
+		t.Errorf("no view of %v", want)
+	}
+}
+
 // newBinding is what binds XARA to a radio with devices of the sample list.
 func newBinding(radio, mode string) service.BindingInput {
 	return service.BindingInput{Modem: "xara", Mode: mode, Radio: radio, Capture: text(qmxIn), Playback: text(usbOut)}

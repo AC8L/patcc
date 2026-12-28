@@ -124,7 +124,7 @@ function renderEntryRow(row, entry) {
 
   let now = 'now in Pat: not known, as Pat is not reachable';
   if (state.pat.reachable) {
-    now = `now in Pat: ${entry.addr || 'no address'}, rig ${entry.rig || 'none'}`;
+    now = `now in Pat: ${entry.addr || 'no address'}, ${entry.rig ? `rig ${entry.rig}` : 'no rig'}`;
     if (!entry.modem) now += ': not a modem of patcc';
     else if (entry.rig && !entry.radio) now += ': not a binding of patcc';
   }
@@ -382,19 +382,29 @@ class BindingForm {
       show(this.is.vfo, free.some((r) => r.vfo !== ''));
       radio = f.radio.value;
     }
-    this.renderDriveNote(radio);
+    this.renderDrive(radio);
   }
 
-  // renderDriveNote says what the drive may be. The service tells the most for a
-  // radio with a binding only.
-  renderDriveNote(radio) {
-    const known = state.bindings.find((b) => b.radio === radio);
-    const most = known ? ` This radio may go up to ${known.drive_most}.` : '';
-    const blank = this.binding
-      ? "Blank: XARA's own, -5."
-      : "Left as it is, patcc gives a radio that may be driven above 0 the level it starts at, " +
-        "and otherwise XARA uses its own, -5.";
-    setText(this.is['drive-note'], blank + most);
+  // renderDrive fills the drive of a new binding with the level at which the
+  // chosen radio starts, until the operator types one, and says what it may be.
+  renderDrive(name) {
+    const radio = state.radios.find((r) => r.name === name);
+    const { available, drive_max: knows } = state.xara;
+    if (!this.binding && !this.driveEdited) {
+      // A xara without --drive-max-db starts at its own level.
+      const start = radio && knows ? radio.drive_start : '';
+      if (this.fields.drive.value !== start) this.fields.drive.value = start;
+    }
+    let text = "Blank: XARA's own, -5.";
+    if (radio && radio.drive_most > 0) {
+      text += ` This radio may go up to ${radio.drive_most}.`;
+      if (available && !knows) {
+        text += ' The xara in use does not know --drive-max-db, so it cannot be driven above 0.';
+      }
+    } else if (radio) {
+      text += ' This radio may not be driven above 0.';
+    }
+    setText(this.is['drive-note'], text);
   }
 
   // input is the body of the request: for a change, only what differs from the
@@ -413,8 +423,9 @@ class BindingForm {
     if (b) {
       return Object.fromEntries(Object.entries(values).filter(([name, value]) => value !== b[name]));
     }
-    // A drive that nobody typed is left to the service.
-    if (!this.driveEdited) delete values.drive;
+    // A drive that is blank and that nobody typed in is left to the service; one
+    // that the operator emptied means XARA's own.
+    if (!values.drive && !this.driveEdited) delete values.drive;
     return { modem: 'xara', mode: f.mode.value, radio: f.radio.value, ...values };
   }
 
