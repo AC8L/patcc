@@ -211,7 +211,7 @@ keep the radio switched on.
 
 ## 12. A patcc that carries Hamlib and Pat
 
-For a patcc that carries them: `patcc components` names them. Start on a clean machine, with no Hamlib and no Pat
+For a patcc that carries them, from a release or from `./make.bash`: `patcc components` names them. Start on a clean machine, with no Hamlib and no Pat
 installed, and leave the dummy load connected.
 
 1. Run `patcc components`, then `patcc http --with-pat`, and add the radio.

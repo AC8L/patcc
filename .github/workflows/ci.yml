@@ -575,6 +575,70 @@ jobs:
 
   # Checks the files as release does before it publishes them. Every full build
   # does it, so that what a release would lack is found before main.
+  # make.bash is how a person builds from source. It builds the carried
+  # programs once more, with the same scripts, and keeps them as `carried`
+  # does: in a cache, while what they are made from is unchanged.
+  make:
+    name: make.bash (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      GOTOOLCHAIN: local
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            runner: ubuntu-latest
+          - name: macOS
+            runner: macos-26
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.12"
+
+      - uses: actions/cache@v6
+        with:
+          path: .build
+          key: make-${{ matrix.runner }}-${{ hashFiles('make.bash', 'third_party/components.json', 'third_party/licenses/**', 'scripts/carried/**') }}
+
+      # make.bash itself installs nothing, and says what is missing.
+      - name: Install the tools that are missing (macOS)
+        if: runner.os == 'macOS'
+        run: bash scripts/carried/prepare.sh darwin/arm64
+
+      - name: All in one
+        run: |
+          ./make.bash
+          ./patcc components
+          ids=$(./patcc components --json | jq -r '[.components[] | select(.inside == null) | .id] | join(" ")')
+          echo "carries: $ids"
+          [ "$ids" = "hamlib hamlib-tx500mp pat" ]
+          ./patcc components --json | jq -e 'all(.components[]; .built_by != "patcc\u0027s build service")'
+
+      - name: A second run builds no program again
+        run: |
+          ./make.bash >said.txt
+          cat said.txt
+          grep -q 'built already' said.txt
+
+      - name: Without Pat, without Hamlib, without both
+        if: runner.os == 'Linux'
+        run: |
+          carries() { ./patcc components --json | jq -r '[.components[] | select(.inside == null) | .id] | join(" ")'; }
+          ./make.bash --without-pat
+          [ "$(carries)" = "hamlib hamlib-tx500mp" ]
+          ./make.bash --without-hamlib
+          [ "$(carries)" = "pat" ]
+          ./make.bash --without-hamlib --without-pat
+          [ "$(carries)" = "" ]
+
   release-check:
     needs: [changes, sources, build, check]
     if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'release'
@@ -677,7 +741,7 @@ jobs:
   # scripts/ci-mode.sh says which run that is.
   gate:
     name: ${{ needs.changes.outputs.gate || 'gate (not for main)' }}
-    needs: [changes, quick, test, carried, sources, build, check, release-check]
+    needs: [changes, quick, test, carried, sources, build, check, release-check, make]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -692,15 +756,17 @@ jobs:
           BUILD: ${{ needs.build.result }}
           CHECK: ${{ needs.check.result }}
           RELEASE_CHECK: ${{ needs.release-check.result }}
+          MAKE: ${{ needs.make.result }}
         run: |
-          echo "mode=$MODE changes=$CHANGES quick=$QUICK test=$TEST carried=$CARRIED sources=$SOURCES build=$BUILD check=$CHECK release-check=$RELEASE_CHECK"
+          echo "mode=$MODE changes=$CHANGES quick=$QUICK test=$TEST carried=$CARRIED sources=$SOURCES build=$BUILD check=$CHECK release-check=$RELEASE_CHECK make=$MAKE"
           [ "$CHANGES" = success ] || exit 1
           case $MODE in
             none) ;;
             quick) [ "$QUICK" = success ] || exit 1 ;;
             draft | release)
               [ "$TEST" = success ] && [ "$CARRIED" = success ] && [ "$SOURCES" = success ] &&
-                [ "$BUILD" = success ] && [ "$CHECK" = success ] && [ "$RELEASE_CHECK" = success ] || exit 1
+                [ "$BUILD" = success ] && [ "$CHECK" = success ] && [ "$RELEASE_CHECK" = success ] &&
+                [ "$MAKE" = success ] || exit 1
               ;;
             *) exit 1 ;;
           esac

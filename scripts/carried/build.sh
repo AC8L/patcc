@@ -2,7 +2,11 @@
 # Builds the programs that patcc carries, for one platform, from the sources
 # in third_party/components.json.
 #
-# Usage: build.sh TARGET OUT
+# Usage: build.sh [--without-hamlib] [--without-pat] TARGET OUT
+#
+# --without-hamlib leaves both Hamlibs out, and --without-pat leaves Pat out;
+# the manifest then names only what was built. The variable PATCC_BUILT_BY
+# says who builds, for the manifest; without it that is patcc's build service.
 #
 # It runs inside the build system for TARGET and starts no container itself.
 # For Linux that is Debian 11, so that the programs need no newer glibc than
@@ -57,7 +61,21 @@ die() {
 	exit 1
 }
 
-[ $# -eq 2 ] || die "usage: build.sh TARGET OUT"
+hamlibs="hamlib hamlib-tx500mp"
+pat=pat
+while [ $# -gt 0 ]; do
+	case $1 in
+	--without-hamlib) hamlibs= ;;
+	--without-pat) pat= ;;
+	-*) die "knows no option $1" ;;
+	*) break ;;
+	esac
+	shift
+done
+[ $# -eq 2 ] || die "usage: build.sh [--without-hamlib] [--without-pat] TARGET OUT"
+[ -n "$hamlibs$pat" ] || die "nothing is left to build"
+# Read here: for macOS the variables of the caller are dropped below.
+built_by=${PATCC_BUILT_BY:-patcc\'s build service}
 target=$1
 out=$2
 here=$(cd "$(dirname "$0")" && pwd)
@@ -93,8 +111,8 @@ darwin/*)
 esac
 
 # The programs of the list that this script builds.
-hamlibs="hamlib hamlib-tx500mp"
-programs="$hamlibs pat"
+programs=${hamlibs:+$hamlibs }$pat
+programs=${programs% }
 
 # The texts of third_party/licenses/ are kept by hand. Each is compared with the
 # source that it is for (kept.sh); modules.sh does so for go-legacy-win7.
@@ -102,13 +120,15 @@ texts=$here/../../third_party/licenses
 
 # libusb without udev, which would be one more library to load: it then
 # hears of USB devices from the kernel itself.
-bash "$here/fetch.sh" libusb "$work/src/libusb"
-bash "$here/kept.sh" "$texts/libusb.txt" "$work/src/libusb" COPYING
-(
-	cd "$work/src/libusb"
-	./configure CC="$cc${guards:+ $guards}" ${host:+--host="$host"} --prefix="$work/libusb" --disable-shared --enable-static --disable-udev
-	make -j "$(getconf _NPROCESSORS_ONLN)" install
-)
+if [ -n "$hamlibs" ]; then
+	bash "$here/fetch.sh" libusb "$work/src/libusb"
+	bash "$here/kept.sh" "$texts/libusb.txt" "$work/src/libusb" COPYING
+	(
+		cd "$work/src/libusb"
+		./configure CC="$cc${guards:+ $guards}" ${host:+--host="$host"} --prefix="$work/libusb" --disable-shared --enable-static --disable-udev
+		make -j "$(getconf _NPROCESSORS_ONLN)" install
+	)
+fi
 
 for id in $hamlibs; do
 	bash "$here/fetch.sh" "$id" "$work/src/$id"
@@ -116,14 +136,21 @@ for id in $hamlibs; do
 	LIBUSB=$work/libusb bash "$here/build-hamlib.sh" "$work/src/$id" "$target" "$work/out/$id"
 done
 
-bash "$here/fetch.sh" pat "$work/src/pat"
-bash "$here/kept.sh" "$texts/pat.txt" "$work/src/pat" LICENSE
-# Go reads the version of Pat's own module from the tag, as in any clone.
-git -C "$work/src/pat" tag "$(jq -r '.sources[] | select(.id == "pat") | .ref' "$list" | tr -d '\r')"
-bash "$here/build-pat.sh" "$work/src/pat" "$target" "$work/pat"
-mkdir "$work/out/pat"
-cp "$work/pat/pat$exe" "$work/out/pat/pat$exe"
-cp -R "$work/pat/licenses" "$work/out/licenses"
+# What is inside pat besides the sources of the list; nothing without Pat.
+modules=$work/modules.txt
+: >"$modules"
+mkdir "$work/out/licenses"
+if [ -n "$pat" ]; then
+	bash "$here/fetch.sh" pat "$work/src/pat"
+	bash "$here/kept.sh" "$texts/pat.txt" "$work/src/pat" LICENSE
+	# Go reads the version of Pat's own module from the tag, as in any clone.
+	git -C "$work/src/pat" tag "$(jq -r '.sources[] | select(.id == "pat") | .ref' "$list" | tr -d '\r')"
+	bash "$here/build-pat.sh" "$work/src/pat" "$target" "$work/pat"
+	mkdir "$work/out/pat"
+	cp "$work/pat/pat$exe" "$work/out/pat/pat$exe"
+	cp -R "$work/pat/licenses/." "$work/out/licenses/"
+	cp "$work/pat/modules.txt" "$modules"
+fi
 
 # Of the compiler's runtime, a program for Windows holds more than one for
 # another system: MinGW-w64's start of a program, its C functions and its
@@ -155,7 +182,7 @@ esac
 # The manifest names the programs and what is inside them. A source inside
 # several programs becomes one component for each. What is inside pat besides
 # the sources of the list is in modules.txt.
-jq --rawfile modules "$work/pat/modules.txt" --arg target "$target" --arg programs "$programs" \
+jq --rawfile modules "$modules" --arg target "$target" --arg programs "$programs" --arg built_by "$built_by" \
 	--arg hamlibs "$hamlibs" --arg runtime "$runtime" --arg runtime_version "$runtime_version" '
 	($programs | split(" ")) as $programs
 	| def component($id; $inside): {
@@ -168,7 +195,7 @@ jq --rawfile modules "$work/pat/modules.txt" --arg target "$target" --arg progra
 		licence,
 		source: (.archive // "\(.git)/tree/\(.commit)"),
 		inside: $inside,
-		built_by: "patcc\u0027s build service",
+		built_by: $built_by,
 		note,
 		models
 	} | with_entries(select(.value != null));
@@ -186,7 +213,7 @@ jq --rawfile modules "$work/pat/modules.txt" --arg target "$target" --arg progra
 				| component(if $several then "\(.id)-in-\($program)" else .id end; $program)
 			end
 		] + [
-			$modules | rtrimstr("\n") | split("\n")[] | split("\t") | {
+			$modules | rtrimstr("\n") | select(. != "") | split("\n")[] | split("\t") | {
 				id: .[0],
 				name: .[1],
 				version: .[2],
@@ -194,7 +221,7 @@ jq --rawfile modules "$work/pat/modules.txt" --arg target "$target" --arg progra
 				licence: .[3],
 				source: .[5],
 				inside: "pat",
-				built_by: "patcc\u0027s build service",
+				built_by: $built_by,
 				note: .[6]
 			} | with_entries(select(.value != ""))
 		] + [
