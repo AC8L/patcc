@@ -234,3 +234,28 @@ installed, and leave the dummy load connected.
    **See:** the radio goes into DIG, and the second command answers `PKTUSB`.
 6. Change the radio to model 2050 with **Edit**, put it into USB, and run the same two commands.
    **See:** the radio's mode stays as it was. This is the fault that the second Hamlib is carried for.
+
+## 13. On Windows 7
+
+The 32-bit patcc for Windows, and the Hamlib and Pat in it, are made to start on Windows 7 with Service Pack 1.
+Nothing on the build service runs Windows 7: it runs them on Windows Server 2022 and reads in the files what they
+need. So this is proven only when someone has done these steps there. Use a machine with no Hamlib and no Pat
+installed. No radio is needed. Note whether that Windows is the 32-bit or the 64-bit one, and whether its updates are
+installed. If `patcc.exe` or `pat.exe` disappears, or an antivirus program blocks it, note the name of that program,
+the file and what it says, and try again with that file allowed: that is not a fault of Windows 7.
+
+1. Unpack `patcc-VERSION-windows-386.zip`. In a console window in that folder run `patcc.exe version`, then
+   `patcc.exe carried-check`.
+   **See:** the first prints the version. The second names the version of each Hamlib and of Pat, and ends with
+   "The carried programs are as their manifest says." No window says that something is missing or that a program
+   has stopped working.
+2. Run `patcc.exe http` and open <http://127.0.0.1:8090/> in a browser. Note which browser it is.
+   **See:** the page shows, and the box under the bar says "carried by patcc" for each Hamlib.
+3. Press **Add a radio**, tick **Show test models**, choose Hamlib's Dummy, give a name, and press **Save and
+   start**.
+   **See:** the row shows a frequency within a few seconds.
+4. Choose **Start Pat** in the **Action** menu.
+   **See:** the box says that Pat is running, started by patcc and carried by patcc, and **Open Pat** opens Pat's
+   page. The radio is in Pat within a few seconds.
+5. Press Ctrl-C in the console window.
+   **See:** patcc ends, and the Task Manager shows no `rigctld.exe` and no `pat.exe`.

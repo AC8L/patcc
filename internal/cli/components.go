@@ -88,7 +88,8 @@ func printComponent(env *Env, set carried.Set, c carried.Component, indent strin
 const checkTimeout = 10 * time.Second
 
 // runCarriedCheck is for the build service: it runs what this patcc carries and
-// says where that is not what the manifest says.
+// says where that is not what the manifest says. Carrying nothing is a failure.
+// When all is right it prints what the programs said, for who reads the log.
 func runCarriedCheck(env *Env, args []string) int {
 	if len(args) != 0 {
 		fmt.Fprintln(env.Stderr, "usage: patcc carried-check")
@@ -99,25 +100,31 @@ func runCarriedCheck(env *Env, args []string) int {
 		fmt.Fprintln(env.Stderr, err)
 		return exitFailed
 	}
-	// Components without any file are not nothing: their programs are missing.
+	// The build service checks only a patcc that should carry programs. Components
+	// without any file are not nothing: their programs are missing.
 	if len(set.Manifest().Components) == 0 {
-		fmt.Fprintln(env.Stdout, carriesNothing)
-		return exitDone
+		fmt.Fprintln(env.Stderr, carriesNothing)
+		return exitFailed
 	}
-	problems := checkCarried(set)
+	report, problems := checkCarried(set)
 	for _, problem := range problems {
 		fmt.Fprintln(env.Stderr, problem)
 	}
 	if len(problems) > 0 {
 		return exitFailed
 	}
+	for _, line := range report {
+		fmt.Fprintln(env.Stdout, line)
+	}
 	fmt.Fprintln(env.Stdout, "The carried programs are as their manifest says.")
 	return exitDone
 }
 
 // checkCarried unpacks the set into a folder of its own, which it removes again,
-// runs the programs there and nowhere else, and returns what is wrong.
-func checkCarried(set carried.Set) (problems []string) {
+// runs the programs there and nowhere else, and returns where that was with what
+// the programs said, and what is wrong.
+func checkCarried(set carried.Set) (report, problems []string) {
+	note := func(format string, args ...any) { report = append(report, fmt.Sprintf(format, args...)) }
 	wrong := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 	dir, err := os.MkdirTemp("", "patcc-carried-check-*")
 	if err == nil {
@@ -129,8 +136,9 @@ func checkCarried(set carried.Set) (problems []string) {
 	}
 	if err != nil {
 		wrong("the carried programs cannot be unpacked: %v", err)
-		return problems
+		return report, problems
 	}
+	note("Unpacked into %s", dir)
 
 	// Where a component's program is once unpacked, "" when it has none.
 	program := func(component, name string) string {
@@ -148,6 +156,9 @@ func checkCarried(set carried.Set) (problems []string) {
 		} else if !strings.Contains(said, c.Version) {
 			wrong("%s: the manifest says version %q, but %s %s says %q",
 				c.ID, c.Version, filepath.Base(path), arg, strings.TrimSpace(said))
+		} else {
+			line, _, _ := strings.Cut(strings.TrimSpace(said), "\n")
+			note("%s: %s", c.ID, strings.TrimSpace(line))
 		}
 	}
 
@@ -164,7 +175,8 @@ func checkCarried(set carried.Set) (problems []string) {
 		// without its files patcc would take the one on the PATH instead.
 		if c.ID == "pat" && len(c.Models) == 0 {
 			if path := program(c.ID, "pat"); path != "" {
-				// Pat makes its folders and its log even to say its version.
+				// Pat makes its folders even to say its version. It takes them from
+				// these variables on every system, Windows too, when they are whole paths.
 				env := slices.Concat(os.Environ(), []string{
 					"XDG_CONFIG_HOME=" + filepath.Join(dir, "config"),
 					"XDG_DATA_HOME=" + filepath.Join(dir, "data"),
@@ -200,6 +212,7 @@ func checkCarried(set carried.Set) (problems []string) {
 		for _, m := range hamlib.ParseModels([]byte(list)) {
 			listed[m.ID] = true
 		}
+		note("%s: %d models", c.ID, len(listed))
 		if len(c.Models) == 0 {
 			for _, id := range alone {
 				if listed[id] {
@@ -213,7 +226,7 @@ func checkCarried(set carried.Set) (problems []string) {
 			}
 		}
 	}
-	return problems
+	return report, problems
 }
 
 // output runs a carried program, in env when that is not nil, and returns what

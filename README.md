@@ -43,10 +43,12 @@ service.
 
 ## Requirements
 
-- macOS, Linux or Windows. Linux includes Raspberry Pi OS on a Raspberry Pi, down to the Pi Zero 2 W.
-- Hamlib and Pat. A patcc may carry them inside itself, and `patcc components` says what yours carries. One
-  that carries Hamlib and Pat needs neither installed. One that carries nothing, as one built from source, needs
-  both installed:
+- macOS, Linux or Windows. Linux includes Raspberry Pi OS on a Raspberry Pi, down to the first Pi and the
+  Zero, which the 32-bit archive is for. For the oldest system that each archive is made for, see
+  [Releases](#releases).
+- Hamlib and Pat. The archives of a [release](#releases) carry both inside patcc, so that neither needs to be
+  installed. A patcc that you build from source carries nothing and needs both installed. `patcc components` says
+  what yours carries. To install them:
   - [Hamlib](https://hamlib.github.io/), for `rigctl` and `rigctld`.
     - macOS: `brew install hamlib`
     - Debian, Raspberry Pi OS: `sudo apt install libhamlib-utils`
@@ -124,7 +126,7 @@ two ways. Name its program as above, and patcc starts and stops that Pat in plac
 yourself: patcc uses the Pat that answers at Pat's address as it is, and starts none. `patcc status` and the box
 under the bar say whether patcc started the Pat it works with, and whether that is the carried one.
 
-**A second Hamlib.** A patcc that carries Hamlib may carry a second one for the Lab599 TX-500MP, as model 2060:
+**A second Hamlib.** The archives of a release carry a second Hamlib for the Lab599 TX-500MP, as model 2060:
 Hamlib's releases have had no model for that radio, and their model 2050 cannot put it into DIG. It is carried
 until a Hamlib release has the model. Each radio runs on the Hamlib that has its model: the second one serves
 the models it is carried for and no other. The form says so when such a model is chosen, the row "Hamlib" of a
@@ -168,8 +170,8 @@ With carried Hamlibs in use, `patcc status` begins with a line for each, and say
 that patcc started is the carried one. For example:
 
 ```
-Hamlib 4.7.2, carried by patcc
-For the Lab599 TX-500MP: Hamlib 4.8~git, AC8L's build, carried by patcc
+Hamlib 4.7.2 2026-06-21T13:07:37Z SHA=40f63488f 64-bit, carried by patcc
+For the Lab599 TX-500MP: Hamlib 5.0.0~git 2026-12-27T07:26:21Z SHA=7fb4b5791 64-bit, AC8L's build, carried by patcc
 Pat at http://localhost:8080: running, started by patcc (Pat 1.1.0, carried by patcc)
 ```
 
@@ -178,19 +180,50 @@ Pat at http://localhost:8080: running, started by patcc (Pat 1.1.0, carried by p
 A release, once published, is on the repository's [Releases page](https://github.com/AC8L/patcc/releases). It
 has an archive for each system, named `patcc-<version>-<system>-<processor>.tar.gz`, or `.zip` for Windows:
 
-| Archive name ends in | For |
-| --- | --- |
-| `linux-arm64.tar.gz` | Raspberry Pi with a 64-bit system |
-| `linux-arm.tar.gz` | Raspberry Pi with a 32-bit system |
-| `linux-amd64.tar.gz` | Linux on an x86-64 computer |
-| `darwin-arm64.tar.gz` | Mac with Apple silicon |
-| `darwin-amd64.tar.gz` | Mac with an Intel processor |
-| `windows-amd64.zip` | 64-bit Windows on an x86-64 computer |
-| `windows-386.zip` | 32-bit Windows |
+| Archive name ends in | For | Oldest system |
+| --- | --- | --- |
+| `linux-arm64.tar.gz` | Raspberry Pi with a 64-bit system | Raspberry Pi OS 11, or another Linux with glibc 2.31 |
+| `linux-arm.tar.gz` | Raspberry Pi with a 32-bit system, also the first Pi and the Zero | Raspberry Pi OS 11, or another Linux with glibc 2.31 |
+| `linux-amd64.tar.gz` | Linux on an x86-64 computer | Debian 11, or another Linux with glibc 2.31 |
+| `darwin-arm64.tar.gz` | Mac with Apple silicon | macOS 12 |
+| `darwin-amd64.tar.gz` | Mac with an Intel processor | macOS 12 |
+| `windows-amd64.zip` | 64-bit Windows on an x86-64 computer | Windows 10 |
+| `windows-386.zip` | 32-bit Windows | Windows 7 with Service Pack 1 |
 
-An archive holds the program (`patcc`, on Windows `patcc.exe`), `LICENSE`, and the manual pages
-`man/patcc.1` and `man/patcc-http.1`. To run it you need no Go. Whether you need Hamlib and Pat installed
-depends on what it carries; see [Requirements](#requirements).
+An archive holds:
+
+- the program, `patcc` or on Windows `patcc.exe`, with Hamlib and Pat inside it. You need no Go, no Hamlib and no
+  Pat to run it;
+- `LICENSE`, the licence of patcc itself;
+- `THIRD-PARTY.md`, which names the parts of other projects inside patcc itself, then each program that patcc
+  carries and what is inside it, with version, licence and source, and `licenses/`, the licence text of each;
+- the manual pages `man/patcc.1` and `man/patcc-http.1`.
+
+Beside the archives a release has five source archives, with `-source` in their names: those of the parts under the
+GPL or the LGPL, and that of Pat, which has such a part linked in on Linux. You need them only to read, change or
+build those programs.
+
+**Oldest systems.** The build reads in the file of each carried program which system it asks for: on Linux the newest
+version of glibc that it names, on macOS and Windows the oldest system that it gives for itself, and everywhere the
+libraries that it loads. For 32-bit Windows it also compares each function that the program names with those of
+Windows 7. Functions that a program looks up only while it runs are not seen, and for macOS and 64-bit Windows no
+functions are compared. So this finds many faults, but it is no proof that a program starts there. The build also runs
+them on Debian 11 for the two 64-bit Linux archives, on a pretend first Raspberry Pi (qemu) for the 32-bit one, on
+macOS 26 (those for Intel under Rosetta) and on Windows Server 2022. They have not been run on a real Raspberry Pi,
+macOS 12, Windows 10 or Windows 7.
+
+**Windows 7** can be tried only by hand, as in part 13 of the [checklist](CHECKLIST.md), and nobody has done that
+yet. Neither the Go project nor the Pat project supports Windows 7. The 32-bit patcc and its Pat are built with
+[go-legacy-win7](https://github.com/thongtech/go-legacy-win7), another project's changed Go. Any release may stop
+working there.
+
+**Not signed.** The programs are not signed with a developer's certificate for macOS or Windows, and not notarised
+by Apple. The system, or an antivirus program, may refuse to run a downloaded one.
+
+**WiNRADiO receivers.** The carried Hamlibs lack some models that Hamlib has. On Linux WR-1000, WR-1500, WR-1550,
+WR-3100, WR-3150, WR-3500, WR-3700 and WR-G313 are left out, because the licence of a file for their Linux driver
+does not go together with that of other parts of Hamlib. Hamlib itself has none of them on macOS, and only WR-G313
+on Windows.
 
 To check a download, put the release's file `SHA256SUMS` in the folder that holds the downloaded archive, and
 run there:
@@ -351,15 +384,27 @@ Copyright © 2026 Sardar Azari. Licensed under the [MIT License](LICENSE).
 ### Third-Party Components
 
 The page uses a copy of the stylesheet of **[Pat](https://github.com/la5nta/pat)** (`MIT`), which contains
-**Bootstrap 3** (`MIT`), and its Glyphicons font (`MIT`). Pat's notice is in
-[`internal/web/static/PAT-LICENSE`](internal/web/static/PAT-LICENSE). The program also contains
+**Bootstrap 3** (`MIT`), **bootstrap-select** (`MIT`) and **bootstrap-tokenfield** (`MIT`), and Bootstrap's
+Glyphicons font (`MIT`). Pat's notice is in
+[`internal/web/static/PAT-LICENSE`](internal/web/static/PAT-LICENSE), and those of the libraries are in
+[`internal/web/static/PAT-WEB-LICENSES.md`](internal/web/static/PAT-WEB-LICENSES.md), Pat's file for its whole web
+page. The program also contains the standard library of **[Go](https://go.dev/)** (`BSD-3-Clause`),
 **[pflag](https://github.com/spf13/pflag)** (`BSD-3-Clause`), and on Windows
-**[golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys)** (`BSD-3-Clause`).
+**[golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys)** (`BSD-3-Clause`). In the 32-bit program for Windows of a
+release the library is that of **[go-legacy-win7](https://github.com/thongtech/go-legacy-win7)** (`BSD-3-Clause`).
+An archive of a release holds all these notices, in `licenses/patcc/`.
 
 patcc itself is under the MIT License. The programs it runs, **Hamlib** (`GPLv2+` / `LGPLv2.1+`), **Pat** and
-what they use, are other projects' work under their own licences, and patcc runs them as separate programs. A
-patcc may carry them: `patcc components` and **About patcc** then name each with its version, what it was built
-from, its licence and where its source is. One that carries none, as one built from source, uses those you
-install. patcc has no button that updates them, and downloads nothing while it runs.
+what they use, are other projects' work under their own licences, and patcc runs them as separate programs. One
+that carries none, as one built from source, uses those you install. patcc has no button that updates them, and
+downloads nothing while it runs.
+
+The archives of a release carry them, built by patcc's build service and not by those projects. Neither Hamlib nor Pat
+is changed for it. [`third_party/components.json`](third_party/components.json) lists the sources they are built from,
+each with its exact version, and the scripts in [`scripts/carried/`](scripts/carried) build them. The command `patcc
+components`, **About patcc** and the archive's `THIRD-PARTY.md` name each component with its version, what it was
+built from, its licence and where its source is. The licence texts are in the archive's `licenses/`, and the source
+archives of both Hamlibs, libusb, libax25 and Pat are files of the release. A part of Hamlib is under the GPL version
+3 or later, so the carried Hamlib programs as a whole go out under the GPL version 3.
 
 <p align="center"><br><b>73 de AC8L</b></p>
