@@ -2,10 +2,13 @@ package fakepat_test
 
 import (
 	"bufio"
+	"errors"
 	"net"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -209,4 +212,82 @@ func TestDialVaraWithoutAnAnswer(t *testing.T) {
 	if !ended(data) {
 		t.Error("the data connection stayed open")
 	}
+}
+
+// A modem turns Pat away by closing both connections, and it may take up the
+// data connection only after it has closed the command connection. RefusedVara
+// returns when the modem is done with both.
+func TestRefusedVara(t *testing.T) {
+	t.Run("the data connection is closed later", func(t *testing.T) {
+		m := newRecorder(t)
+		closed := make(chan struct{})
+		go func() {
+			commands, data := accept(t, m.commands), accept(t, m.data)
+			commands.Close()
+			time.Sleep(300 * time.Millisecond)
+			close(closed)
+			data.Close()
+		}()
+		if err := fakepat.RefusedVara(m.addr, "varahf", "N0CALL", wait); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-closed:
+		default:
+			t.Error("it returned while the modem still held the data connection")
+		}
+	})
+	t.Run("both are closed at once", func(t *testing.T) {
+		m := newRecorder(t)
+		go func() {
+			commands, data := accept(t, m.commands), accept(t, m.data)
+			data.Close()
+			commands.Close()
+		}()
+		if err := fakepat.RefusedVara(m.addr, "varafm", "N0CALL", wait); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("the data connection stays open", func(t *testing.T) {
+		m := newRecorder(t)
+		held := make(chan net.Conn, 1)
+		go func() {
+			commands, data := accept(t, m.commands), accept(t, m.data)
+			commands.Close()
+			held <- data
+		}()
+		err := fakepat.RefusedVara(m.addr, "varahf", "N0CALL", 300*time.Millisecond)
+		if err == nil || !strings.Contains(err.Error(), "left the data connection open") {
+			t.Fatalf("got %v", err)
+		}
+		if !ended(<-held) {
+			t.Error("the data connection stayed open on Pat's side")
+		}
+	})
+	t.Run("the modem serves", func(t *testing.T) {
+		m := newRecorder(t)
+		conns := make(chan net.Conn, 2)
+		go func() {
+			commands, data := accept(t, m.commands), accept(t, m.data)
+			commands.Write([]byte("VERSION,1.3.0\r"))
+			conns <- commands
+			conns <- data
+		}()
+		err := fakepat.RefusedVara(m.addr, "varahf", "N0CALL", wait)
+		if err == nil || !strings.Contains(err.Error(), "the modem served the connect") {
+			t.Fatalf("got %v", err)
+		}
+		if !ended(<-conns) || !ended(<-conns) {
+			t.Error("a connection stayed open")
+		}
+	})
+	t.Run("nothing listens", func(t *testing.T) {
+		port := testport.Block(t)
+		addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+		err := fakepat.RefusedVara(addr, "varahf", "N0CALL", wait)
+		// Windows has a number of its own for it, which errors.Is may not know.
+		if err == nil || runtime.GOOS != "windows" && !errors.Is(err, syscall.ECONNREFUSED) {
+			t.Fatalf("got %v", err)
+		}
+	})
 }

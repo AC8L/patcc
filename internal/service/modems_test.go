@@ -196,18 +196,15 @@ func (st *station) refused(mode string) {
 	if mode == "varafm" {
 		addr = st.fm
 	}
-	var c *fakepat.VaraClient
 	var err error
 	st.until("listening", func() bool { // it does so a moment after the start
-		c, err = fakepat.DialVara(addr, mode, "N0CALL", patience)
+		// Until patcc is done with both connections: it may plan a second time
+		// for the data connection, and the test would act while it does.
+		err = fakepat.RefusedVara(addr, mode, "N0CALL", patience)
 		return !errors.Is(err, syscall.ECONNREFUSED)
 	})
-	if err == nil {
-		c.Close()
-		st.t.Fatalf("a connect for %s was served", mode)
-	}
-	if !strings.Contains(err.Error(), "closed the connection") {
-		st.t.Fatalf("a connect for %s: %v, want it closed", mode, err)
+	if err != nil {
+		st.t.Fatalf("a connect for %s: %v, want it turned away", mode, err)
 	}
 }
 

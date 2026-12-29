@@ -15,6 +15,7 @@ import (
 var (
 	errModemClosed = errors.New("the modem closed the connection")
 	errModemSilent = errors.New("the modem did not answer in time")
+	errDataLeft    = errors.New("it left the data connection open")
 )
 
 // VaraClient is the side of Pat that speaks to a modem with VARA's protocol: a
@@ -37,6 +38,30 @@ type VaraClient struct {
 // VERSION. A wait of 0 waits without limit, as Pat 1.1.0 does; after any other
 // wait without that answer it closes both connections, as the coming Pat does.
 func DialVara(addr, section, mycall string, wait time.Duration) (*VaraClient, error) {
+	return dialVara(addr, section, mycall, wait, false)
+}
+
+// RefusedVara connects as DialVara does to a modem that is to turn Pat away, and
+// returns nil once the modem has closed both connections without an answer. The
+// modem's side may take up the data connection only after it has closed the
+// command connection, and deals with it then as with a connect of its own; who
+// went on at the first close would act while that is still under way. A wait of
+// 0 waits without limit.
+func RefusedVara(addr, section, mycall string, wait time.Duration) error {
+	c, err := dialVara(addr, section, mycall, wait, true)
+	switch {
+	case err == nil:
+		c.Close()
+		return errors.New("the modem served the connect")
+	case errors.Is(err, errDataLeft), !errors.Is(err, errModemClosed):
+		return err
+	}
+	return nil
+}
+
+// dialVara is DialVara. With settle, when the modem closes the command
+// connection it waits until the modem has closed the data connection too.
+func dialVara(addr, section, mycall string, wait time.Duration, settle bool) (*VaraClient, error) {
 	if section != "varahf" && section != "varafm" {
 		return nil, fmt.Errorf("Pat has no VARA section %q", section)
 	}
@@ -87,10 +112,29 @@ func DialVara(addr, section, mycall string, wait time.Duration) (*VaraClient, er
 		err = c.send("BW2300")
 	}
 	if err != nil {
+		if settle && errors.Is(err, errModemClosed) && !c.dataEnded(limit) {
+			err = fmt.Errorf("%w: %w", errModemClosed, errDataLeft)
+		}
 		c.Close()
 		return nil, err
 	}
 	return c, nil
+}
+
+// dataEnded waits until the modem has closed the data connection, and reports
+// whether it did before the limit.
+func (c *VaraClient) dataEnded(limit <-chan time.Time) bool {
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		io.Copy(io.Discard, c.data) // until the modem closes it, or Close does
+	}()
+	select {
+	case <-ended:
+		return true
+	case <-limit:
+		return false
+	}
 }
 
 // read keeps the lines that the modem sends on the command connection.
