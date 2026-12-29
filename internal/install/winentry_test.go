@@ -229,6 +229,26 @@ func TestWindowsDisarm(t *testing.T) {
 	equal(t, "calls", s.Calls(), nil)
 }
 
+// The entry of a user who is not logged in reads as none, so an administrator
+// is not told that there is nothing.
+func TestWindowsDisarmAdminSeesNone(t *testing.T) {
+	m, s := windows(t)
+	m.Admin = true
+	messages, err := m.Disarm()
+	if err != nil || len(messages) != 1 {
+		t.Fatalf("%q, %v", messages, err)
+	}
+	for _, want := range []string{"no entry", `PC\ham`, "not logged in", "log in"} {
+		if !strings.Contains(messages[0], want) {
+			t.Errorf("the message lacks %q: %q", want, messages[0])
+		}
+	}
+	if strings.Contains(messages[0], "nothing was set up") {
+		t.Errorf("message %q", messages[0])
+	}
+	equal(t, "calls", s.Calls(), nil)
+}
+
 func TestWindowsHandMadeEntry(t *testing.T) {
 	m, s := windows(t)
 	for _, line := range []string{

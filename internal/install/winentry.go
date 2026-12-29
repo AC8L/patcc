@@ -227,6 +227,13 @@ func (d *done) disarmWindows(m Machine) error {
 	if err != nil {
 		return err
 	}
+	if command == "" && m.Admin {
+		// The keys of a user who is not logged in are not loaded, which reads as
+		// no entry. Theirs may be there, and would start patcc at their next login.
+		d.say("no entry of patcc was found for the user %s. The entry of a user who is not logged in cannot be "+
+			"seen from another account: if %[1]s is not logged in now, log in as that user and run this again.", m.User.Name)
+		return nil
+	}
 	if command == "" {
 		d.say("nothing was set up: there is no %s", strings.TrimPrefix(m.entryPlace(), "the "))
 		return nil
