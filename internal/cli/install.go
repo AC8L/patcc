@@ -154,6 +154,12 @@ func (c *cmdline) forUser(name string, to install.Level) (code int, ok bool) {
 	return exitDone, true
 }
 
+// errAsRoot refuses root what is about the start of the patcc of whoever runs the
+// command. Under sudo that is root's: it would look like a success, and could
+// leave a file of root's in the operator's home folder.
+var errAsRoot = errors.New("Run this as yourself, without sudo. It sets up, takes back or shows the start of patcc\n" +
+	"for the user who runs it, and patcc does not run with administrator rights. Nothing was done.")
+
 // report prints what was done, and ends the command.
 func (c *cmdline) report(messages []string, err error) int {
 	for _, m := range messages {
@@ -179,6 +185,9 @@ func runInstall(env *Env, args []string) int {
 		return c.usage("--show goes alone")
 	}
 	if *show {
+		if isRoot() {
+			return c.end(errAsRoot)
+		}
 		return c.showInstalled()
 	}
 	given, err := givenVariables(*variables)
@@ -203,6 +212,10 @@ func runInstall(env *Env, args []string) int {
 	if code, ok := c.forUser(*name, install.Login); !ok {
 		return code
 	}
+	notBoot := c.flags.Changed("boot") && !*boot
+	if *name == "" && (*noStart || notBoot) && isRoot() {
+		return c.end(errAsRoot)
+	}
 
 	exe, err := ownFile()
 	if err == nil {
@@ -224,7 +237,7 @@ func runInstall(env *Env, args []string) int {
 	p := runParams(exe, addr, *withPat, environment, cmp.Or(given["PATH"], env.Getenv("PATH")))
 	p.Addr = addr // the default one too, if it was given
 
-	endLinger := goos == "linux" && c.flags.Changed("boot") && !*boot
+	endLinger := goos == "linux" && notBoot
 	armOnly := *noStart || *name != "" || goos == "windows"
 	var m install.Machine
 	if armOnly || endLinger {
@@ -329,6 +342,9 @@ func runUninstall(env *Env, args []string) int {
 	}
 	if code, ok := c.forUser(*name, install.Off); !ok {
 		return code
+	}
+	if *name == "" && *noStop && isRoot() {
+		return c.end(errAsRoot)
 	}
 	var log *changeLog
 	if *name == "" {

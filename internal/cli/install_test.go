@@ -569,6 +569,67 @@ func TestUserLeadsNowhere(t *testing.T) {
 	}
 }
 
+// Under sudo these would set up, or show, the start of a patcc of root's, and
+// look like a success.
+func TestNotAsRoot(t *testing.T) {
+	for _, system := range []string{"linux", "darwin"} {
+		for _, args := range [][]string{
+			{"install", "--no-start"}, {"install", "--no-start", "--boot"}, {"install", "--boot=false"},
+			{"install", "--show"}, {"uninstall", "--no-stop"},
+		} {
+			m := answering(t, system)
+			isRoot = func() bool { return true }
+			m.startLog(t)
+			c, out, errOut := run(args...)
+			if c != 1 || out != "" || !strings.Contains(errOut, "without sudo") {
+				t.Errorf("%s %q: code %d, out %q, err %q", system, args, c, out, errOut)
+			}
+			m.nothingDone(t)
+			if got := m.log(t); got != "" {
+				t.Errorf("%s %q: the log is %q", system, args, got)
+			}
+		}
+	}
+}
+
+// Without the options for the next start alone, root gets what it always did.
+func TestPlainInstallAsRoot(t *testing.T) {
+	for _, system := range []string{"linux", "darwin"} {
+		m := answering(t, system)
+		isRoot = func() bool { return true }
+		if c, _, errOut := run("install", "--boot"); c != 0 || errOut != "" {
+			t.Errorf("%s: code %d, err %q", system, c, errOut)
+		}
+		if m.system.Started() != 1 {
+			t.Errorf("%s: calls %q", system, m.system.Calls())
+		}
+		if c, _, errOut := run("uninstall"); c != 0 || errOut != "" {
+			t.Errorf("%s: uninstall: code %d, err %q", system, c, errOut)
+		}
+		if m.system.Stopped() != 1 {
+			t.Errorf("%s: calls %q", system, m.system.Calls())
+		}
+	}
+}
+
+// Root turns lingering on for a user who has set patcc up, and nothing else.
+func TestInstallBootForUser(t *testing.T) {
+	m := answering(t, "linux")
+	if c, _, errOut := run("install", "--no-start"); c != 0 {
+		t.Fatalf("code %d, err %q", c, errOut)
+	}
+	isRoot = func() bool { return true }
+	before := len(m.system.Calls())
+	c, _, errOut := run("install", "--boot", "--user", "ham")
+	if c != 0 || errOut != "" {
+		t.Errorf("code %d, err %q", c, errOut)
+	}
+	if calls := m.system.Calls()[before:]; !slices.Equal(calls, []string{"loginctl enable-linger ham"}) {
+		t.Errorf("calls %q", calls)
+	}
+	m.has(t, install.Boot)
+}
+
 func TestInstallUserLinuxOnlyBoot(t *testing.T) {
 	for _, args := range [][]string{
 		{}, {"--boot=false"}, {"--boot", "--no-start"}, {"--boot", "--with-pat"}, {"--boot", "-a", ":9000"},
@@ -632,7 +693,7 @@ func TestUserWithoutName(t *testing.T) {
 		m := answering(t, "linux")
 		currentUser = func() (*user.User, error) { return &user.User{Uid: hamID, HomeDir: m.home}, nil }
 		lookupUser = func(string) (*user.User, error) { return currentUser() }
-		isRoot = func() bool { return true }
+		isRoot = func() bool { return slices.Contains(args, "--user") }
 		c, out, errOut := run(args...)
 		if c != 1 || out != "" || !strings.Contains(errOut, "name") {
 			t.Errorf("%q: code %d, out %q, err %q", args, c, out, errOut)

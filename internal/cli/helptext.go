@@ -56,13 +56,17 @@ On macOS it is not offered.
 
 --show says what is set up, and changes nothing.
 
+Run --no-start, --boot=false and --show as yourself, without sudo: they are
+for the user who runs them, and are refused to root.
+
 Run it from where the program is to stay; a program in a temporary folder is
 refused. "patcc uninstall" undoes it.`,
 
 	"uninstall": `Undoes "patcc install": the service no longer starts by itself. On macOS and
 Linux it is also stopped now. --no-stop leaves that out, and a patcc that runs
-goes on until it is stopped; on Windows it is always so. The radios and the
-settings stay, and on Linux so does lingering, if it is on.
+goes on until it is stopped; on Windows it is always so. Run it as yourself,
+without sudo: root is refused --no-stop. The radios and the settings stay, and
+on Linux so does lingering, if it is on.
 
 --user NAME is for an administrator who acts for another user, on Windows. On
 Linux that user runs "patcc uninstall"; on macOS it is not offered.`,

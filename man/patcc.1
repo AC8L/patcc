@@ -164,11 +164,14 @@ not offered.
 .TP
 \fIinstall \-\-show\fP
 Show whether the service starts at login, at boot or not at all, and how it is
-started. It changes nothing.
+started. It changes nothing. Run this, \fB\-\-no\-start\fP and
+\fB\-\-boot=false\fP as yourself, without sudo: they are for the user who runs
+them, and are refused to root.
 .TP
 \fIuninstall\fP [\-\-no\-stop] [\-\-user NAME]
 No longer start the service at login. On macOS and Linux it is stopped now
-too, unless \fB\-\-no\-stop\fP is given. \fB\-\-user\fP is for an
+too, unless \fB\-\-no\-stop\fP is given, which is refused to
+root. \fB\-\-user\fP is for an
 administrator who acts for another user, on Windows. On Linux that user runs
 \fBpatcc uninstall\fP; on macOS it is not offered.
 .TP
