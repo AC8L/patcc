@@ -13,7 +13,7 @@
           "file": "third_party/patches/hamlib-4.7.2-precise-time-assert.patch",
           "platforms": ["windows/arm64"],
           "commit": "2b5608a0a038dee3049206f40b1e4d30c6023680",
-          "note": "with Hamlib's own later commit 2b5608a0a038, one added line (#include <assert.h>), which the compiler for Windows on Arm needs"
+          "note": "with Hamlib's own later commit 2b5608a0a038 applied, one added line (an include of assert.h), which the compiler for Windows on Arm needs; the change is the file third_party/patches/hamlib-4.7.2-precise-time-assert.patch of patcc's source"
         }
       ]
     },
