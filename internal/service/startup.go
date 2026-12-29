@@ -34,9 +34,13 @@ type startup struct {
 	// waits, and not Service.op either: a page that only shows its settings would
 	// hold up the switching of a radio. It is never taken while holding
 	// Service.mu; Close takes it after op.
-	mu     sync.Mutex
-	last   install.Level // of the last reading; "" when it is not known
-	byHand install.Step  // what an Arm for the boot level left to the operator
+	mu   sync.Mutex
+	last install.Level // of the last reading; "" when it is not known
+	// byHand is what an Arm for the boot level left to the operator. The command
+	// only turns lingering on, so it leads to boot from the login level alone,
+	// and only while what is set up is the patcc that runs. Otherwise Arm has to
+	// run again.
+	byHand install.Step
 }
 
 // Startup asks the system what is set up. It may take long.
@@ -85,7 +89,9 @@ func (s *Service) SetStartup(to install.Level) (StartupView, error) {
 	var messages []string
 	var err error
 	if to == install.Off {
-		messages, err = m.Disarm()
+		if messages, err = m.Disarm(); err == nil {
+			s.startup.byHand = install.Step{}
+		}
 	} else {
 		messages, err = m.Arm(run.Params, to)
 	}
@@ -166,7 +172,7 @@ func (s *Service) readStartup(run install.Running, changed bool) StartupView {
 			levelWords(status.Level), levelWords(last))
 	}
 	s.startup.last = status.Level
-	if status.Level == install.Boot {
+	if status.Level != install.Login {
 		s.startup.byHand = install.Step{}
 	}
 
@@ -185,7 +191,7 @@ func (s *Service) readStartup(run install.Running, changed bool) StartupView {
 		for to := range v.Steps {
 			v.Steps[to] = run.Machine.Step(run.Params, status.Level, to)
 		}
-		if s.startup.byHand.Command != "" {
+		if s.startup.byHand.Command != "" && len(v.Differs) == 0 {
 			v.Steps[install.Boot] = s.startup.byHand
 		}
 	}

@@ -444,3 +444,67 @@ func TestStartupHoldsNothingUp(t *testing.T) {
 		}
 	}
 }
+
+// refusingLinger is a system that lets nobody turn lingering on while refuses
+// is set.
+type refusingLinger struct {
+	*fakesystem.System
+	refuses bool
+}
+
+func (r *refusingLinger) Run(name string, args ...string) (string, error) {
+	if r.refuses && slices.Contains(args, "enable-linger") {
+		return "Access denied", errors.New("exit status 1")
+	}
+	return r.System.Run(name, args...)
+}
+
+// The command turns on lingering and no more, so it does not lead to boot from
+// off. A press for boot must set the unit up again.
+func TestStartupBootAfterLingerRefusedAndOff(t *testing.T) {
+	st := newStartupTest(t, "linux")
+	system := &refusingLinger{st.system, true}
+	st.run.Machine.Runner = system
+	st.set(install.Boot, install.Login)
+	if v := st.set(install.Off, install.Off); v.Steps[install.Boot] != (install.Step{}) {
+		t.Errorf("off: the step to boot: %+v", v.Steps[install.Boot])
+	}
+	// The press sets it up anew, and is told again what is left to do.
+	if v := st.set(install.Boot, install.Login); v.Steps[install.Boot].Command == "" {
+		t.Errorf("refused again: %+v", v)
+	}
+	// Switched off outside the page, the command is of no use either.
+	if _, err := st.system.Run("systemctl", "--user", "disable", "patcc.service"); err != nil {
+		t.Fatal(err)
+	}
+	if v := st.Startup(); v.Level != install.Off || v.Steps[install.Boot] != (install.Step{}) {
+		t.Errorf("off outside the page: %+v", v)
+	}
+	system.refuses = false
+	st.set(install.Boot, install.Boot)
+}
+
+// The command would bring to boot what is set up, not what runs.
+func TestStartupBootAfterLingerRefusedAndDiffers(t *testing.T) {
+	st := newStartupTest(t, "linux")
+	system := &refusingLinger{st.system, true}
+	st.run.Machine.Runner = system
+	st.set(install.Boot, install.Login)
+	st.run.Params.Addr = "127.0.0.1:9000"
+	if v := st.Startup(); len(v.Differs) != 1 || v.Steps[install.Boot] != (install.Step{}) {
+		t.Errorf("view %+v", v)
+	}
+	v := st.set(install.Boot, install.Login)
+	if len(v.Differs) != 0 || v.Steps[install.Boot].Command != "sudo /opt/ham/patcc install --boot --user ham" {
+		t.Errorf("refused again: %+v", v)
+	}
+	if !strings.Contains(st.unit(), "http -a 127.0.0.1:9000") {
+		t.Errorf("the unit has another address:\n%s", st.unit())
+	}
+
+	st.run.Params.Addr = "127.0.0.1:9100"
+	system.refuses = false
+	if v = st.set(install.Boot, install.Boot); v.SetUp != "page 127.0.0.1:9100" {
+		t.Errorf("at boot: %+v", v)
+	}
+}
