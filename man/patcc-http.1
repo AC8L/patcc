@@ -288,8 +288,11 @@ variable or the option is gone.
 The switch \fIStart patcc with the computer\fP, below the settings' fields,
 makes the patcc that runs now start by itself. It takes effect at once, without
 \fISave settings\fP. It starts no patcc and stops none: it is about the next
-start. \fBpatcc install\fP and \fBpatcc uninstall\fP do this from a terminal,
-see \fIpatcc\fP(1).
+start. \fBpatcc install\fP and \fBpatcc uninstall\fP set up and take back
+the same start from a terminal, see \fIpatcc\fP(1).
+Run without \fB\-\-user\fP, on macOS and Linux they also start and stop
+the service at once, unless \fB\-\-no\-start\fP or \fB\-\-no\-stop\fP
+is given; on Windows they start and stop nothing.
 .PP
 There are three levels:
 .TP
@@ -315,8 +318,8 @@ was pressed. When what is set up differs from the patcc that runs, as when
 another copy of patcc set it up, the page lists the differences, of a variable
 the name only, and \fISet it up as it runs now\fP replaces it.
 .PP
-The page says beforehand why it cannot switch it on, for instance when patcc
-runs with administrator rights, when its program is no longer there or is in a
+The page says beforehand why it cannot switch it on, for instance on macOS and
+Linux when patcc runs as root, when its program is no longer there or is in a
 temporary folder or Go's build cache, on Linux when the program's path holds a
 quote, a backslash or a control character, or when the page's address has port
 0. What is set up can still be switched off. When the level cannot be read, the
