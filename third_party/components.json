@@ -101,7 +101,7 @@
       "id": "appimage-runtime",
       "name": "AppImage runtime",
       "version": "20251108",
-      "licence": "MIT AND LGPL-2.1-or-later AND BSD-2-Clause AND BSD-3-Clause AND Zlib",
+      "licence": "MIT AND LGPL-2.1-only AND BSD-2-Clause AND BSD-3-Clause AND Zlib",
       "home": "https://github.com/AppImage/type2-runtime",
       "archive": "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64",
       "sha256": "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d",

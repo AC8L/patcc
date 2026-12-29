@@ -68,6 +68,7 @@ var licenceTexts = map[string]*regexp.Regexp{
 	"BSD-3-Clause":      regexp.MustCompile(`Neither the name`),
 	"GPL-2.0-or-later":  regexp.MustCompile(`GNU GENERAL PUBLIC LICENSE\s+Version 2, June 1991`),
 	"GPL-3.0-or-later":  regexp.MustCompile(`GNU GENERAL PUBLIC LICENSE\s+Version 3, 29 June 2007`),
+	"LGPL-2.1-only":     regexp.MustCompile(`GNU LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1, February 1999`),
 	"LGPL-2.1-or-later": regexp.MustCompile(`GNU LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1, February 1999`),
 	"MIT":               regexp.MustCompile(`Permission is hereby granted, free of charge`),
 	"Zlib":              regexp.MustCompile(`Altered source versions must be plainly marked`),
