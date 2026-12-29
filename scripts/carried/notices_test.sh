@@ -88,6 +88,7 @@ check "the project of a source of the list is named" has '- Project: <https://gi
 check "what is not in the list has no such line" [ "$(grep -c '^- Project' "$out/THIRD-PARTY.md")" = 1 ]
 check "it says that a release holds no sources" grep -q 'holds no copies of the sources' "$out/THIRD-PARTY.md"
 check "and where the source of each is" grep -q 'the line Source gives the' "$out/THIRD-PARTY.md"
+check "and that the Note names what was changed in it" grep -q 'built from, with the changes that its Note names\.' "$out/THIRD-PARTY.md"
 check "the models are there" has "- Carried for these of Hamlib's models only: 2060"
 check "GPL and LGPL: no source archive of the release is named" fails grep -q -i -e 'source archive in' -e '-source\.tar' "$out/THIRD-PARTY.md"
 check "there is one text for each component" [ "$(texts)" = './example.org/part.txt ./hamlib.txt ./other.txt ' ]

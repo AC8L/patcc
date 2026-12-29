@@ -26,6 +26,7 @@ An archive holds:
 
 The release holds no copies of the sources of Hamlib, Pat, XARA and the libraries in them. `THIRD-PARTY.md` gives,
 for each, the address of exactly the source that it was built from.
+The Hamlib 4.7.2 of the Windows on Arm archive has one line of Hamlib's later commit 2b5608a0a038 added to that source.
 
 **Oldest systems.** The build reads in the file of each carried program which system it asks for: on Linux the newest
 version of glibc that it names, on macOS and Windows the oldest system that it gives for itself, and everywhere the

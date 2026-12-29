@@ -48,6 +48,7 @@ ok 'the row for Windows on Arm' holds '| `windows-arm64.zip` | Windows 11 on a c
 ok 'the row for x86-64 Windows sends Arm computers to the other' holds '| `windows-amd64.zip` | Windows 10 or 11 on a PC or laptop with an Intel or AMD processor. The one to take unless the Windows is 32-bit or older than 10, or the computer has an Arm processor: there take `windows-arm64` | Windows 10 |'
 ok 'what each archive is best for' holds '| Archive name ends in | Best for | Oldest system |'
 ok 'what an archive holds' holds 'THIRD-PARTY.md'
+ok 'what was changed in Hamlib for Windows on Arm' holds 'The Hamlib 4.7.2 of the Windows on Arm archive has one line of Hamlib'\''s later commit 2b5608a0a038 added to that source.'
 ok 'what was not tried' holds 'nobody has done that'
 ok 'what was not run on Arm' holds 'Windows 10 on Arm'
 ok 'no link that only works inside the repository' lacks '](../'

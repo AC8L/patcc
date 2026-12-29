@@ -79,10 +79,10 @@ lists no sound devices. Run it on a built patcc on the system it was built for.
 
 **What a full build carries** is in `third_party/components.json`: each source with its exact version, its licence
 and its address, pinned by SHA-256 (an archive) or by commit (git). `third_party/licenses/ID.txt` is the licence text
-of each. Hamlib and Pat are built as they are, without patches. XARA, which comes with two more files, its vendor
-archive of crates and a patch, is the one program that is built with a patch. `scripts/carried/rust.json` pins the
-Rust that builds it. The scripts are in `scripts/carried/`, and the comment at the top of each says how it is used
-and how it fails:
+of each. Hamlib and Pat are built as they are, but for one line of Hamlib's own later commit in Hamlib 4.7.2 for
+Windows on Arm, from `third_party/patches/`. XARA, which comes with two more files, its vendor archive of crates and
+a patch, is built with that patch. `scripts/carried/rust.json` pins the Rust that builds it. The scripts are in
+`scripts/carried/`, and the comment at the top of each says how it is used and how it fails:
 
 | Script | What it does |
 | --- | --- |
@@ -174,7 +174,7 @@ The full build has these jobs. `carried`, `build` and `check` run once for each 
   under Windows' emulation
 - `carried`: builds the third-party programs, or takes them from the cache while the list, the licence texts, the
   patches and `scripts/carried/` are unchanged. It builds for Windows on Arm in a Debian 13 with llvm-mingw, and for
-  the rest of Linux and Windows in Debian 11. When it builds XARA it runs XARA's own tests, on the systems whose
+  Linux and the rest of Windows in Debian 11. When it builds XARA it runs XARA's own tests, on the systems whose
   build machine can run the program: Linux x86-64, Raspberry Pi 64-bit and macOS on Apple silicon
 - `build`: places the carried programs inside patcc, and packs the archive with `THIRD-PARTY.md` and `licenses/`
 - `check`: runs the carried programs from the packed archive with `patcc carried-check`, and `needs.sh` on each. On
