@@ -29,11 +29,11 @@ where it stays. The build ran it unpacked in Debian 11 and has not tried a doubl
 At the front of the file is the AppImage runtime, a small program that the AppImage project built, not patcc's build.
 It mounts the file and starts patcc. It holds libfuse 3.15.0, which is under the LGPL 2.1, and squashfuse, zstd, zlib,
 musl and mimalloc under licences of their own. Its source is at
-<https://github.com/AppImage/type2-runtime/tree/20251108>, and libfuse's at
-<https://github.com/libfuse/libfuse/releases/tag/fuse-3.15.0>. Run the file with `--appimage-extract` to unpack it:
-the folder `squashfs-root/usr/share/doc/patcc/` then holds `LICENSE`, `THIRD-PARTY.md` and `licenses/`, with the
-notices and licence texts of the runtime, of patcc and of the programs inside it. The archive of the same processor
-has those too, but not the runtime's.
+<https://github.com/AppImage/type2-runtime/tree/20251108>, and libfuse's is
+<https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz>. Run the file with
+`--appimage-extract` to unpack it: the folder `squashfs-root/usr/share/doc/patcc/` then holds `LICENSE`,
+`THIRD-PARTY.md` and `licenses/`, with the notices and licence texts of the runtime, of libfuse, of patcc and of the
+programs inside it. The archive of the same processor has those too, but not the runtime's and libfuse's.
 
 An archive holds:
 

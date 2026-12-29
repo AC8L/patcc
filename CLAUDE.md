@@ -165,9 +165,14 @@ workflow's.
 10. appimagetool and the AppImage runtime have the entries `appimagetool` and `appimage-runtime` in the list; the
     runtime for 64-bit Arm is under its `with`. Change `version`, `archive` and `sha256`, for the runtime both
     processors' at once. Bring `third_party/licenses/appimagetool.txt` and `appimage-runtime.txt` up to date by
-    hand: nothing compares them with the sources. `scripts/appdir.sh` names by hand what is linked into the runtime,
-    with the versions of libfuse and squashfuse, and the address of libfuse's source; change those too. `README.md`
-    and `scripts/release-notes.md` name them by hand as well, with the runtime's version and libfuse's.
+    hand: nothing compares them with the sources. libfuse, which is linked into the runtime, has the entry `libfuse`
+    with `"inside": ["appimage-runtime"]`, so it is in no archive's manifest and `scripts/appdir.sh` writes its part
+    of the AppImage's notices from the list. Its `version`, `archive` and `sha256` are those that
+    `scripts/common/install-dependencies.sh` of the runtime's source names at the runtime's version: read that file
+    when the runtime is raised, and bring `third_party/licenses/libfuse.txt` up to date from that archive. Nothing in
+    the build fetches it. `scripts/appdir.sh` names by hand what else is linked into the runtime, with the version of
+    squashfuse; change that too. `README.md` and `scripts/release-notes.md` name these by hand as well, with the
+    runtime's version and libfuse's, and `scripts/appdir_test.sh` has both versions.
     The file pinned as appimagetool 1.9.1 calls itself a continuous build. If its project replaces it, the sum no
     longer fits and the build stops: raise the pin then, as said here.
 

@@ -363,10 +363,11 @@ archives of both Hamlibs, libusb, libax25 and Pat are files of the release. A pa
 
 The AppImage of a release holds one more program, at the front of the file: the
 [AppImage runtime](https://github.com/AppImage/type2-runtime) 20251108, which mounts the file and starts patcc. The
-AppImage project built it, not patcc's build. It holds **libfuse** 3.15.0 (`LGPLv2.1`), **squashfuse**
-(`BSD-2-Clause`), **zstd** (`BSD-3-Clause`), **zlib** (`Zlib`), **musl** (`MIT`) and **mimalloc** (`MIT`). Its source
-is at <https://github.com/AppImage/type2-runtime/tree/20251108>, and libfuse's at
-<https://github.com/libfuse/libfuse/releases/tag/fuse-3.15.0>. To read the notices and licence texts, run the AppImage
+AppImage project built it, not patcc's build. It holds **libfuse** 3.15.0 (`LGPL-2.1-only`), **squashfuse**
+(`BSD-2-Clause`), **zstd** (`BSD-3-Clause`), **zlib** (`Zlib`), **musl** (`MIT`) and **mimalloc** (`MIT`). libfuse is
+a component of its own in [`third_party/components.json`](third_party/components.json), with its source archive, and
+its licence text is [`third_party/licenses/libfuse.txt`](third_party/licenses/libfuse.txt). The runtime's source is at
+<https://github.com/AppImage/type2-runtime/tree/20251108>. To read the notices and licence texts, run the AppImage
 with `--appimage-extract`: they are then in `squashfs-root/usr/share/doc/patcc`.
 
 <p align="center"><br><b>73 de AC8L</b></p>

@@ -8,7 +8,8 @@
 # THIRD-PARTY.md, licenses/, man/patcc.1 and man/patcc-http.1. It is not
 # changed. APPDIR must not exist, so that nothing left in it gets into the
 # AppImage. Its THIRD-PARTY.md is the archive's with a part on the AppImage
-# runtime, which the archive does not hold.
+# runtime, which the archive does not hold, and one on each source of the list
+# that is inside the runtime.
 #
 # It fails before it makes APPDIR when something that goes into it is missing.
 
@@ -37,6 +38,12 @@ done
 runtime=$(jq -er '.sources[] | select(.id == "appimage-runtime") | [.version, .licence, .home] | @tsv' "$list") ||
 	die "cannot read the AppImage runtime from $list"
 IFS=$'\t' read -r version licence home <<<"$runtime"
+# What is linked into the runtime and is a source of the list itself.
+parts=$(jq -er '[.sources[] | select(.inside // [] | index("appimage-runtime")) | .id] | join(" ")' "$list") ||
+	die "cannot read what is inside the AppImage runtime from $list"
+for part in $parts; do
+	[ -f "$here/../third_party/licenses/$part.txt" ] || die "there is no licence text of $part"
+done
 
 doc=$appdir/usr/share/doc/patcc
 mkdir "$appdir"
@@ -48,6 +55,9 @@ cp "$staging/man/patcc.1" "$staging/man/patcc-http.1" "$appdir/usr/share/man/man
 cp "$staging/LICENSE" "$staging/THIRD-PARTY.md" "$doc/"
 cp -R "$staging/licenses" "$doc/licenses"
 cp "$text" "$doc/licenses/appimage-runtime.txt"
+for part in $parts; do
+	cp "$here/../third_party/licenses/$part.txt" "$doc/licenses/$part.txt"
+done
 
 # The links are relative: the AppImage is mounted at another place every time.
 ln -s usr/bin/patcc "$appdir/AppRun"
@@ -77,11 +87,22 @@ project, which the archives of patcc do not hold.
 - Licence: $licence, with the text in [licenses/appimage-runtime.txt](licenses/appimage-runtime.txt)
 - Source: <$home/tree/$version>
 
-Linked into it are musl, libfuse 3.15.0, squashfuse 0.5.2, zstd, zlib and, by its build file, mimalloc. Its release
-does not state the versions of musl, zstd, zlib and mimalloc. The texts of their licences are in
-[licenses/appimage-runtime.txt](licenses/appimage-runtime.txt).
-
-libfuse is under the GNU LGPL version 2.1. Its source is the release \`fuse-3.15.0\`, at
-<https://github.com/libfuse/libfuse/releases/tag/fuse-3.15.0>. The runtime's source at the address above holds the
-script that fetches it and the one patch that is applied to it.
+Linked into it are libfuse, which has its own part below, and musl, squashfuse 0.5.2, zstd, zlib and, by its build
+file, mimalloc. Its release does not state the versions of musl, zstd, zlib and mimalloc. The texts of their licences
+are in [licenses/appimage-runtime.txt](licenses/appimage-runtime.txt).
 EOF
+
+# Each part is said as notices.sh says a part of a program in the archive.
+jq -r '.sources[] | select(.inside // [] | index("appimage-runtime"))
+	| "",
+	"### \(.name) \(.version)",
+	"",
+	"Inside the AppImage runtime.",
+	"",
+	"- Project: <\(.home)>",
+	"- Built from: the source archive of release \(.version)",
+	"- Built by: \(.built_by)",
+	"- Licence: \(.licence), with the text in [licenses/\(.id).txt](licenses/\(.id).txt)",
+	"- Source: <\(.archive)>",
+	(select(.note) | "- Note: \(.note)")' "$list" >>"$doc/THIRD-PARTY.md" ||
+	die "cannot write what is inside the AppImage runtime"

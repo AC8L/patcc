@@ -6,6 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 script=$here/appdir.sh
 logo=$here/../internal/web/static/patcc_logo.png
 text=$here/../third_party/licenses/appimage-runtime.txt
+fuse=$here/../third_party/licenses/libfuse.txt
 failed=0
 
 tmp=$(mktemp -d) || exit 1
@@ -81,15 +82,27 @@ ok 'THIRD-PARTY.md begins with the text of the archive' \
 	cmp -s "$staging/THIRD-PARTY.md" <(head -c "$size" "$notice" 2>/dev/null)
 ok 'it has the part on the runtime once' [ "$(grep -cx '## The AppImage runtime' "$notice" 2>/dev/null)" = 1 ]
 ok 'with the version of the runtime' holds '20251108'
-ok 'with its licence' holds 'MIT AND LGPL-2.1-only AND BSD-2-Clause AND BSD-3-Clause AND Zlib'
+ok 'with its licence' holds '- Licence: MIT AND BSD-2-Clause AND BSD-3-Clause AND Zlib, with the text in'
 ok 'with its source' holds '<https://github.com/AppImage/type2-runtime/tree/20251108>'
-ok 'with the source of libfuse' holds '<https://github.com/libfuse/libfuse/releases/tag/fuse-3.15.0>'
 ok 'with the licence texts' holds '(licenses/appimage-runtime.txt)'
+# libfuse is a component of its own, said as the archive says a part of a
+# program: after the runtime, which it is inside.
+ok 'it has the part on libfuse once' [ "$(grep -cx '### libfuse 3.15.0' "$notice" 2>/dev/null)" = 1 ]
+ok 'after the part on the runtime' \
+	[ "$(grep -nx -e '## The AppImage runtime' -e '### libfuse 3.15.0' "$notice" 2>/dev/null | sed 's/^[0-9]*://' | tr '\n' ' ')" = '## The AppImage runtime ### libfuse 3.15.0 ' ]
+ok 'which says where libfuse is' holds 'Inside the AppImage runtime.'
+ok 'with its project' holds '- Project: <https://github.com/libfuse/libfuse>'
+ok 'with who built it' holds '- Built by: the AppImage project'
+ok 'with its licence and the text' holds '- Licence: LGPL-2.1-only, with the text in [licenses/libfuse.txt](licenses/libfuse.txt)'
+ok 'with its source' holds '- Source: <https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz>'
+ok 'with the patch of the AppImage project' holds 'patches/libfuse/mount.c.diff'
 
 for path in pat.txt patcc/module.txt; do
 	ok "licenses/$path of the archive" cmp -s "$staging/licenses/$path" "$app/usr/share/doc/patcc/licenses/$path"
 done
 ok 'the licence texts of the runtime' cmp -s "$text" "$app/usr/share/doc/patcc/licenses/appimage-runtime.txt"
+ok 'the licence text of libfuse' cmp -s "$fuse" "$app/usr/share/doc/patcc/licenses/libfuse.txt"
+ok 'which the texts of the runtime no longer hold' [ "$(grep -c 'GNU LESSER GENERAL PUBLIC LICENSE' "$text")" = 0 ]
 ok 'staging is unchanged' diff -r "$tmp/before" "$staging"
 
 cp -R "$staging" "$tmp/short"

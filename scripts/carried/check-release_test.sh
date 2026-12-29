@@ -58,6 +58,10 @@ appimage() {
 	mv "$doc/patcc" "$appdir/usr/bin/patcc"
 	printf '\n## The AppImage runtime\n' >>"$doc/THIRD-PARTY.md"
 	echo x >"$doc/licenses/appimage-runtime.txt"
+	# What the real list has inside the runtime, as appdir.sh says it.
+	jq -r '.sources[] | select(.inside // [] | index("appimage-runtime")) | "\n### \(.name) \(.version)"' "$list" \
+		>>"$doc/THIRD-PARTY.md" || exit 1
+	echo x >"$doc/licenses/libfuse.txt"
 	(cd "$appdir" && eval "${3-}") || exit 1
 	{ header && tar -cf - -C "$appdir" .; } >"$dist/patcc-1.0-$2.AppImage" || exit 1
 }
@@ -267,6 +271,14 @@ fresh
 appimage linux/amd64 x86_64 'rm usr/share/doc/patcc/licenses/appimage-runtime.txt'
 refused "an AppImage without the runtime's licence text fails" \
 	"patcc-1.0-x86_64.AppImage lacks usr/share/doc/patcc/licenses/appimage-runtime.txt"
+fresh
+appimage linux/arm64 aarch64 'printf "\n## The AppImage runtime\n" >usr/share/doc/patcc/THIRD-PARTY.md'
+refused "an AppImage whose notices leave libfuse out fails" \
+	"patcc-1.0-aarch64.AppImage does not name libfuse, which is inside the AppImage runtime"
+fresh
+appimage linux/amd64 x86_64 'rm usr/share/doc/patcc/licenses/libfuse.txt'
+refused "an AppImage without the licence text of libfuse fails" \
+	"patcc-1.0-x86_64.AppImage lacks usr/share/doc/patcc/licenses/libfuse.txt"
 fresh
 appimage linux/arm64 aarch64 'rm usr/share/doc/patcc/licenses/example.org/m/v2.txt'
 refused "an AppImage that lacks a text of the archive fails" \

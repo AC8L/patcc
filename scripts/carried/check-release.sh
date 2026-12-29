@@ -98,10 +98,22 @@ check_appimage() {
 		grep '^licenses/.*[^/]$' "$work/inside" || true
 		echo licenses/appimage-runtime.txt
 	} >"$work/texts"
+	# A source of the list that is inside the runtime has its own part there.
+	local id title
+	while IFS=$'\t' read -r id title; do
+		grep -qxF "### $title" "$work/appdir/$doc/THIRD-PARTY.md" 2>/dev/null ||
+			missing "$name does not name $id, which is inside the AppImage runtime"
+		echo "licenses/$id.txt" >>"$work/texts"
+	done <"$work/parts"
 	while IFS= read -r text; do
 		[ -f "$work/appdir/$doc/$text" ] || missing "$name lacks $doc/$text"
 	done <"$work/texts"
 }
+
+# What the list has inside the AppImage runtime: its id, and its name and
+# version as the notices of an AppImage give them.
+jq -r '.sources[] | select(.inside // [] | index("appimage-runtime")) | "\(.id)\t\(.name) \(.version)"' \
+	"$third_party/components.json" | tr -d '\r' >"$work/parts"
 
 # The programs that are not built for every platform. A source with "inside" is
 # a part of a program and not one itself.

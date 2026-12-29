@@ -551,6 +551,26 @@ func TestAppImages(t *testing.T) {
 		}
 	}
 
+	// A library that is linked into the runtime is a source of its own, inside
+	// the runtime and nothing else: build.sh then puts it into no manifest, and
+	// appdir.sh names it in the notices of the AppImage, with who built it.
+	var parts []string
+	for _, s := range sources {
+		if !slices.Contains(s.Inside, "appimage-runtime") {
+			continue
+		}
+		parts = append(parts, s.ID)
+		if len(s.Inside) != 1 || s.Platforms != nil {
+			t.Errorf("%s: is inside %v for the platforms %v, want inside the runtime only, for no platform", s.ID, s.Inside, s.Platforms)
+		}
+		if s.BuiltBy == "" {
+			t.Errorf("%s: no built_by, though patcc's build did not build it", s.ID)
+		}
+	}
+	if !slices.Contains(parts, "libfuse") {
+		t.Errorf("inside the AppImage runtime are %v, want libfuse among them", parts)
+	}
+
 	platforms := builtFor(t)
 	seen := map[string]bool{}
 	for _, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
