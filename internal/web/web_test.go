@@ -194,6 +194,48 @@ func TestPageHasBindingsSection(t *testing.T) {
 	}
 }
 
+// Starting with the computer acts at once, so it is not a part of the form that
+// "Save settings" sends.
+func TestPageHasStartup(t *testing.T) {
+	index, script := read(t, "index.html"), read(t, "app.js")
+	for _, id := range []string{"startup", "startup-switch", "startup-boot", "startup-now", "startup-differs",
+		"startup-again", "startup-refusal", "startup-boot-note", "startup-command", "startup-why", "startup-copy",
+		"startup-busy", "startup-error"} {
+		if strings.Count(index, `id="`+id+`"`) != 1 {
+			t.Errorf("index.html does not have the id %s once", id)
+		}
+	}
+	form := strings.Index(index, `<form id="settings-form"`)
+	block := strings.Index(index, `id="startup"`)
+	if form < 0 || block < form {
+		t.Fatalf("the form is at %d, the block at %d", form, block)
+	}
+	between := index[form:block]
+	if !strings.Contains(between, "</form>") || strings.Contains(between, "</details>") {
+		t.Error("the block is not after the form and in the same section")
+	}
+	button := regexp.MustCompile(`<button id="startup-switch"[^>]*>`).FindString(index)
+	if !strings.Contains(button, `role="switch"`) || !strings.Contains(button, `class="switch"`) {
+		t.Errorf("the switch is %s", button)
+	}
+	for _, want := range []string{"Start patcc with the computer</label>",
+		"Also with nobody logged in (a computer with no screen)</label>",
+		"What is set up is not the patcc that runs now:", ">Set it up as it runs now</button>",
+		"Run this on the computer that patcc runs on:", "This page shows the change once that is done."} {
+		if !strings.Contains(index, want) {
+			t.Errorf("index.html lacks %s", want)
+		}
+	}
+	for _, want := range []string{"Now: off.",
+		"This patcc goes on until it is stopped, and does not start by itself again.",
+		"; this patcc goes on as it is.", "at boot, with nobody logged in", "next start of the computer",
+		"Selected; copy it with the keyboard."} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js lacks %s", want)
+		}
+	}
+}
+
 // Without a binding it is no fault that there is no xara, so the reason is red
 // only once the script finds a binding.
 func TestNoXaraIsRedOnlyWithABinding(t *testing.T) {

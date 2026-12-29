@@ -1127,7 +1127,7 @@ func TestRunningRefusals(t *testing.T) {
 		noAsker bool   // nothing can be read either
 	}{
 		"none": {},
-		"a temporary folder": {want: "lasting place", change: func(m *loginMachine) {
+		"a temporary folder": {want: "Put patcc in a lasting folder and start it from there.", change: func(m *loginMachine) {
 			m.exe = filepath.Join(m.temp, "patcc")
 			if err := os.WriteFile(m.exe, nil, 0o755); err != nil {
 				t.Fatal(err)
@@ -1140,7 +1140,15 @@ func TestRunningRefusals(t *testing.T) {
 		}},
 		"root": {want: "patcc runs with administrator rights. Start it as an ordinary user to set this.",
 			change: func(*loginMachine) { isRoot = func() bool { return true } }},
-		"port 0": {want: "port", addr: "127.0.0.1:0"},
+		"a path that systemd refuses": {want: "Put patcc in another folder and start it from there.",
+			change: func(m *loginMachine) {
+				m.exe = filepath.Join(filepath.Dir(m.exe), "ham's patcc")
+				if err := os.WriteFile(m.exe, nil, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}},
+		"port 0":         {want: `The address "127.0.0.1:0" has the system choose another port at each start`, addr: "127.0.0.1:0"},
+		"a port by name": {want: "is not a number", addr: "127.0.0.1:http"},
 		"an unknown system": {want: "on plan9", noAsker: true, change: func(*loginMachine) {
 			goos = "plan9"
 			isRoot = func() bool { return true } // the system goes first
@@ -1161,6 +1169,10 @@ func TestRunningRefusals(t *testing.T) {
 			if c.want == "" && run.Refusal != nil ||
 				c.want != "" && (run.Refusal == nil || !strings.Contains(run.Refusal.Error(), c.want)) {
 				t.Errorf("refusal %v, want %q", run.Refusal, c.want)
+			}
+			// That is for the command line; this is read on the page.
+			if run.Refusal != nil && strings.Contains(run.Refusal.Error(), "run install") {
+				t.Errorf("refusal %v", run.Refusal)
 			}
 			if c.noAsker != (run.Machine.GOOS == "") {
 				t.Errorf("machine %+v", run.Machine)

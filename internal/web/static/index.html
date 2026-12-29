@@ -216,6 +216,35 @@
           <p id="settings-busy" class="text-muted" role="status" hidden></p>
           <p id="settings-error" class="text-danger" role="alert" hidden></p>
         </form>
+        <div id="startup" class="panel-body">
+          <div class="startup-line">
+            <button id="startup-switch" type="button" class="switch" role="switch" aria-checked="false" aria-describedby="startup-now" disabled></button>
+            <label for="startup-switch">Start patcc with the computer</label>
+          </div>
+          <div class="checkbox">
+            <label><input id="startup-boot" type="checkbox" aria-describedby="startup-boot-note" disabled> Also with nobody logged in (a computer with no screen)</label>
+            <small id="startup-boot-note" class="form-text text-muted" hidden></small>
+          </div>
+          <p id="startup-now" role="status" hidden></p>
+          <p id="startup-refusal" class="text-warning" hidden></p>
+          <div id="startup-differs" hidden>
+            <p class="text-warning">What is set up is not the patcc that runs now:</p>
+            <ul id="startup-differences"></ul>
+            <button id="startup-again" type="button" class="btn btn-default btn-sm">Set it up as it runs now</button>
+          </div>
+          <div id="startup-command" hidden>
+            <p id="startup-why"></p>
+            <p>Run this on the computer that patcc runs on:</p>
+            <pre id="startup-line" class="lines" tabindex="0"></pre>
+            <p>
+              <button id="startup-copy" type="button" class="btn btn-default btn-sm">Copy</button>
+              <span id="startup-copied" class="text-muted" role="status"></span>
+            </p>
+            <p class="text-muted">This page shows the change once that is done.</p>
+          </div>
+          <p id="startup-busy" class="text-muted" role="status" hidden></p>
+          <p id="startup-error" class="text-danger" role="alert" hidden></p>
+        </div>
       </details>
 
       <details id="pat-output" class="panel panel-default" hidden>

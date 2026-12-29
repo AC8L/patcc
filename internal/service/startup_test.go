@@ -239,7 +239,9 @@ func TestStartupLingerByHand(t *testing.T) {
 	if again := st.Startup().Steps[install.Boot]; again != step {
 		t.Errorf("asked again: %+v", again)
 	}
-	st.refused(install.Boot, "needs_command")
+	if msg := st.refused(install.Boot, "needs_command"); msg != step.Why+"\nIt takes a command, run on the computer that patcc runs on." {
+		t.Errorf("refusal %q", msg)
+	}
 
 	st.system.SetLinger(true) // as the command does
 	if v = st.Startup(); v.Level != install.Boot || v.Steps[install.Boot] != (install.Step{}) {

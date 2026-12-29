@@ -3,6 +3,7 @@ package install
 import (
 	"fmt"
 	"strings"
+	"unicode"
 )
 
 // Level is when the system starts patcc by itself.
@@ -148,6 +149,18 @@ func (m Machine) BootRefusal() string {
 		return "Not offered on macOS: starting patcc with nobody logged in has not been shown to work there."
 	case "windows":
 		return "Not offered on Windows: starting patcc with nobody logged in has not been shown to work there."
+	}
+	return ""
+}
+
+// ProgramRefusal says why the system would not start a program at this file, or
+// is "". What to do about it is for the caller to say.
+func (m Machine) ProgramRefusal(exe string) string {
+	// systemd refuses these characters however they are quoted.
+	if m.GOOS == "linux" &&
+		(strings.ContainsAny(exe, `"'\`) || strings.IndexFunc(exe, unicode.IsControl) >= 0) {
+		return fmt.Sprintf("systemd cannot run a program whose path holds a quote (\" or '), "+
+			"a backslash or a control character: %q", exe)
 	}
 	return ""
 }

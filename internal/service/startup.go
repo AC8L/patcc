@@ -83,7 +83,7 @@ func (s *Service) SetStartup(to install.Level) (StartupView, error) {
 		return StartupView{}, errors.New(before.Error)
 	}
 	if step := before.Steps[to]; step.Command != "" {
-		return StartupView{}, refuse("needs_command", "%s\nThis takes a command, which patcc's page shows.", step.Why)
+		return StartupView{}, refuse("needs_command", "%s\nIt takes a command, run on the computer that patcc runs on.", step.Why)
 	}
 
 	var messages []string

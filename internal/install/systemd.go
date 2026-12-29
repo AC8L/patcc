@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode"
 )
 
 const unitName = "patcc.service"
@@ -416,12 +415,10 @@ func notAsAdmin(m Machine) error {
 	return fmt.Errorf("an administrator cannot change this for the user %s: run it as that user, without sudo", m.User.Name)
 }
 
-// refusedPath says why systemd would not run the program at exe, or nil. It
-// refuses these characters however they are quoted.
+// refusedPath is ProgramRefusal as an error of the command line, or nil.
 func refusedPath(exe string) error {
-	if strings.ContainsAny(exe, `"'\`) || strings.IndexFunc(exe, unicode.IsControl) >= 0 {
-		return fmt.Errorf("systemd cannot run a program whose path holds a quote (\" or '), "+
-			"a backslash or a control character: %q\nMove patcc to another folder and run install from there.", exe)
+	if text := (Machine{GOOS: "linux"}).ProgramRefusal(exe); text != "" {
+		return errors.New(text + "\nMove patcc to another folder and run install from there.")
 	}
 	return nil
 }

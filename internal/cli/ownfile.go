@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,15 +26,16 @@ func ownFile() (string, error) {
 	return exe, nil
 }
 
-// lasting says why a program at this file will not stay there, or nil.
-func lasting(exe string) error {
+// lasting says why a program at this file will not stay there, or nil. advice is
+// what to do about it.
+func lasting(exe, advice string) error {
 	for _, folder := range passingFolders() {
 		if resolved, err := filepath.EvalSymlinks(folder); err == nil {
 			folder = resolved
 		}
 		if rel, err := filepath.Rel(folder, exe); err == nil && filepath.IsLocal(rel) {
-			return fmt.Errorf("%s is in a temporary folder or in Go's build cache, as with \"go run\".\n"+
-				"Build or copy patcc to a lasting place first, and run install from there.", exe)
+			return fmt.Errorf("%s is in a temporary folder or in Go's build cache, as with \"go run\".\n%s",
+				exe, advice)
 		}
 	}
 	return nil
@@ -59,11 +61,27 @@ func running(addr string, withPat bool) install.Running {
 	case exeErr != nil:
 		run.Refusal = exeErr
 	default:
-		if run.Refusal = lasting(exe); run.Refusal == nil {
-			run.Refusal = checkAddr(addr, strconv.Quote(addr)) // with port 0 each start has another
-		}
+		run.Refusal = pageRefusal(m, exe, addr)
 	}
 	return run
+}
+
+// pageRefusal says why a patcc at this file and address cannot be set up from
+// its page, or nil. It is read there, by someone who runs no install.
+func pageRefusal(m install.Machine, exe, addr string) error {
+	if err := lasting(exe, "Put patcc in a lasting folder and start it from there."); err != nil {
+		return err
+	}
+	if text := m.ProgramRefusal(exe); text != "" {
+		return errors.New(text + "\nPut patcc in another folder and start it from there.")
+	}
+	if _, port, err := net.SplitHostPort(addr); err == nil {
+		if n, err := strconv.Atoi(port); err == nil && n == 0 {
+			return fmt.Errorf("The address %q has the system choose another port at each start, so patcc cannot be "+
+				"started at the same address again.\nStart patcc with a port from 1 to 65535 to set this.", addr)
+		}
+	}
+	return checkAddr(addr, strconv.Quote(addr))
 }
 
 // runParams are those of a patcc with this address, in effect, and this option.

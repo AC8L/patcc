@@ -166,6 +166,14 @@ const pat = scope();
 const add = scope();
 const settings = Object.assign(scope(), { loaded: false, done: '' });
 const finder = Object.assign(scope(), { filled: false, edited: false });
+const startup = Object.assign(scope(), {
+  view: null, // the last answer of /api/startup
+  asked: 0, // counts the questions and changes, so that an old answer is not shown
+  asking: false,
+  unread: '', // why there was no answer
+  wanted: '', // the level whose command is shown
+  switched: '', // the level that was just set from this page
+});
 const rows = new Map(); // by the radio's name
 
 const hamlibMissing = () => state === null || state.hamlib.error !== '';
@@ -248,6 +256,9 @@ async function ask() {
   state = answer;
   render();
   askDetails();
+  // The command that is shown may have been run by now. Otherwise the level is
+  // not asked for here, since that runs programs of the system.
+  if ($('settings').open && startup.wanted && !startup.busy && !startup.asking) askStartup();
   return true;
 }
 
@@ -316,6 +327,7 @@ function render() {
   renderBindings();
   renderAddBinding();
   renderSettings();
+  renderStartup();
   renderAbout();
   note($('log-error'), state.log_error && `The log file cannot be written: ${state.log_error}`);
   setText($('version'), `patcc ${state.version}`);
@@ -1118,6 +1130,156 @@ async function findHamlib() {
   if ($('settings').open) loadSettings();
 }
 
+// ---- Starting with the computer ----
+
+const LEVELS = { login: 'at login', boot: 'at boot, with nobody logged in' };
+const COUNTS_FROM = { login: 'next login', boot: 'next start of the computer' };
+
+// startupNow says what the system has set up. After a change from this page it
+// says too what that means for the patcc that runs.
+function startupNow(v) {
+  const switched = startup.switched === v.level;
+  let text;
+  if (v.level === 'off') {
+    text = 'Now: off.';
+    if (switched) text += ' This patcc goes on until it is stopped, and does not start by itself again.';
+  } else {
+    text = `Now: ${LEVELS[v.level]}`;
+    if (v.differs.length === 0) text += ` · as it runs now: ${v.set_up}`;
+    if (switched) text += `. It counts from the ${COUNTS_FROM[v.level]}; this patcc goes on as it is.`;
+    else if (v.note) text += '.';
+  }
+  return v.note ? `${text} ${v.note}` : text;
+}
+
+// renderStartup shows the level that the system has, whatever was pressed.
+function renderStartup() {
+  const v = startup.view;
+  const free = v !== null && startup.busy === '';
+  const on = v !== null && v.level !== 'off';
+  // A level that cannot be read may be on, and can be switched off.
+  $('startup-switch').disabled = !free || (v.refusal !== '' && !on && !v.error);
+  setAttr($('startup-switch'), 'aria-checked', String(on));
+  const box = $('startup-boot');
+  box.disabled = !free || !on || v.refusal !== '' || v.boot_refusal !== '';
+  box.checked = on && v.level === 'boot';
+  note($('startup-boot-note'), v && v.boot_refusal);
+  note($('startup-now'), v && !v.error && startupNow(v));
+  note($('startup-refusal'), v && v.refusal);
+
+  const differs = v ? v.differs : [];
+  show($('startup-differs'), differs.length > 0);
+  const list = $('startup-differences');
+  if (list.children.length !== differs.length) list.replaceChildren(...differs.map(() => document.createElement('li')));
+  differs.forEach((text, i) => setText(list.children[i], text));
+  $('startup-again').disabled = !free || v.refusal !== '';
+
+  const step = v && startup.wanted ? v.steps[startup.wanted] : { command: '', why: '' };
+  show($('startup-command'), step.command !== '');
+  setText($('startup-why'), step.why);
+  if ($('startup-line').textContent !== step.command) setText($('startup-copied'), '');
+  setText($('startup-line'), step.command);
+
+  note($('startup-busy'), startup.busy || (v === null && startup.asking ? 'Reading…' : ''));
+  note($('startup-error'), startup.error || startup.unread || (v && v.error));
+}
+
+// takeStartup keeps what the service says. A command is shown until there is
+// none for that level any more; one that is run leads there.
+function takeStartup(v) {
+  startup.view = v;
+  if (v.level !== startup.switched) startup.switched = '';
+  if (startup.wanted && !v.error && !v.steps[startup.wanted].command) startup.wanted = '';
+}
+
+// askStartup reads the level from the system, which may be slow to answer.
+async function askStartup() {
+  const asked = ++startup.asked;
+  startup.asking = true;
+  render();
+  try {
+    const v = await request('GET', '/api/startup', undefined, ACTION_PATIENCE);
+    if (asked !== startup.asked) return;
+    startup.unread = '';
+    takeStartup(v);
+  } catch (error) {
+    if (asked !== startup.asked) return;
+    startup.unread = error.message;
+  }
+  startup.asking = false;
+  render();
+}
+
+// openStartup forgets what an earlier visit to the section left.
+function openStartup() {
+  if (startup.busy) return;
+  Object.assign(startup, { error: '', wanted: '', switched: '' });
+  askStartup();
+}
+
+// setStartup leads to a level. If that takes a command, it is shown and nothing
+// is sent.
+async function setStartup(level) {
+  if (startup.busy || !startup.view) return;
+  const focused = document.activeElement;
+  startup.switched = '';
+  startup.wanted = startup.view.steps[level].command ? level : '';
+  if (startup.wanted) {
+    startup.error = '';
+  } else {
+    startup.asked++; // a question under way is older than this
+    startup.asking = false;
+    await act(startup, level === 'off' ? 'Switching off…' : 'Setting it up…', async () => {
+      let v;
+      try {
+        v = await change('POST', '/api/startup', { level });
+      } catch (error) {
+        if (error.code !== 'needs_command') throw error;
+        startup.wanted = level; // since the page last asked; the next answer has it
+        return {};
+      }
+      if (v.steps[level].command) startup.wanted = level;
+      else if (!v.error) startup.switched = v.level;
+      takeStartup(v);
+      return v;
+    });
+  }
+  await askStartup();
+  // What is disabled for the time of the action loses the keyboard.
+  if (document.activeElement !== document.body) return;
+  (focused.disabled || focused.closest('[hidden]') ? $('startup-switch') : focused).focus();
+}
+
+// copyStartup copies the command. A page that was opened by plain http from
+// another computer has no clipboard, so there the text is selected and copied
+// in the old way; what is selected can be copied by hand if that fails too.
+async function copyStartup() {
+  const line = $('startup-line');
+  let copied = false;
+  try {
+    await navigator.clipboard.writeText(line.textContent);
+    copied = true;
+  } catch {
+    getSelection().selectAllChildren(line);
+    try {
+      copied = document.execCommand('copy');
+    } catch {
+      // It stays selected.
+    }
+  }
+  setText($('startup-copied'), copied ? 'Copied.' : 'Selected; copy it with the keyboard.');
+}
+
+function startStartup() {
+  $('startup-switch').addEventListener('click', () => {
+    const { level, error } = startup.view;
+    setStartup(level === 'off' && !error ? 'login' : 'off');
+  });
+  $('startup-boot').addEventListener('change', (event) => setStartup(event.target.checked ? 'boot' : 'login'));
+  $('startup-again').addEventListener('click', () => setStartup(startup.view.level));
+  $('startup-copy').addEventListener('click', copyStartup);
+}
+
 // ---- About ----
 
 let listed = null; // the components and their folder that the About box shows
@@ -1266,7 +1428,12 @@ function start() {
   startMenu();
   $('add-open').addEventListener('click', openAdd);
   $('binding-add-open').addEventListener('click', openAddBinding);
-  $('settings').addEventListener('toggle', () => { if ($('settings').open) loadSettings(); });
+  $('settings').addEventListener('toggle', () => {
+    if (!$('settings').open) return;
+    loadSettings();
+    openStartup();
+  });
+  startStartup();
   $('settings-form').addEventListener('submit', (event) => {
     event.preventDefault();
     saveSettings();

@@ -238,7 +238,7 @@ func runInstall(env *Env, args []string) int {
 
 	exe, err := ownFile()
 	if err == nil {
-		err = lasting(exe)
+		err = lasting(exe, "Build or copy patcc to a lasting place first, and run install from there.")
 	}
 	if err != nil {
 		return c.end(err)
