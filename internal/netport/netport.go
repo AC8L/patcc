@@ -27,7 +27,23 @@ func Free(port int) bool {
 		return false
 	}
 	l.Close()
-	return true
+	return gone(addr)
+}
+
+// gone waits until nothing answers at addr, where this process has just closed
+// a listener. A child process that was being started meanwhile has a copy of
+// the listener until its program runs, a few milliseconds at most, and until
+// then the port looks used to whoever looks next. Something that still answers
+// after a second is another program.
+func gone(addr string) bool {
+	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		c, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
+		if err != nil {
+			return true
+		}
+		c.Close()
+	}
+	return false
 }
 
 // NextFree returns the first free port from from on that is not in skip.

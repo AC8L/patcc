@@ -246,6 +246,11 @@ func startSvc(t *testing.T, o Options) *Service {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		if t.Failed() { // what a wait that ran out, or an error of a moment, was due to
+			for _, e := range s.Log("", 0) {
+				t.Log(e.Time.Format("15:04:05.000"), e.Radio, e.Text)
+			}
+		}
 		s.Close()
 		if entries := runEntries(t, o.StateDir); len(entries) > 0 {
 			t.Errorf("still recorded as running after Close: %v", entries)
