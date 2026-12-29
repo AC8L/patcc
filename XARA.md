@@ -226,7 +226,9 @@ The build service runs XARA's own tests when it builds XARA for Linux on x86-64,
 Macs with Apple silicon. It does not run them for the 32-bit Raspberry Pi and the Intel Mac, and `./make.bash` does
 not run them at all: they open TCP ports and start XARA's programs. Some of them measure time, and on a busy build
 machine one fails now and then. Tests that fail are therefore run once more; the build log keeps the first run and
-names what failed, and the build stops when they fail a second time.
+names what failed, and the build stops when they fail a second time. One test is left out on Macs with Apple silicon,
+`a_closed_or_silent_control_page_is_reported_gone`: it wants two keepalives of XARA's page within six seconds, and on
+GitHub's machines of that kind it got one, in two runs of three. It runs on the two Linux machines.
 
 A built patcc is checked with `patcc carried-check`, which asks the carried XARA for its version and its help. The
 help has to name `--drive-max-db`, which shows that the change is in it. The check starts no modem and lists no sound

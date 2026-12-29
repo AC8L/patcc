@@ -197,7 +197,9 @@ The full build has these jobs. `carried`, `build` and `check` run once for each 
   patches and `scripts/carried/` are unchanged. It builds for Windows on Arm in a Debian 13 with llvm-mingw, and for
   Linux and the rest of Windows in Debian 11. When it builds XARA it runs XARA's own tests, on the systems whose
   build machine can run the program: Linux x86-64, Raspberry Pi 64-bit and macOS on Apple silicon. Tests that fail
-  are run once more (`tests` in `build-xara.sh`), since some measure time; the log names what failed the first time
+  are run once more (`tests` in `build-xara.sh`), since some measure time; the log names what failed the first time.
+  One test is left out on Apple silicon (`left_out` in that script) until XARA's source no longer counts its
+  keepalives by the turns of a loop: take the line out with the XARA that mends it.
 - `build`: places the carried programs inside patcc, and packs the archive with `THIRD-PARTY.md` and `licenses/`.
   For a platform of `third_party/appimages.txt` it then makes the AppImage from the same folder
 - `check`: runs the carried programs from the packed archive with `patcc carried-check`, and `needs.sh` on each. On
