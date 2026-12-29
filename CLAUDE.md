@@ -168,12 +168,14 @@ The workflow `.github/workflows/ci.yml` builds on GitHub. `scripts/ci-mode.sh` c
 | Pull request to `main` from another branch, or from a fork | Full draft build; nothing if it is documentation only |
 | Run by hand (`workflow_dispatch`) | Full draft build |
 
-The full build has these jobs. `carried`, `build` and `check` run once for each of seven systems:
+The full build has these jobs. `carried`, `build` and `check` run once for each of eight systems:
 
-- `test`: the tests on macOS, Linux and Windows
-- `carried`: builds the third-party programs, or takes them from the cache while the list, the licence texts and
-  `scripts/carried/` are unchanged. When it builds XARA it runs XARA's own tests, on the systems whose build machine
-  can run the program: Linux x86-64, Raspberry Pi 64-bit and macOS on Apple silicon
+- `test`: the tests on macOS, Linux, Windows and Windows on Arm, there with the Hamlib project's x86-64 Hamlib
+  under Windows' emulation
+- `carried`: builds the third-party programs, or takes them from the cache while the list, the licence texts, the
+  patches and `scripts/carried/` are unchanged. It builds for Windows on Arm in a Debian 13 with llvm-mingw, and for
+  the rest of Linux and Windows in Debian 11. When it builds XARA it runs XARA's own tests, on the systems whose
+  build machine can run the program: Linux x86-64, Raspberry Pi 64-bit and macOS on Apple silicon
 - `build`: places the carried programs inside patcc, and packs the archive with `THIRD-PARTY.md` and `licenses/`
 - `check`: runs the carried programs from the packed archive with `patcc carried-check`, and `needs.sh` on each. On
   Linux the system has libasound2, which XARA needs, and nothing else: it is a Debian 11, and for the 32-bit
@@ -195,7 +197,7 @@ runs.
 not a change: the first release is the first change of `VERSION` after the file exists on `main`. The build does not
 check that the new number is higher. The tag is `v<VERSION>` and must not exist yet; if it does, the release fails and
 the tag is not moved. A version that holds `alpha`, `beta` or `rc` is marked as a pre-release. A release holds
-eight files: the seven archives and `SHA256SUMS`, which lists them; `check-release.sh` must pass before it is made.
+nine files: the eight archives and `SHA256SUMS`, which lists them; `check-release.sh` must pass before it is made.
 It holds only patcc's own files, by the owner's word: no source archives of Hamlib, Pat, XARA or the libraries in them.
 `THIRD-PARTY.md` in each archive gives the address of each source instead. To try the release step, run the
 workflow by hand with `trial_release` ticked: it makes a draft release with the tag `trial-<run number>`.

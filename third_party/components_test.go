@@ -383,6 +383,40 @@ func TestLLVMMinGWIsForWindowsOnArm(t *testing.T) {
 	t.Error("components.json has no llvm-mingw")
 }
 
+// A release wants every platform of platforms.txt, so each of the three jobs
+// that make its files must have an entry for each, and only one.
+func TestWorkflowBuildsEveryPlatform(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Windows may check the file out with CR LF.
+	workflow := strings.ReplaceAll(string(data), "\r\n", "\n")
+	want := builtFor(t)
+	slices.Sort(want)
+
+	nextJob := regexp.MustCompile(`(?m)^  [a-z-]+:$`)
+	platform := regexp.MustCompile(`(?m)^ *goos: (\S+)\n *goarch: "?([a-z0-9]+)"?$`)
+	for _, job := range []string{"carried", "build", "check"} {
+		_, part, ok := strings.Cut(workflow, "\n  "+job+":\n")
+		if !ok {
+			t.Errorf("the workflow has no job %s", job)
+			continue
+		}
+		if end := nextJob.FindStringIndex(part); end != nil {
+			part = part[:end[0]]
+		}
+		var got []string
+		for _, m := range platform.FindAllStringSubmatch(part, -1) {
+			got = append(got, m[1]+"/"+m[2])
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("the job %s of the workflow is for %v, want the platforms of platforms.txt, each once: %v", job, got, want)
+		}
+	}
+}
+
 // XARA's source, the crates it is built from and the change to it are Link705's
 // files, which belong together only as they are in one commit.
 func TestXaraIsOneCommitOfLink705(t *testing.T) {

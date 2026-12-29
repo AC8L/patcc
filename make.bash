@@ -37,8 +37,8 @@ die() {
 	exit 1
 }
 
-# The system that the programs for Linux and Windows are built in. The
-# workflow names the same one; scripts/make_test.sh compares the two.
+# The system that the programs for Linux are built in. The workflow names the
+# same one; scripts/make_test.sh compares the two.
 system=debian:bullseye-20260824@sha256:6f519a81440354a85eb592c5f32109ab80605f6b892455983a6f618bf87fabe9
 releases=https://github.com/AC8L/patcc/releases
 
@@ -100,7 +100,7 @@ sum() {
 key=$(
 	{
 		echo "$target $options $system"
-		find third_party/components.json third_party/licenses scripts/carried -type f | LC_ALL=C sort |
+		find third_party/components.json third_party/licenses third_party/patches scripts/carried -type f | LC_ALL=C sort |
 			while IFS= read -r file; do
 				echo "$file"
 				cat "$file"
