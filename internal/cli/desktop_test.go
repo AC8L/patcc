@@ -39,9 +39,7 @@ type aDesktop struct {
 // The page's address is one that the system chooses.
 func newDesktop(t *testing.T, mode string) *aDesktop {
 	t.Helper()
-	if errPS != nil {
-		t.Skipf("no ps here, to see whether a test leaves a program running: %v", errPS)
-	}
+	needsPS(t)
 	m := answering(t, "linux")
 	m.inAppImage(t, filepath.Join(m.home, "patcc-0.3.0-x86_64.AppImage"), ".mount_patccAAAAAA")
 	d := &aDesktop{t: t, pat: testkit.NewPatProgram(t, "1.1.0")}
@@ -97,6 +95,14 @@ func (d *aDesktop) noChildren() {
 
 // ps is looked for before any test puts a PATH of stand-ins in place.
 var ps, errPS = exec.LookPath("ps")
+
+// needsPS skips a test where nothing can tell what it leaves running.
+func needsPS(t *testing.T) {
+	t.Helper()
+	if errPS != nil {
+		t.Skipf("no ps here, to see whether a test leaves a program running: %v", errPS)
+	}
+}
 
 // children are the stand-ins that run as children of this test process, with
 // their command lines.
@@ -469,6 +475,7 @@ func TestDesktopKeepsItsEnvironment(t *testing.T) {
 // Whatever a test sees of its patcc, the end of the test ends it: here nobody
 // reads where the page is, and in one case it is never served.
 func TestDesktopLeavesNoPatccRunning(t *testing.T) {
+	needsPS(t)
 	url, asked, _ := silentPat(t)
 	for name, wait := range map[string]func(*aRun){
 		"at once":        func(*aRun) {},
@@ -476,15 +483,17 @@ func TestDesktopLeavesNoPatccRunning(t *testing.T) {
 		"serving":        func(r *aRun) { r.page() },
 	} {
 		var r *aRun
-		var d *aDesktop
 		t.Run(name, func(t *testing.T) {
-			d = newDesktop(t, testkit.BrowserOpens)
+			d := newDesktop(t, testkit.BrowserOpens)
 			if name == "while starting" {
 				t.Setenv("PATCC_PAT_ADDR", url)
 			}
 			r = d.start()
 			wait(r)
 		})
+		if r == nil { // the subtest ended before it had started one, and says why
+			continue
+		}
 		select {
 		case <-r.ended:
 		default:
