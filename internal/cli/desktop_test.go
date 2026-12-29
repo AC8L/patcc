@@ -318,13 +318,16 @@ func TestDesktopOpensTheAnsweringPatcc(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			d := newDesktop(t, mode)
 			if mode == testkit.BrowserStays {
-				openLimit = 2 * time.Second
+				openLimit = 100 * time.Millisecond
 			}
 			s, _ := serveWith(t, nil)
 			t.Setenv("PATCC_ADDR", s.addr)
 			page := "http://" + s.addr + "/"
 			r := d.start()
 			r.end(0)
+			// patcc does not wait for an xdg-open that stays, so it may end before
+			// that has written its note.
+			eventually(t, func() bool { return len(d.browser.Opened(t)) > 0 })
 			d.opened(page)
 			want := ""
 			if says {
@@ -479,7 +482,7 @@ func TestDesktopLeavesNoPatccRunning(t *testing.T) {
 	url, asked, _ := silentPat(t)
 	for name, wait := range map[string]func(*aRun){
 		"at once":        func(*aRun) {},
-		"while starting": func(*aRun) { eventually(t, func() bool { return len(asked) > 0 }) },
+		"while starting": func(r *aRun) { eventually(r.t, func() bool { return len(asked) > 0 }) },
 		"serving":        func(r *aRun) { r.page() },
 	} {
 		var r *aRun
