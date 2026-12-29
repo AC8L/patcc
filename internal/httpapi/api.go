@@ -519,8 +519,17 @@ func (s server) updateSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 // startup is not a part of the state: it runs programs of the system, and the
-// page asks for the state every few seconds.
-func (s server) startup(w http.ResponseWriter, _ *http.Request) {
+// page asks for the state every few seconds. For the same reason a page of
+// another site gets no answer, though this changes nothing: the cross-origin
+// protection lets such a question through. Another port of this computer is
+// "same-site", and is refused too. What is no browser sends no such header.
+func (s server) startup(w http.ResponseWriter, r *http.Request) {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "", "same-origin", "none":
+	default:
+		writeError(w, http.StatusForbidden, "forbidden", "patcc does not ask the system for a page of another site")
+		return
+	}
 	writeJSON(w, http.StatusOK, s.svc.Startup())
 }
 

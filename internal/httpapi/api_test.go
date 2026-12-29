@@ -732,6 +732,30 @@ func TestStartupRefusesOtherOrigin(t *testing.T) {
 	}
 }
 
+// A question runs programs of the system too, and a page of another site must
+// not make patcc do that.
+func TestStartupNotReadForOtherSites(t *testing.T) {
+	a, system := withStartup(t)
+	for _, method := range []string{"GET", "HEAD"} {
+		for _, site := range []string{"cross-site", "same-site"} { // the second is another port of this computer
+			status, body := a.send(method, "/api/startup", "", "Sec-Fetch-Site", site)
+			if status != 403 || method == "GET" && !strings.Contains(body, `"code":"forbidden"`) {
+				t.Errorf("%s %s: %d %s", method, site, status, body)
+			}
+		}
+	}
+	if calls := system.Calls(); len(calls) != 0 {
+		t.Errorf("calls %q", calls)
+	}
+	// The page itself, and an address typed into the browser. A program sends no
+	// such header, as in TestStartupRoutes.
+	for _, site := range []string{"same-origin", "none"} {
+		if status, body := a.send("GET", "/api/startup", "", "Sec-Fetch-Site", site); status != 200 {
+			t.Errorf("%s: %d %s", site, status, body)
+		}
+	}
+}
+
 func TestStartupUnknownLevel(t *testing.T) {
 	a, system := withStartup(t)
 	for _, body := range []string{`{"level":"never"}`, `{"level":""}`, `{}`, `{"level":1}`, `{"level":"off","now":true}`, ``} {
