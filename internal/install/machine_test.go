@@ -98,6 +98,8 @@ func TestLinuxLingerRefused(t *testing.T) {
 	p := armed
 	p.Exe = "/opt/my apps/patcc"
 	messages, err := m.Arm(p, Boot)
+	// The refusal ends it: patcc does not try again with more rights.
+	equal(t, "calls", s.Calls(), []string{reload, enable, showLinger, askLinger})
 	var byHand *ByHand
 	if !errors.As(err, &byHand) {
 		t.Fatalf("err %v", err)
@@ -482,6 +484,19 @@ func TestDarwinDisabledElsewhere(t *testing.T) {
 		p := armedAt(m)
 		has(t, m, Login, &p)
 	}
+}
+
+// What launchd refuses is an error in its own words, and the level stays off.
+func TestDarwinEnableRefused(t *testing.T) {
+	m, s := mac(t)
+	s.SetDisabled("io.github.ac8l.patcc", "disabled")
+	s.Fail("launchctl enable", "Operation not permitted\n")
+	messages, err := m.Arm(armed, Login)
+	if err == nil || !strings.Contains(err.Error(), "Operation not permitted") {
+		t.Errorf("err %v", err)
+	}
+	equal(t, "messages", messages, []string{"wrote " + plistPath(m.Home), "ran: " + enableAgent + " (failed)"})
+	has(t, m, Off, nil)
 }
 
 func TestDarwinNotNamedAsOff(t *testing.T) {

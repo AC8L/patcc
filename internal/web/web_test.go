@@ -244,6 +244,15 @@ func TestPageHasStartup(t *testing.T) {
 	}
 }
 
+// The level is read from the system each time that the settings are opened.
+func TestSettingsReadTheLevelWhenOpened(t *testing.T) {
+	_, handler, found := strings.Cut(read(t, "app.js"), "$('settings').addEventListener('toggle', () => {")
+	handler, _, closed := strings.Cut(handler, "\n  });")
+	if !found || !closed || !strings.Contains(handler, "openStartup();") {
+		t.Errorf("opening the settings does not ask for the level: %q", handler)
+	}
+}
+
 // Without a binding it is no fault that there is no xara, so the reason is red
 // only once the script finds a binding.
 func TestNoXaraIsRedOnlyWithABinding(t *testing.T) {

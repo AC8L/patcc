@@ -142,6 +142,49 @@ func TestStartupOnOff(t *testing.T) {
 	}
 }
 
+// Each change from the page is in the log with what was written or run, while the
+// patcc that serves the page goes on.
+func TestStartupLogsEveryChange(t *testing.T) {
+	type change struct {
+		to   install.Level
+		want []string // in its line
+	}
+	for goos, changes := range map[string][]change{
+		"linux": {
+			{install.Login, []string{"now at login, by the page; wrote ", "ran: systemctl --user enable patcc.service"}},
+			{install.Boot, []string{"now at boot, by the page; wrote ", "ran: loginctl --no-ask-password enable-linger ham"}},
+			{install.Off, []string{"now off, by the page; ran: systemctl --user disable patcc.service"}},
+		},
+		"darwin": {
+			{install.Login, []string{"now at login, by the page; wrote ", "io.github.ac8l.patcc.plist"}},
+			{install.Off, []string{"now off, by the page; removed ", "io.github.ac8l.patcc.plist"}},
+		},
+		"windows": {
+			{install.Login, []string{"now at login, by the page; wrote the value patcc in the registry"}},
+			{install.Off, []string{"now off, by the page; removed the value patcc in the registry"}},
+		},
+	} {
+		st := newStartupTest(t, goos)
+		st.system.SetRunning(true)
+		st.system.SetLoaded(true)
+		for i, c := range changes {
+			st.set(c.to, c.to)
+			lines := st.logged()
+			if len(lines) != i+1 {
+				t.Fatalf("%s: to %s: log %q", goos, c.to, lines)
+			}
+			for _, want := range c.want {
+				if !strings.Contains(lines[i], want) {
+					t.Errorf("%s: to %s: the log lacks %q: %q", goos, c.to, want, lines[i])
+				}
+			}
+		}
+		if st.system.Started() != 0 || st.system.Stopped() != 0 {
+			t.Errorf("%s: started %d, stopped %d", goos, st.system.Started(), st.system.Stopped())
+		}
+	}
+}
+
 func TestStartupHoldsHowItRuns(t *testing.T) {
 	st := newStartupTest(t, "linux")
 	st.run.Params.Addr, st.run.Params.WithPat = "0.0.0.0:9000", true
