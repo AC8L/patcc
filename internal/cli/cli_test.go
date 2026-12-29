@@ -100,7 +100,7 @@ func TestHelpTellsMore(t *testing.T) {
 				t.Errorf("help %s: a line of %d characters: %q", name, len(line), line)
 			}
 		}
-		if hasOptions := name != "help" && name != "version" && name != "uninstall"; hasOptions != strings.Contains(out, `"patcc `+name+` --help" lists the options.`) {
+		if hasOptions := name != "help" && name != "version"; hasOptions != strings.Contains(out, `"patcc `+name+` --help" lists the options.`) {
 			t.Errorf("help %s: %q names the options: want %v", name, out, hasOptions)
 		}
 	}

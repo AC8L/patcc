@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,5 +67,49 @@ func TestNothingNamesTheLivePat(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Which file this patcc is has one answer, ownFile's: another one could name a
+// link or a file that is gone. The helpers of the tests are no part of patcc.
+func TestOnlyOwnFileAsksForTheProgram(t *testing.T) {
+	root := moduleRoot(t)
+	found := map[string]int{}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			if rel == "internal/testkit" || path != root && strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, call := range []string{"os.Executable", "executable()"} {
+			if n := bytes.Count(data, []byte(call)); n > 0 {
+				found[rel+": "+call] = n
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The variable that tests replace, and the one call of it.
+	want := map[string]int{"internal/cli/install.go: os.Executable": 1, "internal/cli/ownfile.go: executable()": 1}
+	if !maps.Equal(found, want) {
+		t.Errorf("found %v, want %v", found, want)
 	}
 }

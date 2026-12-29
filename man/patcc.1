@@ -23,7 +23,7 @@ patcc is an independent project. It is not part of Pat and is not endorsed by
 the Pat project.
 .SS Commands
 .TP
-\fIhttp\fP [\-a ADDRESS] [\-\-with\-pat]
+\fIhttp\fP [\-a ADDRESS] [\-\-with\-pat] [\-\-env NAME=VALUE]... [\-\-no\-window]
 Run the service: the page, each radio's rigctld and the modems. See
 \fIpatcc\-http\fP(1).
 .TP
@@ -151,20 +151,43 @@ VARA FM, and this command sets exactly that, the address of the entry to
 where patcc listens for XARA and its rig to the radio. With \fBnone\fP the
 entry gets no rig and keeps its address.
 .TP
-\fIinstall\fP [\-\-with\-pat] [\-\-boot] [\-a ADDRESS]
-Start the service at login: with launchd on macOS, with systemd on Linux.
-\fB\-\-boot\fP, on Linux, starts it when the machine starts. On Windows it
-only tells how to do it by hand.
+\fIinstall\fP [\-\-with\-pat] [\-\-boot[=false]] [\-a ADDRESS] [\-\-env NAME=VALUE]... [\-\-no\-start] [\-\-user NAME]
+Start the service at login: with launchd on macOS, with systemd on Linux, with
+an entry in the registry on Windows. On macOS and Linux it is started now too,
+unless \fB\-\-no\-start\fP is given. \fB\-\-boot\fP, on Linux, starts it when
+the machine starts, by turning lingering on for your user;
+\fB\-\-boot=false\fP turns lingering off. On macOS and Windows a start before
+the login is not offered: there \fB\-\-boot\fP says so, and sets up the start
+at login. \fB\-\-env\fP gives the service a
+PATCC_ variable or PATH, and may be given more than once; on Windows PATH is
+not used. \fB\-\-user\fP is for an administrator who acts for another user:
+on Linux it goes with \fB\-\-boot\fP alone, and that user must have run
+\fBpatcc install\fP before. Lingering starts a user's services, so
+\fBsudo patcc install \-\-boot \-\-user\fP NAME for a user who is not logged in
+starts patcc for that user at once. On Windows that user has to be logged in,
+and on macOS the option is not offered. The switch on the page sets up the same
+start; see \fIpatcc\-http\fP(1), Starting with the computer.
 .TP
-\fIuninstall\fP
-No longer start the service at login.
+\fIinstall \-\-show\fP
+Show whether the service starts at login, at boot or not at all, and how it is
+started. It changes nothing. Run this, \fB\-\-no\-start\fP and
+\fB\-\-boot=false\fP as yourself, without sudo: they are for the user who runs
+them, and are refused to root.
+.TP
+\fIuninstall\fP [\-\-no\-stop] [\-\-user NAME]
+No longer start the service at login. On macOS and Linux it is stopped now
+too, unless \fB\-\-no\-stop\fP is given, which is refused to
+root. \fB\-\-user\fP is for an
+administrator who acts for another user, on Windows. On Linux that user runs
+\fBpatcc uninstall\fP; on macOS it is not offered.
 .TP
 \fIstop\fP [\-\-yes]
 Stop the running service, with every rigctld and the Pat that it started. It
 asks first. Before it stops, the service writes to its log how to start it
-again, and this command prints that line. A service set up by \fIinstall\fP
-stays stopped until the next login, or until it is started by hand. A modem
-that patcc runs is stopped too.
+again, and this command prints that line. A patcc that is set up to start with
+the computer stays stopped until the next login, with a start at boot until the
+computer starts again, or until it is started by hand. A modem that patcc runs
+is stopped too.
 .TP
 \fIversion\fP
 Print the version.
@@ -200,7 +223,8 @@ them, and downloads nothing while it runs.
 .SH ENVIRONMENT
 A variable that is set where the service runs goes before the setting of the
 same meaning. A service started by \fBpatcc install\fP does not see the
-variables of a terminal.
+variables of a terminal, only those given to it with \fB\-\-env\fP. One set up
+with the switch on the page keeps those of the patcc that ran then.
 .TP
 \fIPATCC_ADDR\fP
 Address of patcc's page, for the service and for the commands that talk to it.

@@ -280,6 +280,34 @@ input[type="number"]::-webkit-inner-spin-button {
   white-space: normal;
 }
 
+/* Starting with the computer, under the settings that are saved. The gap is
+   between those parts that are shown. */
+#startup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+
+.startup-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.startup-line label {
+  margin: 0;
+}
+
+#startup > *,
+#startup-command > :last-child {
+  margin: 0;
+}
+
+#startup-command .lines {
+  margin-bottom: 10px;
+}
+
 /* The on/off switch */
 .switch {
   position: relative;

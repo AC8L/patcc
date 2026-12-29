@@ -114,8 +114,9 @@ start patcc again. Starting and stopping Pat, and **About**, are in that menu to
 To look around without a radio, tick **Show test models** in the form and choose Hamlib's Dummy, or run
 `patcc add Test --model 1`. This also adds a rig named Test to Pat; removing the radio takes it out again.
 
-`patcc install` makes patcc start when you log in, and `patcc uninstall` undoes that. On a Raspberry Pi
-where nobody logs in, use `patcc install --boot`.
+To have patcc start by itself when you log in, turn on **Start patcc with the computer** under **Patcc
+Settings** on the page, or run `patcc install`; `patcc uninstall` undoes that. On a Raspberry Pi where nobody
+logs in, also tick **Also with nobody logged in** there, or run `patcc install --boot`.
 
 ## Hamlib and Pat
 
@@ -147,7 +148,7 @@ a Mac, ALSA on Linux, and which `xara` program patcc uses.
 
 | Command | What it does |
 | --- | --- |
-| `patcc http [-a ADDRESS] [--with-pat]` | Run the service: the web page and each radio's `rigctld` |
+| `patcc http [-a ADDRESS] [--with-pat] [--env NAME=VALUE] [--no-window]` | Run the service: the web page and each radio's `rigctld` |
 | `patcc status` | Show the radios, Hamlib and Pat |
 | `patcc models [TEXT]` | List Hamlib's radio models, or those matching the text |
 | `patcc ports` | List the serial ports |
@@ -168,8 +169,9 @@ a Mac, ALSA on Linux, and which `xara` program patcc uses.
 | `patcc modem RADIO [stop]` | Show a radio's modem, or stop it |
 | `patcc use hf\|fm RADIO\|none` | Choose the radio for Pat's VARA HF or VARA FM; Pat has no entry named XARA |
 | `patcc hamlib rescan` | Look for Hamlib again, as after installing it or changing its folder |
-| `patcc install [--with-pat] [--boot] [-a ADDRESS]` | Start the service at login |
-| `patcc uninstall` | No longer start the service at login |
+| `patcc install [--with-pat] [--boot[=false]] [-a ADDRESS] [--env NAME=VALUE] [--no-start] [--user NAME]` | Start the service at login, or with `--boot` on Linux when the computer starts |
+| `patcc install --show` | Show what is set up to start |
+| `patcc uninstall [--no-stop] [--user NAME]` | No longer start the service by itself |
 | `patcc stop [--yes]` | Stop the service, with its radios, the modems that it runs and the Pat it started; the log then says how to start it again |
 | `patcc version` | Print the version |
 
@@ -188,7 +190,8 @@ runs. `bind` asks when it changes the binding of a modem that runs, and `modem R
 For Pat's address and program, Hamlib's folder, the first port, starting Pat and the four values of XARA, the
 page and `patcc settings` have settings too. A variable goes before the setting; `patcc settings` then shows the
 variable's value and names the variable. The variables that count are those of the running service: one started by
-`patcc install` does not see the variables of your terminal.
+`patcc install` does not see the variables of your terminal, only those given with `--env NAME=VALUE`. The switch
+on the page keeps the variables of the patcc that runs.
 
 | Variable | Meaning | If not set |
 | --- | --- | --- |
@@ -273,7 +276,9 @@ variable's value and names the variable. The variables that count are those of t
   `XDG_STATE_HOME` says otherwise. `patcc log` and the page show only what happened since patcc started.
 - On Linux the user who runs patcc needs permission to use the serial port. On Raspberry Pi OS and Debian, that
   is being in the group `dialout`.
-- On Windows, starting at login is set up by hand. `patcc install` installs nothing there and tells you how.
+- On Windows, `patcc install` sets up the start at the next login and starts nothing now.
+  `patcc.exe http --no-window` runs patcc without a console window; what it prints is then in `output.log` in the
+  state folder.
 
 ## Not in the first version
 

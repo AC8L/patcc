@@ -71,11 +71,11 @@ func init() {
 		Run:   runVersion,
 	}
 	for name, cmd := range map[string]command{
-		"http": {"patcc http [-a ADDRESS] [--with-pat]",
+		"http": {"patcc http [-a ADDRESS] [--with-pat] [--env NAME=VALUE]... [--no-window]",
 			"Run the service: the web page and each radio's rigctld", runHTTP},
-		"install": {"patcc install [--with-pat] [--boot] [-a ADDRESS]",
+		"install": {"patcc install [--with-pat] [--boot[=false]] [-a ADDRESS] [--env NAME=VALUE]... [--no-start] [--user NAME]\n       patcc install --show",
 			"Start the service at login", runInstall},
-		"uninstall": {"patcc uninstall",
+		"uninstall": {"patcc uninstall [--no-stop] [--user NAME]",
 			"No longer start the service at login", runUninstall},
 		"stop": {"patcc stop [--yes]",
 			"Stop the service, with its radios and the Pat it started", runStop},
@@ -192,7 +192,7 @@ func runHelp(env *Env, args []string) int {
 }
 
 // withoutOptions are the commands that take no option.
-var withoutOptions = []string{"help", "version", "uninstall"}
+var withoutOptions = []string{"help", "version"}
 
 // printHelp prints how to use a command and what it does.
 func printHelp(env *Env, name string) {

@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/AC8L/patcc/internal/fakesystem"
 )
 
 // fakeRunner records what would have run. fail holds the output of the commands
@@ -334,17 +336,15 @@ func empty(t *testing.T, folder string) bool {
 	return len(entries) == 0
 }
 
-func TestInstallWindowsOnlyExplains(t *testing.T) {
+// Windows is set up through Machine alone.
+func TestOtherSystems(t *testing.T) {
 	home, r := t.TempDir(), &fakeRunner{}
-	p := Params{Exe: `C:\ham radio\patcc.exe`, WithPat: true, Addr: "127.0.0.1:9000"}
-	messages, err := Install("windows", p, home, r, false)
-	if err == nil {
-		t.Error("no error")
-	}
-	all := strings.Join(messages, "\n")
-	for _, want := range []string{"shell:startup", `"C:\ham radio\patcc.exe" http -a 127.0.0.1:9000 --with-pat`} {
-		if !strings.Contains(all, want) {
-			t.Errorf("messages lack %q: %q", want, messages)
+	for _, goos := range []string{"plan9", "windows"} {
+		if messages, err := Install(goos, params, home, r, false); err == nil || len(messages) != 0 {
+			t.Errorf("install on %s: %q, %v", goos, messages, err)
+		}
+		if messages, err := Uninstall(goos, home, r); err == nil || len(messages) != 0 {
+			t.Errorf("uninstall on %s: %q, %v", goos, messages, err)
 		}
 	}
 	if !empty(t, home) || len(r.calls) != 0 {
@@ -352,20 +352,11 @@ func TestInstallWindowsOnlyExplains(t *testing.T) {
 	}
 }
 
-func TestOtherSystems(t *testing.T) {
-	home, r := t.TempDir(), &fakeRunner{}
-	if _, err := Install("plan9", params, home, r, false); err == nil {
-		t.Error("install: no error")
-	}
-	if _, err := Uninstall("plan9", home, r); err == nil {
-		t.Error("uninstall: no error")
-	}
-	if messages, err := Uninstall("windows", home, r); err == nil ||
-		!strings.Contains(strings.Join(messages, "\n"), "shell:startup") {
-		t.Errorf("uninstall on Windows: %q, %v", messages, err)
-	}
-	if !empty(t, home) || len(r.calls) != 0 {
-		t.Errorf("something was done: calls %q", r.calls)
+func TestInstallDarwinBoot(t *testing.T) {
+	stubUser(t)
+	messages, err := Install("darwin", params, t.TempDir(), &fakeRunner{}, true)
+	if err != nil || !slices.Contains(messages, Machine{GOOS: "darwin"}.BootRefusal()) {
+		t.Errorf("messages %q, %v", messages, err)
 	}
 }
 
@@ -527,5 +518,63 @@ func TestInstallLinuxRefusesPath(t *testing.T) {
 		if !empty(t, home) || len(r.calls) != 0 || len(messages) != 0 {
 			t.Errorf("%q: something was done: %q %q", exe, r.calls, messages)
 		}
+	}
+}
+
+// After the switch on the page is turned off, the agent is loaded and has no
+// file. launchd refuses a second bootstrap, so install has to replace it.
+func TestDarwinInstallAfterDisarm(t *testing.T) {
+	stubUser(t)
+	home, s := t.TempDir(), fakesystem.New("darwin")
+	s.SetLoaded(true)
+	messages, err := Install("darwin", params, home, s, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := plistPath(home)
+	const target = "gui/501/io.github.ac8l.patcc"
+	calls := []string{
+		"launchctl bootstrap gui/501 " + file,
+		"launchctl print " + target,
+		"launchctl bootout " + target,
+		"launchctl bootstrap gui/501 " + file,
+	}
+	equal(t, "calls", s.Calls(), calls)
+	equal(t, "messages", messages, []string{"wrote " + file, "ran: " + calls[0] + " (failed)",
+		"ran: " + calls[1], "ran: " + calls[2], "ran: " + calls[3]})
+	if !s.Loaded() || s.Stopped() != 1 || s.Started() != 1 {
+		t.Errorf("loaded %v, stopped %d times, started %d times", s.Loaded(), s.Stopped(), s.Started())
+	}
+}
+
+// A bootstrap that fails with no agent loaded has another cause, which stands.
+func TestDarwinInstallBootstrapFails(t *testing.T) {
+	stubUser(t)
+	home, s := t.TempDir(), fakesystem.New("darwin")
+	s.Fail("launchctl bootstrap", "Bootstrap failed: 125: Domain does not support specified action\n")
+	messages, err := Install("darwin", params, home, s, false)
+	file := plistPath(home)
+	bootstrap := "launchctl bootstrap gui/501 " + file
+	want := bootstrap + ": exit status 1\nBootstrap failed: 125: Domain does not support specified action"
+	if err == nil || err.Error() != want {
+		t.Errorf("err %v, want %s", err, want)
+	}
+	equal(t, "calls", s.Calls(), []string{bootstrap, "launchctl print gui/501/io.github.ac8l.patcc"})
+	equal(t, "messages", messages, []string{"wrote " + file, "ran: " + bootstrap + " (failed)"})
+}
+
+// The agent that was unloaded may still be stopping when the new one is loaded.
+func TestDarwinInstallSecondBootstrapFails(t *testing.T) {
+	stubUser(t)
+	s := fakesystem.New("darwin")
+	s.SetLoaded(true)
+	s.Fail("launchctl bootstrap", "Bootstrap failed: 5: Input/output error\n")
+	_, err := Install("darwin", params, t.TempDir(), s, false)
+	if err == nil || !strings.Contains(err.Error(), "Input/output error") ||
+		!strings.Contains(err.Error(), "run patcc install again in a minute") {
+		t.Errorf("err %v", err)
+	}
+	if calls := s.Calls(); len(calls) != 4 {
+		t.Errorf("calls %q", calls)
 	}
 }

@@ -15,11 +15,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AC8L/patcc/internal/install"
 	"github.com/spf13/pflag"
 )
 
 const (
-	defaultAddr = "127.0.0.1:8090"
+	defaultAddr = install.DefaultAddr
 
 	dialTimeout = 10 * time.Second
 
