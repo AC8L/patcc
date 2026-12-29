@@ -1,0 +1,136 @@
+package install
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Level is when the system starts patcc by itself.
+type Level string
+
+const (
+	Off   Level = "off"
+	Login Level = "login" // when the operator logs in
+	Boot  Level = "boot"  // with the computer, also with nobody logged in
+)
+
+// User is a user of the system. ID is the user's number, on Windows the SID.
+type User struct{ Name, ID, Group string }
+
+// LoginEntries are the programs that Windows starts when a user logs in, for the one named "patcc".
+type LoginEntries interface {
+	Entry(sid string) (command string, on bool, err error) // "" when there is none; on is false when Windows has it switched off
+	SetEntry(sid, command string) error                    // also takes Windows' own "off" mark away
+	DeleteEntry(sid string) error                          // none there is no error
+}
+
+// Machine is a system as one operator's patcc sees it. Its functions set up or
+// take back the next start only: they start no patcc and stop none.
+type Machine struct {
+	GOOS      string
+	Home      string // the operator's
+	User      User   // the operator
+	Admin     bool   // an administrator acts for User, as under sudo
+	Runner    Runner
+	Entries   LoginEntries // Windows only
+	Daemons   string       // "" is /Library/LaunchDaemons
+	EndLinger bool         // Linux: Arm(Login) turns lingering off; only --boot=false sets it
+}
+
+// Status is what the system has set up.
+type Status struct {
+	Level Level
+	SetUp *Params // what the next start will be; nil when off, or when its file cannot be read
+	Note  string  // what the operator should know of it, or ""
+}
+
+// Step is how a level is reached from the one that is set up.
+type Step struct {
+	Command string `json:"command"` // what to type; "" when patcc does it at once
+	Why     string `json:"why"`     // why it is a command
+}
+
+// ByHand is the error of an Arm that did its part and needs a command for the
+// rest.
+type ByHand struct{ Step Step }
+
+func (e *ByHand) Error() string {
+	return e.Step.Why + "\nTo finish it, run: " + e.Step.Command
+}
+
+// Read asks the system what is set up. Nothing of it is remembered.
+func (m Machine) Read() (Status, error) {
+	if m.GOOS == "linux" {
+		return m.readSystemd()
+	}
+	return Status{}, unsupported(m.GOOS)
+}
+
+// Arm has the system start p at the level to, which is Login or Boot, from the
+// next time on. It replaces what was set up. The messages say what was done,
+// also when there is an error.
+func (m Machine) Arm(p Params, to Level) (messages []string, err error) {
+	if to != Login && to != Boot {
+		return nil, fmt.Errorf("patcc cannot be set to start at %q", to)
+	}
+	d := &done{runner: m.Runner}
+	p.Home = m.Home
+	if m.GOOS == "linux" {
+		err = d.armSystemd(m, p, to)
+	} else {
+		err = unsupported(m.GOOS)
+	}
+	return d.messages, err
+}
+
+// Disarm has the system no longer start patcc. That nothing is set up is no
+// error.
+func (m Machine) Disarm() (messages []string, err error) {
+	d := &done{runner: m.Runner}
+	if m.GOOS == "linux" {
+		err = d.disarmSystemd(m)
+	} else {
+		err = unsupported(m.GOOS)
+	}
+	return d.messages, err
+}
+
+// Step says how p gets from the level now to the level to: at once, by Arm or
+// Disarm, or by a command that the operator types.
+func (m Machine) Step(p Params, now, to Level) Step {
+	if m.GOOS == "linux" && now == Boot && to == Login {
+		return Step{
+			Command: p.command("install", "--no-start", "--boot=false"),
+			Why: "It turns lingering off for your user. When you are not logged in, that ends patcc and " +
+				"everything else that runs as you, so do it in a terminal of that computer.",
+		}
+	}
+	return Step{}
+}
+
+// BootRefusal says why the boot level is not offered here, or is "".
+func (m Machine) BootRefusal() string {
+	switch m.GOOS {
+	case "darwin":
+		return "Not offered on macOS: starting patcc with nobody logged in has not been shown to work there."
+	case "windows":
+		return "Not offered on Windows: starting patcc with nobody logged in has not been shown to work there."
+	}
+	return ""
+}
+
+// command is a command line of p's program with these words and then the
+// options of p.
+func (p Params) command(words ...string) string {
+	words = append(words, p.Arguments()[1:]...) // without "http"
+	return shellLine(append(append([]string{p.Exe}, words...), p.EnvArguments()...)...)
+}
+
+// shellLine is a command line to paste into a shell.
+func shellLine(words ...string) string {
+	quoted := make([]string, len(words))
+	for i, w := range words {
+		quoted[i] = ShellWord(w)
+	}
+	return strings.Join(quoted, " ")
+}

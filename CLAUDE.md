@@ -250,6 +250,7 @@ are HTTP clients of it. Under `internal/`:
 - `patapi`: the client of Pat's HTTP API, and changes to Pat's config
 - `install`: starting at login, with launchd or systemd
 - `fakepat`: a pretend Pat for tests and trial runs
+- `fakesystem`: a pretend systemd for tests and trial runs
 - `testkit`: stand-ins shared by the tests of several packages
 - `testport`: the TCP ports that tests use by number. A test never asks the system for a free port to use a moment
   later, and never picks a number of its own: the system may give such a port to any outgoing connection.

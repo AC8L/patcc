@@ -1,8 +1,10 @@
 package install
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
@@ -244,6 +246,161 @@ func (d *done) uninstallSystemd(home string) error {
 		return err
 	}
 	return d.run("systemctl", "--user", "daemon-reload")
+}
+
+// readSystemd is Machine.Read on Linux.
+func (m Machine) readSystemd() (Status, error) {
+	status := Status{Level: Off}
+	file := unitFile(m.Home)
+	if exists(file) {
+		on, err := m.unitEnabled()
+		if err != nil {
+			return Status{}, err
+		}
+		if on {
+			status.Level = Login
+			// A unit that patcc did not write is started all the same, so that it
+			// cannot be read is no error.
+			if text, err := os.ReadFile(file); err == nil {
+				if p, err := ParseUnit(string(text)); err == nil {
+					status.SetUp = &p
+				}
+			}
+		}
+	}
+	if m.lingers() {
+		if status.Level == Login {
+			status.Level = Boot
+		} else {
+			status.Note = "Lingering is still on for your user. If nothing else needs it: loginctl disable-linger"
+		}
+	}
+	return status, nil
+}
+
+// unitEnabled asks systemd whether it starts the unit. The answer is in the
+// words: the exit status is a failure for "disabled" too.
+func (m Machine) unitEnabled() (bool, error) {
+	args := []string{"--user", "is-enabled", unitName}
+	out, err := m.Runner.Run("systemctl", args...)
+	for line := range strings.Lines(out) {
+		switch strings.TrimSpace(line) {
+		case "enabled":
+			return true, nil
+		case "disabled":
+			return false, nil
+		}
+	}
+	words := strings.TrimSpace(out)
+	if words == "" && err != nil {
+		words = err.Error()
+	}
+	return false, fmt.Errorf("systemctl %s: %s", strings.Join(args, " "), cmp.Or(words, "no answer"))
+}
+
+// lingers says whether systemd runs the operator's services with nobody logged
+// in. loginctl fails for a user who is not logged in and does not linger.
+func (m Machine) lingers() bool {
+	out, err := m.Runner.Run("loginctl", append(m.ofUser("show-user"), "--property=Linger")...)
+	if err != nil {
+		return false
+	}
+	for line := range strings.Lines(out) {
+		if strings.TrimSpace(line) == "Linger=yes" {
+			return true
+		}
+	}
+	return false
+}
+
+// ofUser are the arguments of loginctl with the operator's name after them.
+// Without a name, loginctl takes the caller.
+func (m Machine) ofUser(args ...string) []string {
+	if m.User.Name != "" {
+		args = append(args, m.User.Name)
+	}
+	return args
+}
+
+// armSystemd is Machine.Arm on Linux.
+func (d *done) armSystemd(m Machine, p Params, to Level) error {
+	file := unitFile(m.Home)
+	if m.Admin {
+		// "systemctl --user" would reach the administrator's own services.
+		if to != Boot {
+			return notAsAdmin(m)
+		}
+		if !exists(file) {
+			return fmt.Errorf("patcc is not set up to start for the user %s: there is no %s", m.User.Name, file)
+		}
+		return d.run("loginctl", m.ofUser("enable-linger")...)
+	}
+	if err := refusedPath(p.Exe); err != nil {
+		return err
+	}
+	if err := refusedByUnit(p); err != nil {
+		return err
+	}
+	if err := d.write(file, Unit(p)); err != nil {
+		return err
+	}
+	if err := d.run("systemctl", "--user", "daemon-reload"); err != nil {
+		return err
+	}
+	if err := d.run("systemctl", "--user", "enable", unitName); err != nil {
+		return err
+	}
+	if to == Login {
+		if m.EndLinger {
+			return d.run("loginctl", m.ofUser("disable-linger")...)
+		}
+		if m.lingers() {
+			d.say("Lingering is on for your user, so patcc also starts with nobody logged in.")
+		}
+		return nil
+	}
+	if m.lingers() {
+		return nil
+	}
+	return d.askLinger(m, p)
+}
+
+// askLinger turns lingering on. Some systems want an administrator's password
+// for it. patcc never asks for one, so the operator then gets the command.
+func (d *done) askLinger(m Machine, p Params) error {
+	args := m.ofUser("--no-ask-password", "enable-linger")
+	line := strings.Join(append([]string{"loginctl"}, args...), " ")
+	out, err := d.runner.Run("loginctl", args...)
+	if err != nil {
+		d.say("ran: %s (failed)", line)
+		return &ByHand{Step{
+			Command: shellLine("sudo", p.Exe, "install", "--boot", "--user", m.User.Name),
+			Why: "The system did not let patcc turn lingering on for your user: " +
+				cmp.Or(strings.TrimSpace(out), err.Error()),
+		}}
+	}
+	d.say("ran: %s", line)
+	return nil
+}
+
+// disarmSystemd is Machine.Disarm on Linux.
+func (d *done) disarmSystemd(m Machine) error {
+	if m.Admin {
+		return notAsAdmin(m)
+	}
+	file := unitFile(m.Home)
+	if !exists(file) {
+		d.say("nothing was set up: there is no %s", file)
+		return nil
+	}
+	// The file stays. Without it systemd would forget KillMode=process and the
+	// time to stop of the patcc that runs now, and at a logout would kill rigctld
+	// before patcc can unkey the radio.
+	return d.run("systemctl", "--user", "disable", unitName)
+}
+
+func notAsAdmin(m Machine) error {
+	return fmt.Errorf("an administrator cannot change this for the user %s: run it as that user, without sudo", m.User.Name)
 }
 
 // refusedPath says why systemd would not run the program at exe, or nil. It

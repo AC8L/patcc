@@ -1,0 +1,165 @@
+// Package fakesystem is a pretend system that starts patcc with the computer,
+// for tests and trial runs. It answers the commands that patcc gives the real
+// one, runs none of them, and reads and writes no file.
+package fakesystem
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+)
+
+const unit = "patcc.service"
+
+// System is a pretend system with one user, who is logged in.
+type System struct {
+	goos string
+
+	mu               sync.Mutex
+	calls            []string
+	failing          []failure
+	enabled          bool // the unit, for the next start
+	running          bool
+	linger           bool
+	started, stopped int
+}
+
+type failure struct{ prefix, output string }
+
+// New is a system on which nothing is set up. goos is named as in
+// runtime.GOOS.
+func New(goos string) *System { return &System{goos: goos} }
+
+var errExit = errors.New("exit status 1")
+
+// Run does what the command would do. One that it does not know fails.
+func (s *System) Run(name string, args ...string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	call := strings.Join(append([]string{name}, args...), " ")
+	s.calls = append(s.calls, call)
+	for _, f := range s.failing {
+		if strings.HasPrefix(call, f.prefix) {
+			return f.output, errExit
+		}
+	}
+	if s.goos == "linux" {
+		switch name {
+		case "systemctl":
+			return s.systemctl(strings.Join(args, " "))
+		case "loginctl":
+			return s.loginctl(args)
+		}
+	}
+	return unknown(call)
+}
+
+func unknown(call string) (string, error) {
+	return "fakesystem: unknown command: " + call, errExit
+}
+
+func (s *System) systemctl(args string) (string, error) {
+	switch args {
+	case "--user daemon-reload":
+	case "--user enable " + unit:
+		s.enabled = true
+	case "--user enable --now " + unit:
+		s.enabled = true
+		if !s.running {
+			s.running = true
+			s.started++
+		}
+	case "--user disable " + unit:
+		s.enabled = false
+	case "--user disable --now " + unit:
+		s.enabled = false
+		if s.running {
+			s.running = false
+			s.stopped++
+		}
+	case "--user is-enabled " + unit:
+		if !s.enabled {
+			return "disabled\n", errExit
+		}
+		return "enabled\n", nil
+	default:
+		return unknown("systemctl " + args)
+	}
+	return "", nil
+}
+
+// loginctl takes any user's name for that of the one user.
+func (s *System) loginctl(args []string) (string, error) {
+	words := slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--no-ask-password" })
+	if len(words) > 0 {
+		switch words[0] {
+		case "enable-linger":
+			s.linger = true
+			return "", nil
+		case "disable-linger":
+			s.linger = false
+			return "", nil
+		case "show-user":
+			if words[len(words)-1] != "--property=Linger" {
+				break
+			}
+			if s.linger {
+				return "Linger=yes\n", nil
+			}
+			return "Linger=no\n", nil
+		}
+	}
+	return unknown("loginctl " + strings.Join(args, " "))
+}
+
+// Calls are the commands so far, those that failed too.
+func (s *System) Calls() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.calls)
+}
+
+// Fail makes every command that begins with prefix fail with this output from
+// now on, and do nothing.
+func (s *System) Fail(prefix, output string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failing = append(s.failing, failure{prefix, output})
+}
+
+// SetRunning says whether the service runs. It does not count as a start or a
+// stop.
+func (s *System) SetRunning(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.running = on
+}
+
+// Started is how often a command started the service.
+func (s *System) Started() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.started
+}
+
+// Stopped is how often a command stopped the service.
+func (s *System) Stopped() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stopped
+}
+
+// SetLinger turns lingering on or off for the user.
+func (s *System) SetLinger(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.linger = on
+}
+
+// Linger says whether lingering is on for the user.
+func (s *System) Linger() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.linger
+}
