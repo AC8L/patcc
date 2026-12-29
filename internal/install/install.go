@@ -17,12 +17,11 @@ const DefaultAddr = "127.0.0.1:8090"
 
 // Params is what the service file is made of.
 type Params struct {
-	Exe      string // the program, at a lasting place
-	AppImage bool   // Exe is an AppImage; what is read back does not say so
-	WithPat  bool
-	Addr     string // the address of the page, or "" for the default
-	Path     string // PATH at the moment of install
-	Home     string // the home folder, for launchd's log; Install sets it
+	Exe     string // the program, at a lasting place
+	WithPat bool
+	Addr    string // the address of the page, or "" for the default
+	Path    string // PATH at the moment of install
+	Home    string // the home folder, for launchd's log; Install sets it
 	// Env are the PATCC_ variables to run with, as "NAME=value", sorted. The
 	// address is not among them: it is Addr. None has an empty value.
 	Env []string

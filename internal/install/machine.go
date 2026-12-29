@@ -33,7 +33,6 @@ type LoginEntries interface {
 // patcc of a user who is not logged in.
 type Machine struct {
 	GOOS      string
-	AppImage  bool   // patcc runs from an AppImage
 	Home      string // the operator's
 	User      User   // the operator
 	Admin     bool   // an administrator acts for User, as under sudo
@@ -137,8 +136,7 @@ func (m Machine) Disarm() (messages []string, err error) {
 // Step says how p gets from the level now to the level to: at once, by Arm or
 // Disarm, or by a command that the operator types.
 func (m Machine) Step(p Params, now, to Level) Step {
-	// With an AppImage lingering stays as it is, so there Arm does it at once.
-	if m.GOOS == "linux" && !m.AppImage && now == Boot && to == Login {
+	if m.GOOS == "linux" && now == Boot && to == Login {
 		return Step{
 			Command: p.command("install", "--no-start", "--boot=false"),
 			Why: "It turns lingering off for your user. When you are not logged in, that ends patcc and " +
@@ -151,11 +149,6 @@ func (m Machine) Step(p Params, now, to Level) Step {
 // BootRefusal says why the boot level is not offered here, or is "".
 func (m Machine) BootRefusal() string {
 	switch m.GOOS {
-	case "linux":
-		if m.AppImage {
-			return "Not offered for an AppImage: starting one with nobody logged in has not been shown to work. " +
-				"Take the archive for Linux."
-		}
 	case "darwin":
 		return "Not offered on macOS: starting patcc with nobody logged in has not been shown to work there."
 	case "windows":

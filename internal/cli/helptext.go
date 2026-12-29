@@ -44,8 +44,7 @@ on a Raspberry Pi with no screen: it turns lingering on for your user.
 --boot=false turns lingering off again, for everything that runs as you.
 Without either, lingering stays as it is. On macOS and Windows a start before
 the login is not offered: there --boot says so, and sets up the start at
-login. So it does in an AppImage, and one that runs unpacked cannot be set up
-at all.
+login. An AppImage that runs unpacked cannot be set up at all.
 
 --with-pat and -a ADDRESS are for the service, as with "patcc http". The
 service does not see the PATCC_ variables of this terminal: use the settings

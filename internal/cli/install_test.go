@@ -1277,8 +1277,6 @@ func TestHTTPServesStartup(t *testing.T) {
 const (
 	saysUnpacked = "This AppImage runs unpacked, because this system cannot mount it. patcc could not be stopped " +
 		"properly as a service. Install the package fuse3, or take the archive for Linux."
-	saysNoBoot = "Not offered for an AppImage: starting one with nobody logged in has not been shown to work. " +
-		"Take the archive for Linux."
 )
 
 // inAppImage has the pretend patcc run from now on from an AppImage at file,
@@ -1312,7 +1310,7 @@ func TestInstallFromAppImage(t *testing.T) {
 		if !strings.Contains(unit, `ExecStart="`+file+`" http -a 127.0.0.1:9000`) || strings.Contains(unit, ".mount_") {
 			t.Errorf("%s: the unit is\n%s", option, unit)
 		}
-		if strings.Contains(out, "install --boot") || strings.Contains(out, ".mount_") {
+		if strings.Contains(out, "install --boot") != (option != "--no-start") || strings.Contains(out, ".mount_") {
 			t.Errorf("%s: out %q", option, out)
 		}
 		m.has(t, install.Login)
@@ -1397,65 +1395,79 @@ func TestInstallBootFromAppImage(t *testing.T) {
 		m := answering(t, "linux")
 		m.inAppImage(t, m.exe+".AppImage", ".mount_patccAAAAAA")
 		c, out, errOut := run(args...)
-		if c != 0 || errOut != "" || strings.Count(out, saysNoBoot+"\n") != 1 || strings.Contains(out, "install --boot") {
+		if c != 0 || errOut != "" || strings.Contains(out, "Not offered") {
 			t.Errorf("%q: code %d, out %q, err %q", args, c, out, errOut)
 		}
-		m.has(t, install.Login)
-		if m.system.Linger() {
+		m.has(t, install.Boot)
+		if !m.system.Linger() {
 			t.Errorf("%q: calls %q", args, m.system.Calls())
 		}
-		if _, out, _ := run("install", "--show"); !strings.Contains(out, "at login\n") || !strings.Contains(out, saysNoBoot) {
+		if _, out, _ := run("install", "--show"); strings.Contains(out, "Not offered") {
 			t.Errorf("--show: %q", out)
 		}
 	}
-	for _, root := range []bool{false, true} {
-		m := answering(t, "linux")
-		m.inAppImage(t, m.exe+".AppImage", ".mount_patccAAAAAA")
-		isRoot = func() bool { return root }
-		c, out, errOut := run("install", "--boot", "--user", "ham")
-		if c != 1 || out != "" || !strings.Contains(errOut, saysNoBoot) || strings.Contains(errOut, "sudo") {
-			t.Errorf("--user, root %v: code %d, out %q, err %q", root, c, out, errOut)
-		}
-		m.nothingDone(t)
+
+	m := answering(t, "linux")
+	file := m.exe + ".AppImage"
+	m.inAppImage(t, file, ".mount_patccAAAAAA")
+	c, out, errOut := run("install", "--boot", "--user", "ham")
+	if c != 1 || out != "" || !strings.Contains(errOut, "sudo "+install.ShellWord(file)+" install --boot --user ham\n") {
+		t.Errorf("--user without root: code %d, out %q, err %q", c, out, errOut)
 	}
+	m.nothingDone(t)
+	if c, _, errOut := run("install", "--no-start"); c != 0 {
+		t.Fatalf("code %d, err %q", c, errOut)
+	}
+	isRoot = func() bool { return true }
+	before := len(m.system.Calls())
+	if c, _, errOut := run("install", "--boot", "--user", "ham"); c != 0 || errOut != "" {
+		t.Errorf("--user as root: code %d, err %q", c, errOut)
+	}
+	if calls := m.system.Calls()[before:]; !slices.Equal(calls, []string{"loginctl enable-linger ham"}) {
+		t.Errorf("calls %q", calls)
+	}
+	m.has(t, install.Boot)
+
+	// One that runs unpacked stays refused.
+	m = answering(t, "linux")
+	m.inAppImage(t, m.exe+".AppImage", "appimage_extracted_1")
+	if c, out, errOut := run("install", "--boot"); c != 1 || out != "" || !strings.Contains(errOut, saysUnpacked) {
+		t.Errorf("unpacked: code %d, out %q, err %q", c, out, errOut)
+	}
+	m.nothingDone(t)
 }
 
 // As on a Raspberry Pi that was set up from the archive before.
 func TestAppImageWithLingerOn(t *testing.T) {
-	const saysLinger = "Lingering is on for your user, so patcc also starts with nobody logged in. " +
-		"That has not been shown to work for an AppImage."
+	const saysLinger = "Lingering is on for your user, so patcc also starts with nobody logged in."
 	m := answering(t, "linux")
 	m.system.SetLinger(true)
 	m.inAppImage(t, m.exe+".AppImage", ".mount_patccAAAAAA")
-	var said []string
 	for _, args := range [][]string{{"install"}, {"install", "--boot"}, {"install", "--no-start"}, {"install", "--no-start", "--boot"}} {
 		c, out, errOut := run(args...)
-		if c != 0 || errOut != "" || slices.Contains(args, "--no-start") && !strings.Contains(out, saysLinger+"\n") {
+		// Only the one that is set up at login says that lingering is on.
+		says := slices.Equal(args, []string{"install", "--no-start"})
+		if c != 0 || errOut != "" || says && !strings.Contains(out, saysLinger+"\n") ||
+			strings.Contains(out, "shown to work") {
 			t.Errorf("%q: code %d, out %q, err %q", args, c, out, errOut)
 		}
-		said = append(said, out)
 		m.has(t, install.Boot) // what the system really does
 	}
 	addr := serveHere(t)
-	for _, to := range []install.Level{"", install.Login, install.Boot} { // the last to set it up anew
+	for _, to := range []install.Level{"", install.Boot} { // the last to set it up anew
 		v := startupView(t, addr, to)
-		if v.Level != install.Boot || v.BootRefusal != saysNoBoot || v.Refusal != "" || v.Error != "" {
+		if v.Level != install.Boot || v.BootRefusal != "" || v.Refusal != "" || v.Error != "" {
 			t.Errorf("to %q: %+v", to, v)
 		}
 		if to != "" && len(v.Differs) != 0 {
 			t.Errorf("to %q: it differs: %q", to, v.Differs)
 		}
-		for level, step := range v.Steps {
-			if step != (install.Step{}) {
-				t.Errorf("to %q: the step to %s: %+v", to, level, step)
-			}
+		if step := v.Steps[install.Login]; !strings.Contains(step.Command, "--boot=false") {
+			t.Errorf("to %q: the step to login: %+v", to, step)
 		}
 	}
-	if !m.system.Linger() || slices.ContainsFunc(m.system.Calls(), func(s string) bool { return strings.Contains(s, "able-linger") }) {
-		t.Errorf("lingering was touched: %q", m.system.Calls())
-	}
-	if all := strings.Join(said, ""); strings.Contains(all, "install --boot") {
-		t.Errorf("out %q", all)
+	if !m.system.Linger() || slices.ContainsFunc(m.system.Calls(), func(s string) bool { return strings.Contains(s, "disable-linger") }) {
+		t.Errorf("lingering was turned off: %q", m.system.Calls())
 	}
 }
 

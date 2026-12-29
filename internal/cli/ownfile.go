@@ -64,10 +64,9 @@ func unpackedRefusal(image appImage) error {
 // effect, and this option.
 func running(addr string, withPat bool) install.Running {
 	exe, exeErr := ownFile()
-	image, inside, _ := ownAppImage() // that its file is gone is in exeErr
+	image, _, _ := ownAppImage() // that its file is gone is in exeErr
 	environment := slices.Concat(environ(), dirs.Moved(os.Getenv))
 	run := install.Running{Params: runParams(exe, addr, withPat, environment, os.Getenv("PATH"))}
-	run.Params.AppImage = inside
 	if run.Refusal = install.Supported(goos); run.Refusal != nil {
 		return run
 	}
