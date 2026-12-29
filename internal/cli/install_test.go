@@ -176,33 +176,6 @@ func TestInstallResolvesLinks(t *testing.T) {
 	}
 }
 
-func TestInstallRefusesPassingPlace(t *testing.T) {
-	for _, linked := range []bool{false, true} {
-		m := pretend(t, "darwin")
-		inTemp := filepath.Join(m.temp, "go-build1", "patcc")
-		if err := os.MkdirAll(filepath.Dir(inTemp), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(inTemp, nil, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if linked {
-			link := m.exe + "-link"
-			if err := os.Symlink(inTemp, link); err != nil {
-				t.Skipf("no symlinks here: %v", err)
-			}
-			m.exe = link
-		} else {
-			m.exe = inTemp
-		}
-		c, out, errOut := run("install")
-		if c != 1 || out != "" || !strings.Contains(errOut, "lasting place") {
-			t.Errorf("linked %v: code %d, out %q, err %q", linked, c, out, errOut)
-		}
-		m.nothingDone(t)
-	}
-}
-
 // "go run" leaves its program in the temporary folder or, the second time, in
 // Go's build cache.
 func TestPassingFolders(t *testing.T) {

@@ -49,28 +49,6 @@ func defaultPassingFolders() []string {
 	return folders
 }
 
-// lastingExecutable is the path of the running program, with symlinks resolved.
-// A program that will not stay there is an error.
-func lastingExecutable() (string, error) {
-	exe, err := executable()
-	if err == nil {
-		exe, err = filepath.EvalSymlinks(exe)
-	}
-	if err != nil {
-		return "", fmt.Errorf("cannot tell where patcc is: %w", err)
-	}
-	for _, folder := range passingFolders() {
-		if resolved, err := filepath.EvalSymlinks(folder); err == nil {
-			folder = resolved
-		}
-		if rel, err := filepath.Rel(folder, exe); err == nil && filepath.IsLocal(rel) {
-			return "", fmt.Errorf("%s is in a temporary folder or in Go's build cache, as with \"go run\".\n"+
-				"Build or copy patcc to a lasting place first, and run install from there.", exe)
-		}
-	}
-	return exe, nil
-}
-
 // unseenVariables is what to say of the PATCC_ variables, or "". It names them
 // and never their values.
 func unseenVariables(environment []string) string {
@@ -114,7 +92,10 @@ func runInstall(env *Env, args []string) int {
 			return c.usage("the port of %q is not a number from 1 to 65535", c.addr)
 		}
 	}
-	exe, err := lastingExecutable()
+	exe, err := ownFile()
+	if err == nil {
+		err = lasting(exe)
+	}
 	if err != nil {
 		return c.end(err)
 	}

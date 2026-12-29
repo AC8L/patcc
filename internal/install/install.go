@@ -8,8 +8,12 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
+
+// DefaultAddr is where the page is served when no address is given.
+const DefaultAddr = "127.0.0.1:8090"
 
 // Params is what the service file is made of.
 type Params struct {
@@ -18,10 +22,14 @@ type Params struct {
 	Addr    string // the address of the page, or "" for the default
 	Path    string // PATH at the moment of install
 	Home    string // the home folder, for launchd's log; Install sets it
+	// Env are the PATCC_ variables to run with, as "NAME=value", sorted. The
+	// address is not among them: it is Addr. None has an empty value.
+	Env []string
 }
 
-// arguments are those of the program in the service file.
-func (p Params) arguments() []string {
+// Arguments are those of the program in the service file. The variables are not
+// among them: a service file holds those itself.
+func (p Params) Arguments() []string {
 	args := []string{"http"}
 	if p.Addr != "" {
 		args = append(args, "-a", p.Addr)
@@ -30,6 +38,27 @@ func (p Params) arguments() []string {
 		args = append(args, "--with-pat")
 	}
 	return args
+}
+
+// EnvArguments are the words that give the variables on a command line, for
+// where there is no other place for them.
+func (p Params) EnvArguments() []string {
+	var args []string
+	for _, v := range p.Env {
+		args = append(args, "--env", v)
+	}
+	return args
+}
+
+// plainWord matches what a shell takes as it is.
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
+
+// ShellWord is s as one word of a shell's command line on macOS and Linux.
+func ShellWord(s string) string {
+	if plainWord.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // stopSeconds is how long patcc has to end before it is killed: it unkeys the
@@ -158,5 +187,5 @@ func Uninstall(goos string, home string, r Runner) (messages []string, err error
 }
 
 func windowsTarget(p Params) string {
-	return strings.Join(append([]string{`"` + p.Exe + `"`}, p.arguments()...), " ")
+	return strings.Join(append([]string{`"` + p.Exe + `"`}, p.Arguments()...), " ")
 }

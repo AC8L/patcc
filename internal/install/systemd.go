@@ -33,7 +33,7 @@ func argument(s string) string {
 // Unit is the systemd user unit.
 func Unit(p Params) string {
 	command := []string{quote(p.Exe)}
-	for _, arg := range p.arguments() {
+	for _, arg := range p.Arguments() {
 		command = append(command, argument(arg))
 	}
 	exec := strings.Join(command, " ")

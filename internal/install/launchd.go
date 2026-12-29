@@ -42,7 +42,7 @@ func Plist(p Params) string {
 	<key>ProgramArguments</key>
 	<array>
 `)
-	for _, arg := range append([]string{p.Exe}, p.arguments()...) {
+	for _, arg := range append([]string{p.Exe}, p.Arguments()...) {
 		b.WriteString("\t\t" + xmlString(arg) + "\n")
 	}
 	fmt.Fprintf(&b, `	</array>

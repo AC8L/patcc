@@ -24,6 +24,9 @@ it is set, to true or false, and after that the setting "Start Pat with
 patcc". A Pat that already answers is left as it is, and no second one is
 started.
 
+--env NAME=VALUE sets a PATCC_ variable for this run, and may be given more
+than once. It is for where there is no other way to give one.
+
 Only one patcc can run with the same config or state folder.`,
 
 	"install": `Makes "patcc http" start by itself when you log in: with launchd on macOS and

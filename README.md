@@ -146,7 +146,7 @@ a Mac, ALSA on Linux, and which `xara` program patcc uses.
 
 | Command | What it does |
 | --- | --- |
-| `patcc http [-a ADDRESS] [--with-pat]` | Run the service: the web page and each radio's `rigctld` |
+| `patcc http [-a ADDRESS] [--with-pat] [--env NAME=VALUE]` | Run the service: the web page and each radio's `rigctld` |
 | `patcc status` | Show the radios, Hamlib and Pat |
 | `patcc models [TEXT]` | List Hamlib's radio models, or those matching the text |
 | `patcc ports` | List the serial ports |

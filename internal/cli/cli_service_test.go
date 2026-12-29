@@ -1233,3 +1233,46 @@ func TestStartCommand(t *testing.T) {
 		t.Errorf("without variables: %s", got)
 	}
 }
+
+// A variable given with --env counts as one that patcc was started with, and the
+// line to start it again names it as that, once.
+func TestHTTPEnvOption(t *testing.T) {
+	first := "PATCC_FIRST_PORT=" + strconv.Itoa(testkit.FreePort(t))
+	p := startProgram(t, []string{"--env", first}, standInEnv(testkit.NewHamlib(t, testkit.RigOK))...)
+	s := testService{t: t, addr: p.addr}
+
+	resp, err := http.Get("http://" + p.addr + "/api/settings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var settings struct{ Env map[string]string }
+	if err := json.NewDecoder(resp.Body).Decode(&settings); err != nil {
+		t.Fatal(err)
+	}
+	if got := "PATCC_FIRST_PORT=" + settings.Env["PATCC_FIRST_PORT"]; got != first {
+		t.Errorf("settings show %q, want %q", got, first)
+	}
+
+	out := s.ok("stop", "--yes")
+	if strings.Count(out, "PATCC_FIRST_PORT=") != 1 || !strings.Contains(out, first) || strings.Contains(out, "--env") {
+		t.Errorf("the start command does not name %q once: %q", first, out)
+	}
+	p.ends(nil)
+}
+
+func TestHTTPEnvUsage(t *testing.T) {
+	t.Setenv("PATCC_CONFIG_DIR", t.TempDir())
+	t.Setenv("PATCC_STATE_DIR", t.TempDir())
+	home := os.Getenv("HOME")
+	for _, v := range []string{"HOME=/x", "PATCC_X"} {
+		code, errOut := serveToExit(t, "-a", "127.0.0.1:0", "--env", v)
+		if code != exitUsage {
+			t.Errorf("--env %s: code %d, err %q", v, code, errOut)
+		}
+		contains(t, errOut, "PATCC_NAME=VALUE", "usage: patcc http")
+	}
+	if os.Getenv("HOME") != home {
+		t.Error("a refused variable was set")
+	}
+}

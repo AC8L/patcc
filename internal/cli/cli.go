@@ -71,7 +71,7 @@ func init() {
 		Run:   runVersion,
 	}
 	for name, cmd := range map[string]command{
-		"http": {"patcc http [-a ADDRESS] [--with-pat]",
+		"http": {"patcc http [-a ADDRESS] [--with-pat] [--env NAME=VALUE]...",
 			"Run the service: the web page and each radio's rigctld", runHTTP},
 		"install": {"patcc install [--with-pat] [--boot] [-a ADDRESS]",
 			"Start the service at login", runInstall},

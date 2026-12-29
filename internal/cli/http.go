@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/AC8L/patcc/internal/dirs"
 	"github.com/AC8L/patcc/internal/httpapi"
+	"github.com/AC8L/patcc/internal/install"
 	"github.com/AC8L/patcc/internal/lockfile"
 	"github.com/AC8L/patcc/internal/service"
 )
@@ -74,9 +74,6 @@ func ordinaryEnd(err error) bool {
 	return errors.Is(err, net.ErrClosed) || errors.Is(err, http.ErrServerClosed)
 }
 
-// plainWord matches what a shell takes as it is.
-var plainWord = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
-
 // startCommand is what to type to start this patcc again: the program, its
 // arguments, and the PATCC_ variables it was started with, since those change
 // what it does. For a shell on macOS and Linux it is one line that can be
@@ -105,30 +102,46 @@ func startCommand(goos, exe string, args, environment []string) string {
 		return line
 	}
 
-	quote := func(s string) string {
-		if plainWord.MatchString(s) {
-			return s
-		}
-		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-	}
 	var words []string
 	for _, v := range vars {
 		name, value, _ := strings.Cut(v, "=")
-		words = append(words, name+"="+quote(value))
+		words = append(words, name+"="+install.ShellWord(value))
 	}
-	words = append(words, quote(exe))
+	words = append(words, install.ShellWord(exe))
 	for _, arg := range args {
-		words = append(words, quote(arg))
+		words = append(words, install.ShellWord(arg))
 	}
 	return strings.Join(words, " ")
+}
+
+// setVariables sets what --env gives, for a system that has no other place for
+// a service's variables. Nothing is set unless every one is a PATCC_ variable.
+func setVariables(variables []string) error {
+	for _, v := range variables {
+		if name, _, ok := strings.Cut(v, "="); !ok || !strings.HasPrefix(name, "PATCC_") {
+			return fmt.Errorf("--env takes PATCC_NAME=VALUE, not %q", v)
+		}
+	}
+	for _, v := range variables {
+		name, value, _ := strings.Cut(v, "=")
+		if err := os.Setenv(name, value); err != nil {
+			return fmt.Errorf("--env %s: %w", name, err)
+		}
+	}
+	return nil
 }
 
 func runHTTP(env *Env, args []string) int {
 	c := newCmdline(env, "http")
 	c.flags.StringVarP(&c.addr, "addr", "a", "", "address of the page (default "+defaultAddr+")")
 	withPat := c.flags.Bool("with-pat", false, "start Pat too")
+	variables := c.flags.StringArray("env", nil, "set a PATCC_ variable, as NAME=VALUE")
 	if _, code, ok := c.parse(args, 0, 0); !ok {
 		return code
+	}
+	// Before anything reads a variable: these count as the terminal's own do.
+	if err := setVariables(*variables); err != nil {
+		return c.usage("%v", err)
 	}
 	addr := address(c.addr, env.Getenv)
 	if _, _, err := net.SplitHostPort(addr); err != nil {
@@ -161,10 +174,12 @@ func runHTTP(env *Env, args []string) int {
 		return c.end(err)
 	}
 	defer releaseConfig()
-	exe, err := executable()
+	exe, err := ownFile()
 	if err != nil {
 		exe = os.Args[0]
 	}
+	// Not the words as typed: what --env gave is among the variables.
+	again := startCommand(runtime.GOOS, exe, install.Params{Addr: c.addr, WithPat: *withPat}.Arguments(), environ())
 	svc, err := service.New(service.Options{
 		ConfigDir:    config,
 		StateDir:     state,
@@ -173,7 +188,7 @@ func runHTTP(env *Env, args []string) int {
 		LogOut:       env.Stdout,
 		WithPat:      *withPat,
 		Carried:      set,
-		StartCommand: startCommand(runtime.GOOS, exe, append([]string{"http"}, args...), environ()),
+		StartCommand: again,
 	})
 	if err != nil {
 		return c.end(err)
