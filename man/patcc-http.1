@@ -181,9 +181,10 @@ patcc lists them and never changes them.
 .SS Modem to Radio Bindings
 A binding is the XARA modem set up for one radio, for Pat's VARA HF or VARA
 FM. XARA speaks VARA's protocol and Pat has no entry named XARA, so in Pat it
-is VARA HF or VARA FM throughout. patcc does not carry XARA yet: it uses the
-xara program that the settings name, or the one on the PATH. XARA runs on
-macOS and Linux, not on Windows. The file XARA.md of the project has more.
+is VARA HF or VARA FM throughout. A patcc for Linux or macOS carries XARA and
+uses it unless another xara program is named. One that carries none uses the
+program that is named, or the one on the PATH. XARA runs on macOS and Linux,
+not on Windows. The file XARA.md of the project has more.
 .PP
 \fIAdd a binding\fP opens the form: the mode, the radio, the sound devices to
 receive from and to transmit to, the \fITX drive\fP in dB, for VARA FM the
@@ -282,9 +283,9 @@ on a Mac, \fIAdd to Home Screen\fP on a phone, \fIInstall\fP or \fICreate
 shortcut\fP in Chrome. The app gets the logo of patcc. It is only a window on
 the page: the service must still be running.
 .SH "HAMLIB AND PAT"
-A patcc may carry Hamlib and Pat inside itself. \fBpatcc components\fP and
+A patcc may carry Hamlib, Pat and XARA inside itself. \fBpatcc components\fP and
 \fIAbout patcc\fP list what it carries, with versions, licences and sources.
-One built from source carries nothing and uses what is installed.
+One built with \fBgo build\fP carries nothing and uses what is installed.
 .SS Which Hamlib is in use
 The first of these that there is: the folder of the variable PATCC_HAMLIB_DIR,
 else of the setting \fIHamlib's folder\fP; the Hamlibs that patcc carries;
@@ -319,7 +320,8 @@ with it.
 .SS Which xara is started
 The first of these that there is: the program of the variable PATCC_XARA_BIN;
 that of the setting \fIThe xara program\fP; the xara that patcc carries; the
-xara on the PATH. This patcc carries no XARA yet.
+xara on the PATH. A patcc for Windows carries none, nor does one built without
+XARA.
 .SS A second Hamlib
 A patcc that carries Hamlib may carry a second one for the Lab599 TX\-500MP, as
 model 2060: Hamlib's releases have had no model for that radio, and their model

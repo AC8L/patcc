@@ -46,7 +46,7 @@ go vet ./...
 go test ./...
 scripts/dev-run.sh    # a trial run with a pretend Pat, its own folders and its own ports; Ctrl-C ends it
 scripts/dev-run.sh --carried    # the same with a patcc that carries stand-ins for two Hamlibs and a Pat
-./make.bash           # builds ./patcc with the real Hamlibs and Pat inside; minutes the first time
+./make.bash           # builds ./patcc with the real Hamlibs, Pat and XARA inside; minutes the first time
 ```
 
 Run the first three before every commit. The tests use the installed Hamlib if there is one.
@@ -72,24 +72,28 @@ payload in the working tree: every build from it would carry it. `scripts/dev-ru
 
 `patcc carried-check` is for the build, and `patcc help` does not list it. It unpacks what the program carries
 into a temporary folder, which it removes again, runs the programs there, and fails if they are not as the
-manifest says: each program has its files; `rigctld --version` and `pat version` hold the manifest's version; each
-Hamlib lists the models it is carried for, and the Hamlib for all other models lists none of those. Run it on a
-built patcc on the system it was built for.
+manifest says: each program has its files; `rigctld --version`, `pat version` and `xara --version` hold the
+manifest's version; each Hamlib lists the models it is carried for, and the Hamlib for all other models lists none
+of those; `xara --help` names `--drive-max-db`, which shows that the drive change is in it. It starts no modem and
+lists no sound devices. Run it on a built patcc on the system it was built for.
 
 **What a full build carries** is in `third_party/components.json`: each source with its exact version, its licence
 and its address, pinned by SHA-256 (an archive) or by commit (git). `third_party/licenses/ID.txt` is the licence text
-of each. Hamlib and Pat are built as they are, without patches. The scripts are in `scripts/carried/`, and the
-comment at the top of each says how it is used and how it fails:
+of each. Hamlib and Pat are built as they are, without patches. XARA, which comes with two more files, its vendor
+archive of crates and a patch, is the one program that is built with a patch. `scripts/carried/rust.json` pins the
+Rust that builds it. The scripts are in `scripts/carried/`, and the comment at the top of each says how it is used
+and how it fails:
 
 | Script | What it does |
 | --- | --- |
-| `prepare.sh`, `build.sh` | Set up the build system, and build all programs for one platform there. They call `target.sh`, `fetch.sh`, `kept.sh`, `build-hamlib.sh`, `build-pat.sh`, `modules.sh`, `licence.sh` and `raspbian.sh` |
+| `prepare.sh`, `build.sh` | Set up the build system, and build all programs for one platform there. They call `target.sh`, `fetch.sh`, `kept.sh`, `build-hamlib.sh`, `build-pat.sh`, `build-xara.sh`, `modules.sh`, `crates.sh`, `licence.sh` and `raspbian.sh` |
 | `kept.sh` | Fails if a text of `third_party/licenses/` is not the one in the source |
 | `modules.sh` | Names what Go put into a built program, for Pat and for patcc itself, with the licence texts |
+| `crates.sh` | Names the crates that cargo put into XARA, with the licence texts |
 | `needs.sh` | Fails if a program needs more than the oldest system it is for has, or if one for Windows lacks a protection |
 | `check-armv6.sh` | Shows that the 32-bit Raspberry Pi programs ran on the first Pi's processor |
 | `notices.sh` | Writes `THIRD-PARTY.md` and `licenses/` of an archive, from the manifest and what `modules.sh` found in patcc |
-| `check-release.sh` | Fails if a release lacks a platform of `third_party/platforms.txt` or an archive's licence texts |
+| `check-release.sh` | Fails if a release lacks a platform of `third_party/platforms.txt` or an archive's licence texts, or if a manifest lacks a program that the list has for its platform or has one that it does not |
 
 **WiNRADiO receivers.** The carried Hamlibs lack some models that Hamlib has. On Linux WR-1000, WR-1500, WR-1550,
 WR-3100, WR-3150, WR-3500, WR-3700 and WR-G313 are left out, because the licence of a file for their Linux driver
@@ -100,10 +104,11 @@ took it out of the releases' text.
 **`make.bash`**, at the top as in Pat's repo, is the build for a person: it builds the programs for the computer
 it runs on with `build.sh` (on Linux in a container of the workflow's Debian, on a Mac after `prepare.sh --check`,
 which installs nothing), keeps them in `.build/`, packs them in a copy of the folder and builds `./patcc` there.
-`--without-hamlib` and `--without-pat` go on to `build.sh`; with both it is `go build`. A person who builds gets
-Hamlib and Pat inside unless they ask otherwise: keep it so. The README shows the short way only, and
-`HAMLIB_AND_PAT.md` has the options and what the build needs. The workflow's job `make` proves it on Linux and
-macOS. `scripts/make_test.sh` tests it with stand-ins and compares its Debian with the workflow's.
+`--without-hamlib`, `--without-pat` and `--without-xara` go on to `build.sh`; with all three it is `go build`. A
+person who builds gets Hamlib, Pat and XARA inside unless they ask otherwise: keep it so. The README shows the
+short way only, and `HAMLIB_AND_PAT.md` has the options and what the build needs. The workflow's job `make`
+proves it on Linux and macOS. `scripts/make_test.sh` tests it with stand-ins and compares its Debian with the
+workflow's.
 
 **What the build trusts**, besides the sums and commits in the list:
 
@@ -111,12 +116,14 @@ macOS. `scripts/make_test.sh` tests it with stand-ins and compares its Debian wi
 - the archive keys of Debian and of Raspbian, with which apt checks each package
 - go.dev, for the sums in `scripts/carried/go.json`, and for the Go that `actions/setup-go` fetches for patcc
 - the release page of go-legacy-win7, for the sum of that toolchain, which has no signature
+- rust-lang.org, for the sums in `scripts/carried/rust.json`: the Rust that builds XARA, whose standard library
+  becomes a part of it
 
 **To raise a version in the list:**
 
 1. Change the source's entry: `version` with `archive` and `sha256`, or with `ref` and `commit`. Compare the SHA-256
-   with the one that the project publishes. For a Hamlib and for Pat, `version` must be in what the program prints
-   as its version, or `patcc carried-check` fails.
+   with the one that the project publishes. For a Hamlib, for Pat and for XARA, `version` must be in what the program
+   prints as its version, or `patcc carried-check` fails. For XARA `build-xara.sh` wants exactly `xara VERSION`.
 2. Look at the licences of the new version. Bring `licence` and `third_party/licenses/ID.txt` up to date. A Go module
    of Pat with a licence that `licence.sh` does not know stops the build, and so does a text in
    `third_party/licenses/` that the new source does not have. A new notice inside Hamlib's files stops nothing. What
@@ -129,7 +136,17 @@ macOS. `scripts/make_test.sh` tests it with stand-ins and compares its Debian wi
    longer needed. Take it out on purpose, from the list and from the scripts.
 5. Go is named in three places that must agree: the workflow, `scripts/carried/go.json` and `go-legacy-win7` in the
    list. `go test ./third_party` compares them.
-6. A push to a working branch builds none of this. Run the workflow by hand on the branch before it is merged, with
+6. For XARA, the three SHA-256 sums and the one commit of Link705 in its addresses change together. The patch is for
+   one version of XARA, and Link705's `third_party/xara/README.md` says how to make it again. The version in XARA's
+   `.rust-version` must be that of `rust.json`. The table in `crates.sh` is for these versions of the crates, so read
+   the licence of a new one and then change the table. `xara --help` must still name `--drive-max-db`, or
+   `carried-check` fails. Some texts name these by hand and nothing compares them, so change them too: `XARA.md` has
+   XARA's version, Rust's version and the commit of Link705, `README.md` and `scripts/release-notes.md` have XARA's
+   version, and the `note` of XARA's entry in the list has its version and the commit.
+7. The build reads the version of Rust from `rust.json` alone. Take each sum from `xz_hash` in the Rust project's
+   `channel-rust-VERSION.toml`, and compare it with the `.sha256` file beside the archive and with the sum of the
+   downloaded archive: all three must agree.
+8. A push to a working branch builds none of this. Run the workflow by hand on the branch before it is merged, with
    `trial_release` ticked to see the release's files too.
 
 ## Builds and releases
@@ -149,12 +166,15 @@ The full build has these jobs. `carried`, `build` and `check` run once for each 
 
 - `test`: the tests on macOS, Linux and Windows
 - `carried`: builds the third-party programs, or takes them from the cache while the list, the licence texts and
-  `scripts/carried/` are unchanged
+  `scripts/carried/` are unchanged. When it builds XARA it runs XARA's own tests, on the systems whose build machine
+  can run the program: Linux x86-64, Raspberry Pi 64-bit and macOS on Apple silicon
 - `build`: places the carried programs inside patcc, and packs the archive with `THIRD-PARTY.md` and `licenses/`
-- `check`: runs the carried programs from the packed archive with `patcc carried-check`, and `needs.sh` on each
+- `check`: runs the carried programs from the packed archive with `patcc carried-check`, and `needs.sh` on each. On
+  Linux the system has libasound2, which XARA needs, and nothing else: it is a Debian 11, and for the 32-bit
+  Raspberry Pi a Raspberry Pi OS 11, which has libgcc-s1 too
 - `release-check`: runs `check-release.sh` on all archives, as `release` does
 - `make`: runs `./make.bash` on Linux and on macOS, as a person who builds from source does, and on Linux with
-  each option too
+  each option (`--without-pat`, `--without-hamlib`, `--without-xara`) and with all three too
 
 A draft build's archives stay with the run for 7 days. Its program says `<VERSION>-draft.<run number>`, a release's
 says `<VERSION>`, and one built with `go build` on your own computer says `<VERSION>-dev`.
@@ -170,7 +190,7 @@ not a change: the first release is the first change of `VERSION` after the file 
 check that the new number is higher. The tag is `v<VERSION>` and must not exist yet; if it does, the release fails and
 the tag is not moved. A version that holds `alpha`, `beta` or `rc` is marked as a pre-release. A release holds
 eight files: the seven archives and `SHA256SUMS`, which lists them; `check-release.sh` must pass before it is made.
-It holds only patcc's own files, by the owner's word: no source archives of Hamlib, Pat or the libraries in them.
+It holds only patcc's own files, by the owner's word: no source archives of Hamlib, Pat, XARA or the libraries in them.
 `THIRD-PARTY.md` in each archive gives the address of each source instead. To try the release step, run the
 workflow by hand with `trial_release` ticked: it makes a draft release with the tag `trial-<run number>`.
 

@@ -209,15 +209,16 @@ keep the radio switched on.
    **See:** it installs nothing and says how to make a shortcut in the Startup folder. Make it, log out and in:
    patcc runs.
 
-## 12. A patcc that carries Hamlib and Pat
+## 12. A patcc that carries Hamlib, Pat and XARA
 
-For a patcc that carries them, from a release or from `./make.bash`: `patcc components` names them. Start on a clean machine, with no Hamlib and no Pat
-installed, and leave the dummy load connected.
+For a patcc that carries them, from a release or from `./make.bash`: `patcc components` names them. The one for
+Windows carries no XARA. Start on a clean machine, with no Hamlib, no Pat and no XARA installed, and leave the dummy
+load connected. On Linux install the package `libasound2`, or `libasound2t64` on newer systems, which XARA needs.
 
 1. Run `patcc components`, then `patcc http --with-pat`, and add the radio.
    **See:** `patcc components` names each program it carries, with version, licence and source, and so does
-   **About patcc**. The box under the bar and `patcc status` say "carried by patcc" for Hamlib and for Pat. The
-   radio shows its frequency and is in Pat.
+   **About patcc**. The box under the bar and `patcc status` say "carried by patcc" for Hamlib and for Pat, and on
+   macOS and Linux the box says so for XARA too. The radio shows its frequency and is in Pat.
 2. With a Lab599 TX-500MP: set it up as model 2050, stop patcc and start it again.
    **See:** the radio is still model 2050 and runs. The row "Hamlib" in its details names the released Hamlib,
    not the one for the TX-500MP.
@@ -262,12 +263,13 @@ the file and what it says, and try again with that file allowed: that is not a f
 
 ## 14. Modems
 
-For XARA on macOS or Linux, with a `xara` program named under **Patcc Settings** or on the PATH; see
-[XARA](XARA.md). Steps 2 and 3, and step 13 where it repeats them, drive a QMX above 0 dB and need a `xara` that
-knows `--drive-max-db`, which comes with Link705's change; XARA as released does not. To see whether the one in use
-has it, run it with `--help`, which then names `--drive-max-db`; the line for XARA in the box under the bar says
-where that program is. The steps with another station transmit over the air: check the drive and the power on the
-dummy load first. Below, NAME is a radio that is in Pat.
+For XARA on macOS or Linux, with the XARA that patcc carries: leave **The xara program** under **Patcc Settings**
+blank, and the line for XARA in the box under the bar says "carried by patcc"; see [XARA](XARA.md). Steps 2 and 3,
+and step 13 where it repeats them, drive a QMX above 0 dB and need a `xara` that knows `--drive-max-db`. The carried
+one does. With a patcc that carries none, name a `xara` program under **Patcc Settings** or have one on the PATH. The
+option comes with Link705's change, and XARA as released does not have it: run that program with `--help`, which names
+`--drive-max-db` if it does. The steps with another station transmit over the air: check the drive and the power on
+the dummy load first. Below, NAME is a radio that is in Pat.
 
 1. Run `patcc audio`, and on the page press **Add a binding**.
    **See:** both name the same sound devices, the radio's among them.
@@ -310,3 +312,29 @@ dummy load first. Below, NAME is a radio that is in Pat.
     another station that uses the same FM width.
     **See:** the line for VARA FM shows `127.0.0.1:8500`, the command shown when the arrow opens the row has
     `--fm` with that width, and the link works.
+
+## 15. The carried XARA where the build could not try it
+
+The build service asks the carried XARA for its version and its help, and nothing more. For the 32-bit Raspberry Pi it
+does so on a pretend first Pi (qemu), and for the Intel Mac on a Mac with Apple silicon, under Rosetta. XARA's own tests
+run for neither. So these are proven only when someone has done these steps on such a machine. Use the archive of a
+release or of a draft build, on a machine with no `xara` installed. Note the machine and its system.
+
+1. On a first Raspberry Pi or a Pi Zero, with a 32-bit Raspberry Pi OS 11 or later and its libasound installed (the
+   package `libasound2`, or `libasound2t64` on newer systems), unpack `patcc-VERSION-linux-arm.tar.gz` and run
+   `./patcc carried-check` in its folder.
+   **See:** it names the version of XARA, says that its help names `--drive-max-db`, and ends with "The carried
+   programs are as their manifest says." Nothing says "Illegal instruction".
+2. On the same Pi, with a radio and its sound card, do steps 1 to 4 and 9 of part 14.
+   **See:** the same as there. Note whether that Pi is fast enough: whether a session goes through, and how busy
+   `top` shows `xara` to be.
+3. On a Mac with an Intel processor, unpack `patcc-VERSION-darwin-amd64.tar.gz` and run `./patcc carried-check`, then
+   do steps 1 to 4, 9 and 12 of part 14.
+   **See:** the check ends as in step 1, and the rest is as in part 14.
+4. On a Linux without libasound (`ldconfig -p | grep libasound` prints nothing), run `./patcc carried-check`.
+   **See:** it fails, and its lines for `xara` name `libasound.so.2`. No line is about Hamlib or Pat.
+5. On the same Linux run `./patcc http`, add a radio, and press **Add a binding** on the page.
+   **See:** Hamlib and Pat work as ever. The form says that the sound devices cannot be listed, that the xara that
+   patcc carries cannot be used, and why, with `libasound.so.2` in it. No binding can be added.
+6. Install the package, and press **Add a binding** again.
+   **See:** the form lists the sound devices, and the line for XARA in the box under the bar gives its version.

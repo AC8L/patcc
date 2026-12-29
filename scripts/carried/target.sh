@@ -8,6 +8,8 @@
 #   tools   what the names of the compiler's tools begin with: "$tools"strip
 #   cc      the C compiler, with the options that every use of it needs
 #   exe     how the file name of a program ends: ".exe" for Windows
+#   rust    Rust's name for the target; empty for Windows, which nothing in Rust
+#           is built for
 #
 # It ends the script for a target that cannot be built. prepare.sh installs
 # the tools.
@@ -21,6 +23,14 @@ darwin/amd64) host=x86_64-apple-darwin ;;
 windows/amd64) host=x86_64-w64-mingw32 ;;
 windows/386) host=i686-w64-mingw32 ;;
 *) die "cannot build for $target" ;;
+esac
+case $target in
+linux/amd64) rust=x86_64-unknown-linux-gnu ;;
+linux/arm64) rust=aarch64-unknown-linux-gnu ;;
+linux/arm) rust=arm-unknown-linux-gnueabihf ;;
+darwin/arm64) rust=aarch64-apple-darwin ;;
+darwin/amd64) rust=x86_64-apple-darwin ;;
+*) rust="" ;;
 esac
 exe=""
 guards=""

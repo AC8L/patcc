@@ -14,7 +14,9 @@
 #   licenses/        the licence text of each component, as ID.txt: the one in
 #                    third_party/licenses/, or the one that build.sh gathered.
 #                    With Pat also pat-web/, the notices of the libraries in
-#                    its web page (build-pat.sh). In patcc/ are the texts for
+#                    its web page (build-pat.sh), and with Rust's standard
+#                    library rust/, the Rust project's list of what that library
+#                    holds (build-xara.sh). In patcc/ are the texts for
 #                    patcc itself: those of PATCC, and in page/ those of
 #                    the stylesheet and the font, from internal/web/static/
 #
@@ -66,6 +68,11 @@ while IFS= read -r id; do
 		[ -s "$gathered/pat-web/LICENSES.md" ] || die "the notices of Pat's web page are not there"
 		cp -R "$gathered/pat-web" "$work/licenses/pat-web"
 	fi
+	if [ "$id" = rust-standard-library ]; then
+		[ -s "$gathered/rust/COPYRIGHT-library.html" ] ||
+			die "COPYRIGHT-library.html, which names what is in Rust's standard library, is not there"
+		cp -R "$gathered/rust" "$work/licenses/rust"
+	fi
 done <"$work/ids"
 
 mkdir -p "$work/licenses/patcc/page"
@@ -95,7 +102,9 @@ jq -r --rawfile modules "$patcc/modules.txt" --slurpfile list "$list" '
 		(select(.note) | "- Note: \(.note)"),
 		(select(.models) | "- Carried for these of Hamlib\u0027s models only: \(.models | map(tostring) | join(", "))"),
 		(select(.id == "pat")
-			| "- Its web page holds libraries of other projects. Their notices are the files in `licenses/pat-web/`, as they are in Pat\u0027s source.");
+			| "- Its web page holds libraries of other projects. Their notices are the files in `licenses/pat-web/`, as they are in Pat\u0027s source."),
+		(select(.id == "rust-standard-library")
+			| "- The Rust project\u0027s list of those parts, with their notices: [licenses/rust/COPYRIGHT-library.html](licenses/rust/COPYRIGHT-library.html)");
 	"# Third-party components",
 	"",
 	"This is patcc for \(.platform). It holds the work of other projects, each under its own licence: parts inside the",

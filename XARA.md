@@ -170,10 +170,12 @@ their newer releases). If XARA cannot start for want of it, the section or the r
 
 ## Using another xara program
 
-This patcc carries no XARA, so you need a `xara` program of your own. Link705 keeps XARA's source and the drive
-change in its folder [`third_party/xara`](https://github.com/AC8L/Link705/tree/main/third_party/xara) and builds
-them with its [`scripts/build-xara.sh`](https://github.com/AC8L/Link705/blob/main/scripts/build-xara.sh); the README
-in that folder names where XARA itself is maintained.
+A patcc for Linux or macOS carries XARA; see [What patcc carries](#what-patcc-carries). One for Windows, or one
+built with `--without-xara` or with `go build`, carries none. On macOS and Linux you can use a `xara` program of
+your own, in place of the carried one or where there is none. Link705 keeps XARA's source and the drive change in
+its folder [`third_party/xara`](https://github.com/AC8L/Link705/tree/main/third_party/xara) and builds them with its
+[`scripts/build-xara.sh`](https://github.com/AC8L/Link705/blob/main/scripts/build-xara.sh); the README in that
+folder names where XARA itself is maintained.
 
 patcc takes the first of these that there is:
 
@@ -189,5 +191,44 @@ the section says why in place of **Add a binding**. To go back, blank the settin
 
 ## What patcc carries
 
-This patcc carries no XARA yet. It uses the `xara` program that the setting "The `xara` program" (or
-`PATCC_XARA_BIN`) names, or else the one on the PATH.
+A patcc for Linux or macOS carries XARA: XaraNext 1.3.0, which builds on xara by x0rro, under the MIT License,
+with one change. The change adds the option `--drive-max-db`, which a drive above 0 needs; see
+[The drive, and the QMX](#the-drive-and-the-qmx).
+
+XARA's source, the archive of the Rust crates that it needs and the change are the files of
+[AC8L/Link705](https://github.com/AC8L/Link705) at commit `ff600e4fe8da1a9debefa78a020262657ab0570c`, each pinned by
+its SHA-256.
+
+It is carried for Linux on x86-64 and on 64-bit Arm, for the 32-bit Raspberry Pi down to the first Pi, and for
+Macs with Apple silicon and with an Intel processor. There is none for Windows, as XARA has no Windows version. Only
+the program `xara` is carried, not `xara-monitor` and `xara-keygen`.
+
+On Linux it uses ALSA, and needs the system's library, libasound: the package `libasound2`, or `libasound2t64` on
+newer systems such as Debian 13 and Ubuntu 24.04.
+
+`patcc components` names XARA and what is inside it, the Rust crates and Rust's standard library, each with its
+licence.
+
+## How the carried XARA is built
+
+It is built with Rust 1.99.1, the version that XARA names for itself. The build fetches that Rust, checks it
+against a pinned SHA-256 and unpacks it in its work folder. It installs nothing, and uses no Rust that is on the
+machine. The change is applied to the source, and the program is built without the network, from the crates in the
+archive, with the features `alsa` and `registered` on Linux and `registered` on macOS.
+
+- For the two 64-bit Linux systems it is built in Debian 11 and linked against that system's libasound.
+- For the 32-bit Raspberry Pi it is built on 64-bit Arm, for the first Pi's processor (ARMv6), and linked against
+  the libasound of Raspberry Pi OS 11.
+- On all three it needs no glibc newer than 2.31, and loads only libasound, libgcc_s and glibc's own libraries.
+- On macOS it is built for macOS 12 and later, for both processors on a Mac with Apple silicon.
+
+The build service runs XARA's own tests when it builds XARA for Linux on x86-64, for the 64-bit Raspberry Pi and for
+Macs with Apple silicon. It does not run them for the 32-bit Raspberry Pi and the Intel Mac, and `./make.bash` does
+not run them at all: they open TCP ports and start XARA's programs.
+
+A built patcc is checked with `patcc carried-check`, which asks the carried XARA for its version and its help. The
+help has to name `--drive-max-db`, which shows that the change is in it. The check starts no modem and lists no sound
+devices.
+
+`./make.bash --without-xara` builds a patcc without XARA; see
+[Hamlib and Pat](HAMLIB_AND_PAT.md#building-patcc-with-or-without-them).

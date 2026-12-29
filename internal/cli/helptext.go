@@ -71,7 +71,7 @@ each, what it was built from, its licence and where its source is, what is
 part of it, and the folder they are unpacked into. It works without the
 service and unpacks nothing. --json prints the list as JSON.
 
-A patcc built from source carries none.`,
+A patcc built with "go build" carries none.`,
 
 	"ports": `Lists the serial ports of this machine by name. It opens none of them. It
 works without the service too.`,
@@ -174,10 +174,9 @@ ports of a running modem begins.
 
 With options it changes those settings and leaves the others. A blank value,
 as in --pat-bin "", --first-port 0 and --first-modem-port 0 go back to the
-usual, and
---with-pat=false no longer starts Pat. For the pat program and Hamlib's folder
-the usual is what patcc carries, and else the pat on the PATH and wherever
-rigctld is found.
+usual, and --with-pat=false no longer starts Pat. For the pat program,
+Hamlib's folder and the xara program the usual is what patcc carries, and else
+the pat on the PATH, wherever rigctld is found and the xara on the PATH.
 
 While a Pat that patcc started is running, a new address or program for Pat
 is used only when Pat is started the next time. A new folder for Hamlib is

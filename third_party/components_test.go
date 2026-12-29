@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -31,6 +32,15 @@ type source struct {
 	Note      string   `json:"note"`
 	Platforms []string `json:"platforms"`
 	Toolchain bool     `json:"toolchain"`
+	With      []with   `json:"with"`
+}
+
+// with is a file that a source comes with. It is fetched like a source, but it
+// is no component.
+type with struct {
+	ID      string `json:"id"`
+	Archive string `json:"archive"`
+	SHA256  string `json:"sha256"`
 }
 
 // builtFor reads the platforms patcc is built for, which check-release.sh wants
@@ -186,6 +196,28 @@ func TestEverySourceIsPinned(t *testing.T) {
 		ids[s.ID] = true
 	}
 
+	// fetch.sh finds a file that a source comes with by its id alone.
+	for _, s := range sources {
+		for _, w := range s.With {
+			if !plain.MatchString(w.ID) {
+				t.Errorf("%s: the id %q is not a plain name", s.ID, w.ID)
+			}
+			if ids[w.ID] {
+				t.Errorf("%s: listed twice", w.ID)
+			}
+			ids[w.ID] = true
+			if !hex64.MatchString(w.SHA256) {
+				t.Errorf("%s: sha256 %q is not 64 hex digits", w.ID, w.SHA256)
+			}
+			if !strings.Contains(w.Archive, s.Version) {
+				t.Errorf("%s: the archive is not version %s: %s", w.ID, s.Version, w.Archive)
+			}
+		}
+		if len(s.With) > 0 && s.Archive == "" {
+			t.Errorf("%s: comes with files, but is no archive itself", s.ID)
+		}
+	}
+
 	platforms := builtFor(t)
 	var withModels []string
 	for _, s := range sources {
@@ -246,5 +278,111 @@ func TestEverySourceIsPinned(t *testing.T) {
 	}
 	if len(withModels) != 1 {
 		t.Errorf("%d sources have models (%v), want one", len(withModels), withModels)
+	}
+}
+
+// XARA's source, the crates it is built from and the change to it are Link705's
+// files, which belong together only as they are in one commit.
+func TestXaraIsOneCommitOfLink705(t *testing.T) {
+	link705 := regexp.MustCompile(`^https://raw\.githubusercontent\.com/AC8L/Link705/([0-9a-f]{40})/third_party/xara/`)
+	for _, s := range read(t) {
+		if s.ID != "xara" {
+			continue
+		}
+		archives := []string{s.Archive}
+		var ids []string
+		for _, w := range s.With {
+			ids = append(ids, w.ID)
+			archives = append(archives, w.Archive)
+		}
+		if want := []string{"xara-vendor", "xara-patch"}; !slices.Equal(ids, want) {
+			t.Errorf("xara comes with %v, want %v", ids, want)
+		}
+		commits := map[string]bool{}
+		for _, a := range archives {
+			if m := link705.FindStringSubmatch(a); m == nil {
+				t.Errorf("not a file of a commit of Link705: %s", a)
+			} else {
+				commits[m[1]] = true
+			}
+		}
+		if len(commits) > 1 {
+			t.Errorf("the files of XARA are from %d commits, want one", len(commits))
+		}
+		// Without its platforms build.sh would build XARA for none, and
+		// check-release.sh would not miss it.
+		var want []string
+		for _, p := range builtFor(t) {
+			if !strings.HasPrefix(p, "windows/") {
+				want = append(want, p)
+			}
+		}
+		got := slices.Clone(s.Platforms)
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("xara is for the platforms %v, want all but Windows: %v", got, want)
+		}
+		return
+	}
+	t.Error("components.json has no xara")
+}
+
+// The standard library of the Rust that builds XARA becomes a part of it, so
+// each archive of that Rust is pinned.
+func TestRustIsPinned(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "scripts", "carried", "rust.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list struct {
+		About   string `json:"about"`
+		Version string `json:"version"`
+		Sources []with `json:"sources"`
+	}
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&list); err != nil {
+		t.Fatalf("rust.json: %v", err)
+	}
+	m := regexp.MustCompile(`^(\d+)\.(\d+)\.\d+$`).FindStringSubmatch(list.Version)
+	if m == nil {
+		t.Fatalf("rust.json: the version %q is not three numbers", list.Version)
+	}
+	// XARA's Cargo.toml asks for this one or a later one.
+	major, _ := strconv.Atoi(m[1])
+	minor, _ := strconv.Atoi(m[2])
+	if major < 1 || major == 1 && minor < 85 {
+		t.Errorf("rust.json: Rust %s is older than 1.85.0", list.Version)
+	}
+
+	// A toolchain for each build machine, and the standard library for each
+	// target that is not the machine's own.
+	files := map[string]string{
+		"linux/amd64":                     "rust-" + list.Version + "-x86_64-unknown-linux-gnu",
+		"linux/arm64":                     "rust-" + list.Version + "-aarch64-unknown-linux-gnu",
+		"darwin/arm64":                    "rust-" + list.Version + "-aarch64-apple-darwin",
+		"std/arm-unknown-linux-gnueabihf": "rust-std-" + list.Version + "-arm-unknown-linux-gnueabihf",
+		"std/x86_64-apple-darwin":         "rust-std-" + list.Version + "-x86_64-apple-darwin",
+	}
+	seen := map[string]bool{}
+	for _, s := range list.Sources {
+		file, ok := files[s.ID]
+		if !ok || seen[s.ID] {
+			t.Errorf("rust.json: %q is unknown or listed twice", s.ID)
+			continue
+		}
+		seen[s.ID] = true
+		if !strings.HasPrefix(s.Archive, "https://static.rust-lang.org/dist/") || !strings.HasSuffix(s.Archive, "/"+file+".tar.xz") {
+			t.Errorf("rust.json: the archive for %s is not %s.tar.xz of static.rust-lang.org: %s", s.ID, file, s.Archive)
+		}
+		if !hex64.MatchString(s.SHA256) {
+			t.Errorf("rust.json: the sha256 %q for %s is not 64 hex digits", s.SHA256, s.ID)
+		}
+	}
+	for id := range files {
+		if !seen[id] {
+			t.Errorf("rust.json: no archive for %s", id)
+		}
 	}
 }

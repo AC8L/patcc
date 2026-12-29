@@ -50,6 +50,10 @@ ok 'what was not tried' holds 'nobody has done that'
 ok 'no link that only works inside the repository' lacks '](../'
 ok 'the checklist by its full address' holds '](https://github.com/AC8L/patcc/blob/main/CHECKLIST.md)'
 ok 'the text says how to check only once' [ "$(grep -c 'Get-FileHash' <<<"$out")" -eq 1 ]
+ok 'which archives have XARA' holds 'also have XARA inside'
+ok 'the Windows archives have none' holds 'the two for Windows have none'
+ok 'the library that XARA needs on Linux' holds 'libasound2'
+ok 'XARA'\''s document by its full address' holds '](https://github.com/AC8L/patcc/blob/main/XARA.md)'
 
 out=$(bash "$script" 0.2.0 '' 2>&1)
 ok 'no previous tag: the script succeeds' [ $? -eq 0 ]

@@ -19,7 +19,8 @@
 #
 # It fails when the instruction does not run on a newer processor (then the
 # library proves nothing), when it runs on this one, and when "patcc
-# carried-check" fails or one of the carried programs left no line.
+# carried-check" fails or one of the carried programs left no line. The
+# programs are all files that COMPONENTS names, so XARA's is one of them.
 #
 # Needs docker, with qemu set up for 32-bit Arm, jq and
 # arm-linux-gnueabihf-gcc.

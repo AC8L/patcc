@@ -2,18 +2,22 @@
 # Says what a built program needs from the system it will run on, and
 # whether every system of that kind has it.
 #
-# Usage: needs.sh FILE TARGET
+# Usage: needs.sh FILE TARGET [COMPONENT]
 #
 # It prints the libraries that FILE loads, one on each line. It exits 1 and
 # says why when one of them is not on the list for TARGET, when a Linux
 # program needs a newer glibc than 2.31 (the one of Debian 11 and Raspberry
 # Pi OS 11), when a program for linux/arm is not for ARMv6 with hardware
-# floating point, when a macOS program needs a newer macOS than 12, when a
-# program for windows/amd64 needs a newer Windows than 10 and one for
-# windows/386 a newer one than 7, when a Windows program lacks one of the
-# protections that are named at the end of check_windows, and when FILE is not a
-# program for TARGET. A file for several processors is not one.
+# floating point, or is for a later floating point than VFPv2 or for NEON, when
+# a macOS program needs a newer macOS than 12, when a program for windows/amd64
+# needs a newer Windows than 10 and one for windows/386 a newer one than 7, when
+# a Windows program lacks one of the protections that are named at the end of
+# check_windows, and when FILE is not a program for TARGET. A file for several
+# processors is not one.
 # It exits 2 for a TARGET that it does not know.
+#
+# COMPONENT is the id of the carried program that FILE belongs to. It counts for
+# xara on Linux only, which may load two libraries that no other program may.
 #
 # For Windows a library that lies beside FILE is allowed as well, since
 # Windows looks there first. FILE may be such a library, so that it can be
@@ -52,9 +56,10 @@ die() {
 	exit "$status"
 }
 
-[ $# -eq 2 ] || die 2 "usage: needs.sh FILE TARGET"
+[ $# -eq 2 ] || [ $# -eq 3 ] || die 2 "usage: needs.sh FILE TARGET [COMPONENT]"
 file=$1
 target=$2
+component=${3-}
 
 # check_mac PROCESSOR does all of it for macOS and ends the script.
 check_mac() {
@@ -364,6 +369,12 @@ windows/amd64) check_windows 34404 523 10 0 ;;
 windows/386) check_windows 332 267 6 1 "$(dirname "$0")/windows7" ;;
 *) die 2 "does not know the target $target" ;;
 esac
+# XARA plays and records through ALSA's library, which the operator installs
+# where it is not there yet. libgcc_s, which Rust's library uses to clean up
+# after a fault, is on every Debian: apt itself needs it.
+if [ "$component" = xara ]; then
+	allowed="$allowed libasound.so.2 libgcc_s.so.1"
+fi
 
 command -v readelf >/dev/null 2>&1 || die 1 "readelf is not here"
 # read_elf OPTION prints that part of what readelf knows of the file.
@@ -420,6 +431,18 @@ if [ "$target" = linux/arm ]; then
 	fi
 	if [ "$(attribute Tag_ABI_VFP_args)" != "VFP registers" ]; then
 		echo "needs.sh: $file is not built for hardware floating point" >&2
+		failed=1
+	fi
+	# Its floating point is VFPv2 without NEON. A part made for a later one can
+	# be in a file that says ARMv6.
+	floating=$(attribute Tag_FP_arch)
+	if [ -n "$floating" ] && [ "$floating" != VFPv2 ]; then
+		echo "needs.sh: $file is for the floating point \"$floating\", and the first Raspberry Pi has VFPv2" >&2
+		failed=1
+	fi
+	neon=$(attribute Tag_Advanced_SIMD_arch)
+	if [ -n "$neon" ]; then
+		echo "needs.sh: $file uses NEON ($neon), which the first Raspberry Pi does not have" >&2
 		failed=1
 	fi
 fi

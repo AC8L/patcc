@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/page.png"><img src="docs/screenshots/page.png" width="720" alt="patcc's page in release 0.2.0-beta2. Under the menu bar, with the green light, Open Pat and the Action menu, a box names what patcc carries: Hamlib 4.7.2, a second Hamlib for the Lab599 TX-500MP, and Pat 1.1.0, which patcc started and which runs at 127.0.0.1:8085. The Radios list has two radios of Hamlib's Dummy model: Test at 127.0.0.1:4750 on 7.102 500 MHz and Test 2 at 127.0.0.1:4751 on 14.105 000 MHz, both switched on and in Pat, each with a button for its details; under Test 2 a line says to choose it under VARA HF on Pat's Configure page. Below the list is the button Add a radio. Then come Other rigs in Pat with none, Modem to Radio Bindings, which is under construction, the closed sections Patcc Settings and Pat's output, and Patcc Log with the lines of adding the two radios, switching them off and on and restarting one"></a>
+  <a href="docs/screenshots/page.png"><img src="docs/screenshots/page.png" width="720" alt="patcc's page in a build of 0.2.0-beta2 that carries XARA. Under the menu bar, with the green light, Open Pat and the Action menu, a box names what patcc carries: Hamlib 4.7.2, a second Hamlib for the Lab599 TX-500MP, XARA 1.3.0 with Link705's drive change, and Pat 1.1.0, which patcc started and which runs at 127.0.0.1:8085. The Radios list has two radios of Hamlib's Dummy model: Test at 127.0.0.1:4750 on 7.102 500 MHz and Test 2 at 127.0.0.1:4751 on 14.105 000 MHz, both switched on and in Pat, each with a button for its details; under Test 2 a line says to choose it under VARA HF on Pat's Configure page. Below the list is the button Add a radio. Then come Other rigs in Pat with none, and Modem to Radio Bindings: Pat's VARA HF uses XARA on Test, with the button Set in Pat and what Pat has now, 127.0.0.1:8410 and the rig Test; under it one binding, XARA for VARA HF on Test with the sound device VB-Cable, a drive of -5 dB, chosen for Pat's VARA HF and idle, with a button for its details; and the button Add a binding. Last come the closed sections Patcc Settings and Pat's output, and Patcc Log with the lines of adding the two radios, binding XARA, setting Pat's VARA HF, switching one radio off and on and restarting the other"></a>
   <br>
   <sub>The page with two radios of Hamlib's Dummy model, which need no real radio</sub>
 </p>
@@ -65,21 +65,22 @@ service.
 - On macOS and Linux it binds the XARA modem to a radio, and starts XARA when Pat connects; see
   [Modems](#modems).
 - It is one program, and is meant to be small enough for a Raspberry Pi Zero 2 W. A patcc that carries Hamlib
-  and Pat needs nothing else installed for them; see [Requirements](#requirements).
+  and Pat, and on Linux and macOS XARA, needs nothing else installed for them; see [Requirements](#requirements).
 
 ## Requirements
 
 - macOS, Linux or Windows. Linux includes Raspberry Pi OS on a Raspberry Pi, down to the first Pi and the
   Zero, which the 32-bit archive is for. The text of each [release](https://github.com/AC8L/patcc/releases) says
   which archive is for which system, and the oldest system it is made for.
-- Nothing else for radios and Pat: patcc carries Hamlib and Pat inside.
-- For the XARA modem only: the `xara` program, which patcc does not carry yet, on macOS or Linux.
+- Nothing else for radios and Pat: patcc carries Hamlib and Pat inside, and for Linux and macOS XARA too.
+- For the XARA modem only: macOS or Linux. On Linux the carried [XARA](XARA.md#what-patcc-carries) uses the system's
+  ALSA library, libasound.
 - [Go](https://go.dev/) 1.26 or later, only to build patcc from source.
 
 ## Install and start
 
-All in one: the archive of a release holds patcc with Hamlib and Pat inside it. Nothing else needs to be installed
-for them.
+All in one: the archive of a release holds patcc with Hamlib and Pat inside it, and for Linux and macOS XARA too.
+Nothing else needs to be installed for them, except that XARA on Linux uses the system's libasound.
 
 1. Download the archive for your system from the [releases](https://github.com/AC8L/patcc/releases) and unpack
    it.
@@ -94,9 +95,10 @@ cd patcc
 ./patcc http
 ```
 
-`./make.bash` builds patcc with the released Hamlib, the Hamlib for the Lab599 TX-500MP and Pat inside. It takes
-several minutes the first time. [Hamlib and Pat](HAMLIB_AND_PAT.md#building-patcc-with-or-without-them) says
-what it needs, and how to build a patcc without Hamlib, without Pat or without both.
+`./make.bash` builds patcc with the released Hamlib, the Hamlib for the Lab599 TX-500MP, Pat and the XARA modem
+inside. It takes several minutes the first time.
+[Hamlib and Pat](HAMLIB_AND_PAT.md#building-patcc-with-or-without-them) says what it needs, and which options
+leave programs out; without all three it is a plain `go build`.
 
 In the commands below, `patcc` stands for the program: type `./patcc` in its folder, or copy it to a folder on
 your PATH.
@@ -312,13 +314,15 @@ page. The program also contains the standard library of **[Go](https://go.dev/)*
 release the library is that of **[go-legacy-win7](https://github.com/thongtech/go-legacy-win7)** (`BSD-3-Clause`).
 An archive of a release holds all these notices, in `licenses/patcc/`.
 
-patcc itself is under the MIT License. The programs it runs, **Hamlib** (`GPLv2+` / `LGPLv2.1+`), **Pat** and
-what they use, are other projects' work under their own licences, and patcc runs them as separate programs. One
-that carries none, as one built from source, uses those you install. patcc has no button that updates them, and
-downloads nothing while it runs.
+patcc itself is under the MIT License. The programs it runs, **Hamlib** (`GPLv2+` / `LGPLv2.1+`), **Pat**,
+**XARA** (`MIT`) and what they use, are other projects' work under their own licences, and patcc runs them as separate
+programs. One that carries none, as one built with `go build`, uses those you install. patcc has no button that
+updates them, and downloads nothing while it runs.
 
-The archives of a release carry them, built by patcc's build service and not by those projects. Neither Hamlib nor Pat
-is changed for it. [`third_party/components.json`](third_party/components.json) lists the sources they are built from,
+The archives of a release carry them, those for Windows without XARA, built by patcc's build service and not by those
+projects. Neither Hamlib nor Pat is changed for it. XARA, which is XaraNext 1.3.0, has one change, Link705's, which
+adds the option `--drive-max-db`; see [XARA](XARA.md#what-patcc-carries). The Rust crates in it and Rust's standard
+library are named in the archive's `THIRD-PARTY.md`. [`third_party/components.json`](third_party/components.json) lists the sources they are built from,
 each with its exact version, and the scripts in [`scripts/carried/`](scripts/carried) build them. The command `patcc
 components`, **About patcc** and the archive's `THIRD-PARTY.md` name each component with its version, what it was
 built from, its licence and where its source is. The licence texts are in the archive's `licenses/`, and the source

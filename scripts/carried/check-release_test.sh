@@ -4,6 +4,7 @@
 here=$(cd "$(dirname "$0")" && pwd)
 script=$here/check-release.sh
 platforms=$here/../../third_party/platforms.txt
+list=$here/../../third_party/components.json
 failed=0
 
 tmp=$(mktemp -d) || exit 1
@@ -17,12 +18,23 @@ bad() {
 	failed=1
 }
 
+# has_xara PLATFORM succeeds when the real list has XARA for it.
+has_xara() {
+	jq -e --arg platform "$1" 'any(.sources[]; .id == "xara" and (.platforms | index($platform)))' "$list" >/dev/null
+}
+
 commit=0123456789abcdef0123456789abcdef01234567
-# manifest PLATFORM prints one with a GPL program, two parts, and Pat with a
-# part under the LGPL in it.
+# manifest PLATFORM [with | without] prints one with a GPL program, two parts,
+# and Pat with a part under the LGPL in it. XARA is in it when the list has it
+# for PLATFORM, or as the second word says.
 manifest() {
+	local xara=
+	if [ "${2-}" = with ] || { [ -z "${2-}" ] && has_xara "$1"; }; then
+		xara='{"id": "xara", "version": "1.3.0", "licence": "MIT", "source": "https://example.org/xara.tar.gz"},'
+	fi
 	cat <<JSON
 {"platform": "$1", "components": [
+  $xara
   {"id": "ham", "version": "5~git", "licence": "MIT AND GPL-3.0-or-later", "source": "https://example.org/ham/tree/$commit"},
   {"id": "usb-in-ham", "version": "1.0", "licence": "LGPL-2.1-or-later", "source": "https://example.org/usb-1.0.tar.bz2", "inside": "ham"},
   {"id": "example.org/m/v2", "version": "v2.1", "licence": "MPL-2.0", "source": "https://example.org/m.zip", "inside": "pat"},
@@ -56,13 +68,16 @@ fresh() {
 }
 
 # pack makes the archives from $tmp/files. The patcc of 32-bit Windows is built
-# by another Go, so the text for it has another name there.
+# by another Go, so the text for it has another name there. XARA's text is in
+# the archives that the list has XARA for.
 pack() {
 	rm -f "$dist"/patcc-*
 	(
 		cd "$tmp/files" || exit 1
 		while IFS= read -r platform; do
 			name=$dist/patcc-1.0-$(tr / - <<<"$platform")
+			rm -f licenses/xara.txt
+			if has_xara "$platform"; then echo x >licenses/xara.txt; fi
 			case $platform in
 			windows/386)
 				mv licenses/patcc/go-standard-library.txt licenses/patcc/go-legacy-win7.txt
@@ -91,6 +106,13 @@ refused() {
 
 fresh
 if run; then ok "a whole release passes"; else bad "a whole release passes"; fi
+
+if grep -qx 'patcc-1\.0-linux-amd64\.tar\.gz: .*, with xara' "$tmp/said" &&
+	grep -qx 'patcc-1\.0-windows-amd64\.zip: .*, without xara' "$tmp/said"; then
+	ok "a good release passes, and says which archives have XARA"
+else
+	bad "a good release passes, and says which archives have XARA"
+fi
 
 if grep -q -- '-source' "$tmp/said"; then bad "it asks for no source archive"; else ok "it asks for no source archive"; fi
 
@@ -122,6 +144,34 @@ fresh
 echo x >"$tmp/files/THIRD-PARTY.md"
 pack
 refused "notices that leave patcc itself out fail" "does not say what is inside patcc itself"
+
+fresh
+manifest linux/arm64 without >"$tmp/m/linux-arm64.json"
+refused "an archive for Linux whose manifest lacks XARA fails" "linux/arm64 lacks xara"
+fresh
+manifest windows/amd64 with >"$tmp/m/windows-amd64.json"
+(cd "$tmp/files" && echo x >licenses/xara.txt && zip -q "$dist/patcc-1.0-windows-amd64.zip" licenses/xara.txt)
+refused "an archive for Windows whose manifest has XARA fails" "windows/amd64 has xara"
+
+# with_rust puts Rust's library into the manifest for linux/amd64, and its text
+# into the archives.
+with_rust() {
+	fresh
+	jq '.components += [{"id": "rust-standard-library", "version": "1.99.1", "licence": "MIT",
+		"source": "https://example.org/rust.tar.xz", "inside": "xara"}]' \
+		"$tmp/m/linux-amd64.json" >"$tmp/more.json" && mv "$tmp/more.json" "$tmp/m/linux-amd64.json"
+	echo x >"$tmp/files/licenses/rust-standard-library.txt"
+}
+with_rust
+pack
+refused "with Rust's library in the manifest, the archive must hold COPYRIGHT-library.html" \
+	"patcc-1.0-linux-amd64.tar.gz lacks licenses/rust/COPYRIGHT-library.html"
+with_rust
+mkdir "$tmp/files/licenses/rust"
+echo x >"$tmp/files/licenses/rust/COPYRIGHT-library.html"
+pack
+what="with Rust's library in the manifest and COPYRIGHT-library.html in the archives, the release passes"
+if run; then ok "$what"; else bad "$what"; fi
 
 fresh
 rm "$dist/patcc-1.0-linux-arm.tar.gz"
