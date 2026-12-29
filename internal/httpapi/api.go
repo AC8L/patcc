@@ -18,6 +18,7 @@ import (
 
 	"github.com/AC8L/patcc/internal/carried"
 	"github.com/AC8L/patcc/internal/eventlog"
+	"github.com/AC8L/patcc/internal/install"
 	"github.com/AC8L/patcc/internal/service"
 	"github.com/AC8L/patcc/internal/store"
 	"github.com/AC8L/patcc/internal/web"
@@ -105,6 +106,8 @@ func newHandler(svc *service.Service, version, hostname string) http.Handler {
 	mux.HandleFunc("POST /api/stop", s.stop)
 	mux.HandleFunc("GET /api/settings", s.settings)
 	mux.HandleFunc("PUT /api/settings", s.updateSettings)
+	mux.HandleFunc("GET /api/startup", s.startup)
+	mux.HandleFunc("POST /api/startup", s.setStartup)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "there is no "+r.Method+" "+r.URL.Path)
 	})
@@ -515,6 +518,32 @@ func (s server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	answer(w, http.StatusOK, s.settingsBody(), err)
 }
 
+// startup is not a part of the state: it runs programs of the system, and the
+// page asks for the state every few seconds. For the same reason a page of
+// another site gets no answer, though this changes nothing: the cross-origin
+// protection lets such a question through. Another port of this computer is
+// "same-site", and is refused too. What is no browser sends no such header.
+func (s server) startup(w http.ResponseWriter, r *http.Request) {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "", "same-origin", "none":
+	default:
+		writeError(w, http.StatusForbidden, "forbidden", "patcc does not ask the system for a page of another site")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.svc.Startup())
+}
+
+func (s server) setStartup(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Level install.Level `json:"level"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	view, err := s.svc.SetStartup(in.Level)
+	answer(w, http.StatusOK, view, err)
+}
+
 // confirmed says whether the operator has confirmed the action.
 func confirmed(r *http.Request) bool { return r.URL.Query().Get("confirm") == "1" }
 
@@ -564,6 +593,7 @@ var statusOf = map[string]int{
 	"serial_in_use":   http.StatusConflict,
 	"port_busy":       http.StatusConflict,
 	"needs_confirm":   http.StatusConflict,
+	"needs_command":   http.StatusConflict,
 	"pat_session":     http.StatusConflict,
 	"pat_unreachable": http.StatusBadGateway,
 	"pat_refused":     http.StatusBadGateway,

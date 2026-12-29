@@ -17,7 +17,9 @@ import (
 
 	"github.com/AC8L/patcc/internal/carried"
 	"github.com/AC8L/patcc/internal/fakepat"
+	"github.com/AC8L/patcc/internal/fakesystem"
 	"github.com/AC8L/patcc/internal/httpapi"
+	"github.com/AC8L/patcc/internal/install"
 	"github.com/AC8L/patcc/internal/patapi"
 	"github.com/AC8L/patcc/internal/service"
 	"github.com/AC8L/patcc/internal/store"
@@ -655,5 +657,123 @@ func TestStateNamesHamlibsAndComponents(t *testing.T) {
 	}
 	if len(s.Radios) != 1 || s.Radios[0].Hamlib != "Hamlib" {
 		t.Errorf("radios = %+v", s.Radios)
+	}
+}
+
+// withStartup is newAPI for a patcc that a pretend Linux can start.
+func withStartup(t *testing.T) (*api, *fakesystem.System) {
+	t.Helper()
+	system := fakesystem.New("linux")
+	run := install.Running{
+		Machine: install.Machine{GOOS: "linux", Home: t.TempDir(), User: install.User{Name: "ham", ID: "1000"}, Runner: system},
+		Params:  install.Params{Exe: "/opt/ham/patcc"},
+	}
+	a := newAPI(t, testkit.RigOK, `{}`, func(o *service.Options) {
+		o.Startup = func() install.Running { return run }
+	})
+	return a, system
+}
+
+func TestStartupRoutes(t *testing.T) {
+	a, system := withStartup(t)
+	data := a.into(200, "GET", "/api/startup", "", nil)
+	want := []string{"boot_refusal", "differs", "error", "level", "note", "refusal", "runs", "set_up", "steps"}
+	if got := keys(t, data); !slices.Equal(got, want) {
+		t.Errorf("fields %q, want %q", got, want)
+	}
+	for _, want := range []string{`"level":"off"`, `"differs":[]`, `"login":{"command":"","why":""}`} {
+		if !strings.Contains(data, want) {
+			t.Errorf("%s lacks %s", data, want)
+		}
+	}
+
+	var v service.StartupView
+	a.into(200, "POST", "/api/startup", `{"level":"login"}`, &v)
+	if v.Level != install.Login || v.SetUp != "page 127.0.0.1:8090" {
+		t.Errorf("on: %+v", v)
+	}
+	a.into(200, "POST", "/api/startup", `{"level":"boot"}`, &v)
+	if v.Level != install.Boot || v.Steps[install.Login].Command == "" {
+		t.Errorf("at boot: %+v", v)
+	}
+	a.refused(409, "needs_command", "POST", "/api/startup", `{"level":"login"}`)
+	a.into(200, "POST", "/api/startup", `{"level":"off"}`, &v)
+	if v.Level != install.Off {
+		t.Errorf("off: %+v", v)
+	}
+
+	// That the level cannot be read is an answer too, for the page to show.
+	system.Fail("systemctl --user is-enabled", "Failed to connect to bus")
+	a.into(200, "GET", "/api/startup", "", &v)
+	if v.Level != install.Off || !strings.Contains(v.Error, "Failed to connect to bus") {
+		t.Errorf("unreadable: %+v", v)
+	}
+}
+
+func TestStartupWithoutASystem(t *testing.T) {
+	a := newAPI(t, testkit.RigOK, `{}`, nil)
+	var v service.StartupView
+	a.into(200, "GET", "/api/startup", "", &v)
+	if v.Refusal == "" {
+		t.Errorf("view %+v", v)
+	}
+	a.refused(400, "invalid", "POST", "/api/startup", `{"level":"login"}`)
+}
+
+func TestStartupRefusesOtherOrigin(t *testing.T) {
+	a, system := withStartup(t)
+	status, body := a.send("POST", "/api/startup", `{"level":"login"}`,
+		"Origin", "http://evil.example", "Sec-Fetch-Site", "cross-site")
+	if status != 403 || !strings.Contains(body, `"code":"forbidden"`) {
+		t.Errorf("cross-origin: %d %s", status, body)
+	}
+	if calls := system.Calls(); len(calls) != 0 {
+		t.Errorf("calls %q", calls)
+	}
+}
+
+// A question runs programs of the system too, and a page of another site must
+// not make patcc do that.
+func TestStartupNotReadForOtherSites(t *testing.T) {
+	a, system := withStartup(t)
+	for _, method := range []string{"GET", "HEAD"} {
+		for _, site := range []string{"cross-site", "same-site"} { // the second is another port of this computer
+			status, body := a.send(method, "/api/startup", "", "Sec-Fetch-Site", site)
+			if status != 403 || method == "GET" && !strings.Contains(body, `"code":"forbidden"`) {
+				t.Errorf("%s %s: %d %s", method, site, status, body)
+			}
+		}
+	}
+	if calls := system.Calls(); len(calls) != 0 {
+		t.Errorf("calls %q", calls)
+	}
+	// The page itself, and an address typed into the browser. A program sends no
+	// such header, as in TestStartupRoutes.
+	for _, site := range []string{"same-origin", "none"} {
+		if status, body := a.send("GET", "/api/startup", "", "Sec-Fetch-Site", site); status != 200 {
+			t.Errorf("%s: %d %s", site, status, body)
+		}
+	}
+}
+
+func TestStartupUnknownLevel(t *testing.T) {
+	a, system := withStartup(t)
+	for _, body := range []string{`{"level":"never"}`, `{"level":""}`, `{}`, `{"level":1}`, `{"level":"off","now":true}`, ``} {
+		a.refused(400, "invalid", "POST", "/api/startup", body)
+	}
+	if calls := system.Calls(); len(calls) != 0 {
+		t.Errorf("calls %q", calls)
+	}
+}
+
+// The page asks for the state every few seconds. That must run no program of
+// the system.
+func TestStateRunsNothing(t *testing.T) {
+	a, system := withStartup(t)
+	for range 10 {
+		a.state()
+	}
+	if calls := system.Calls(); len(calls) != 0 {
+		t.Errorf("calls %q", calls)
 	}
 }
