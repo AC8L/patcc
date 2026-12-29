@@ -10,13 +10,14 @@ Windows:
 | `linux-amd64.tar.gz` | Linux on a PC or laptop with an Intel or AMD processor (x86-64) | Debian 11, or another Linux with glibc 2.31 |
 | `darwin-arm64.tar.gz` | A Mac with Apple silicon (M1 or later) | macOS 12 |
 | `darwin-amd64.tar.gz` | A Mac with an Intel processor | macOS 12 |
-| `windows-amd64.zip` | Windows 10 or 11 on a PC or laptop with an Intel or AMD processor. The one to take unless the Windows is 32-bit or older than 10 | Windows 10 |
+| `windows-arm64.zip` | Windows 11 on a computer with an Arm processor: a laptop with a Snapdragon processor, or a Windows virtual machine on a Mac with Apple silicon | Windows 10 |
+| `windows-amd64.zip` | Windows 10 or 11 on a PC or laptop with an Intel or AMD processor. The one to take unless the Windows is 32-bit or older than 10, or the computer has an Arm processor: there take `windows-arm64` | Windows 10 |
 | `windows-386.zip` | A 32-bit Windows, or a Windows older than 10; see Windows 7 below | Windows 7 with Service Pack 1 |
 
 An archive holds:
 
 - the program, `patcc` or on Windows `patcc.exe`, with Hamlib and Pat inside it. The five archives for Linux and
-  macOS also have XARA inside, a modem for VARA HF and VARA FM; the two for Windows have none, because XARA has no
+  macOS also have XARA inside, a modem for VARA HF and VARA FM; the three for Windows have none, because XARA has no
   Windows version. You need no Go, no Hamlib, no Pat and no XARA to run it;
 - `LICENSE`, the licence of patcc itself;
 - `THIRD-PARTY.md`, which names the parts of other projects inside patcc itself, then each program that patcc
@@ -31,9 +32,10 @@ version of glibc that it names, on macOS and Windows the oldest system that it g
 libraries that it loads. For 32-bit Windows it also compares each function that the program names with those of
 Windows 7. Functions that a program looks up only while it runs are not seen, and for macOS and 64-bit Windows no
 functions are compared. So this finds many faults, but it is no proof that a program starts there. The build also runs
-them on Debian 11 for the two 64-bit Linux archives, on a pretend first Raspberry Pi (qemu) for the 32-bit one, on
-macOS 26 (those for Intel under Rosetta) and on Windows Server 2022. They have not been run on a real Raspberry Pi,
-macOS 12, Windows 10 or Windows 7.
+them on Debian 11 for the two 64-bit Linux archives, on a pretend first Raspberry Pi (qemu) for the 32-bit one,
+on macOS 26 (those for Intel under Rosetta), on Windows Server 2022, and those for Windows on Arm on Windows 11 on
+Arm. They have not been run on a real Raspberry Pi, macOS 12, Windows 10, Windows 10 on Arm or Windows 7. That the
+Arm programs start on Windows 10 on Arm rests on what the Go project says and on what the build reads in the files.
 
 **XARA** is XaraNext 1.3.0 with one change, which lets a radio such as the QRP Labs QMX+ be driven to full power.
 On Linux it uses the system's sound library, libasound: the package `libasound2`, or `libasound2t64` on newer

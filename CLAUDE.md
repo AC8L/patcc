@@ -297,5 +297,5 @@ screenshot in each, and fix any differences in layout, fonts, or spacing before 
 
 - The service starts with `patcc http`, as Pat starts with `pat http`; `--with-pat` also starts Pat.
 - Settings from the environment use the prefix `PATCC_`.
-- Platforms: macOS, and Linux including Raspberry Pi OS down to the Pi Zero 2 W. Windows builds, and the
-  automated tests are set up to run there, but it has not been tried by hand.
+- Platforms: macOS, and Linux including Raspberry Pi OS down to the Pi Zero 2 W. Windows builds for x86-64, 32-bit
+  and Arm, and the automated tests are set up to run there, but it has not been tried by hand.

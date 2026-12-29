@@ -70,8 +70,9 @@ service.
 ## Requirements
 
 - macOS, Linux or Windows. Linux includes Raspberry Pi OS on a Raspberry Pi, down to the first Pi and the
-  Zero, which the 32-bit archive is for. The text of each [release](https://github.com/AC8L/patcc/releases) says
-  which archive is for which system, and the oldest system it is made for.
+  Zero, which the 32-bit archive is for. Windows includes Windows on a computer with an Arm processor, which has an
+  archive of its own. The text of each [release](https://github.com/AC8L/patcc/releases) says which archive is for
+  which system, and the oldest system it is made for.
 - Nothing else for radios and Pat: patcc carries Hamlib and Pat inside, and for Linux and macOS XARA too.
 - For the XARA modem only: macOS or Linux. On Linux the carried [XARA](XARA.md#what-patcc-carries) uses the system's
   ALSA library, libasound.
