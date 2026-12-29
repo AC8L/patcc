@@ -136,6 +136,10 @@ workflow's.
    makes the tag. Never move a tag that is there.
 4. When a Hamlib release has model 2060 itself, `patcc carried-check` fails, because the second Hamlib is then no
    longer needed. Take it out on purpose, from the list and from the scripts.
+   When a Hamlib release has the commit of a file in `third_party/patches/`, remove the source's `patches` entry
+   from `third_party/components.json`, that file, and `hamlib` from the sources that `TestEveryPatchIsHere` in
+   `third_party/components_test.go` expects to have patches. Then take the patch out of the sentences that name it,
+   in this file, `README.md` and `scripts/release-notes.md`, whose test looks for it.
 5. Go is named in three places that must agree: the workflow, `scripts/carried/go.json` and `go-legacy-win7` in the
    list. `go test ./third_party` compares them.
 6. For XARA, the three SHA-256 sums and the one commit of Link705 in its addresses change together. The patch is for
