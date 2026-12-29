@@ -166,8 +166,8 @@ unless \fB\-\-no\-start\fP is given. \fB\-\-boot\fP, on Linux, starts it when
 the machine starts, by turning lingering on for your user;
 \fB\-\-boot=false\fP turns lingering off. On macOS and Windows a start before
 the login is not offered: there \fB\-\-boot\fP says so, and sets up the start
-at login. So it does in an AppImage, and one that runs unpacked cannot be set
-up at all. \fB\-\-env\fP gives the service a
+at login. An AppImage that runs unpacked cannot be set up at all.
+\fB\-\-env\fP gives the service a
 PATCC_ variable or PATH, and may be given more than once; on Windows PATH is
 not used. \fB\-\-user\fP is for an administrator who acts for another user:
 on Linux it goes with \fB\-\-boot\fP alone, and that user must have run

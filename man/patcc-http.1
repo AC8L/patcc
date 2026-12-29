@@ -313,19 +313,16 @@ is on for your user already, the switch alone gives the start at boot.
 at boot
 It starts with the computer, also with nobody logged in, as on a Raspberry Pi
 with no screen. This is the switch and the box \fIAlso with nobody logged in\fP.
-It is offered on Linux only, and not for an AppImage. On macOS and Windows,
-and in an AppImage, the box is grey, with the reason: starting patcc with nobody
-logged in has not been shown to work there. \fBpatcc install \-\-boot\fP gives
-the same reason and sets up the start at login.
+It is offered on Linux, from the archive and from an AppImage. On macOS and
+Windows the box is grey, with the reason: starting patcc with nobody logged in
+has not been shown to work there. \fBpatcc install \-\-boot\fP gives the same
+reason and sets up the start at login.
 .PP
-An AppImage has these two limits. The first is that it can be set up to start
-at login only; take the archive for Linux to start with nobody logged in. Where
-lingering is on for your user already, it starts with nobody logged in all the
-same, which has not been shown to work either. The second is that
-an AppImage that runs unpacked, because the system cannot mount it, cannot be
-set up at all, as patcc could not be stopped properly as a service: install the
-package fuse3, or take the archive. What is set up names the .AppImage file
-itself, so keep it in a lasting folder.
+An AppImage has one limit here. One that runs unpacked, because the system
+cannot mount it, cannot be set up at all, as patcc could not be stopped properly
+as a service: install the package fuse3, or take the archive. The start of an
+AppImage with nobody logged in has not been tried on a real machine. What is set
+up names the .AppImage file itself, so keep it in a lasting folder.
 .PP
 What is set up is the patcc that runs: its program, the page's address, the
 option \fB\-\-with\-pat\fP, its PATCC_ variables, with relative folders and

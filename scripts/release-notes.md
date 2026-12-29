@@ -24,7 +24,8 @@ nothing. Closing the page ends nothing; "Stop patcc" in the page's **Action** me
 file is the `patcc` command. If nothing opens, run it in a terminal to read why. If the system cannot mount it, install
 the package `fuse3`, or take the archive. It holds the same patcc as the archive of the same processor. It is not
 signed and does not update itself. Before you switch on "Start patcc with the computer", keep the file in a folder
-where it stays. The build ran it unpacked in Debian 11 and has not tried a double-click.
+where it stays. Starting with nobody logged in can be set up from an AppImage too, and has not been tried on a real
+machine. The build ran it unpacked in Debian 11 and has not tried a double-click.
 
 At the front of the file is the AppImage runtime, a small program that the AppImage project built, not patcc's build.
 It mounts the file and starts patcc. It holds libfuse 3.15.0, which is under the LGPL 2.1, and squashfuse, zstd, zlib,

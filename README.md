@@ -136,9 +136,10 @@ To have patcc start by itself when you log in, turn on **Start patcc with the co
 Settings** on the page, or run `patcc install`; `patcc uninstall` undoes that. On a Raspberry Pi where nobody
 logs in, also tick **Also with nobody logged in** there, or run `patcc install --boot`.
 
-An AppImage has two limits here. It can be set up to start at login only, not with nobody logged in; take the
-archive for that. And one that runs unpacked, because the system cannot mount it, cannot be set up at all. Keep the
-file in a lasting folder before you switch this on: what is set up names the file.
+An AppImage that runs unpacked, because the system cannot mount it, cannot be set up at all. Keep the file in a
+lasting folder before you switch this on: what is set up names the file. The start with nobody logged in can be set
+up from an AppImage as from the archive, but that has not been tried on a real machine yet. So on a computer with no
+screen the archive is the surer choice.
 
 ## Hamlib and Pat
 

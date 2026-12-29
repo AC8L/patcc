@@ -458,29 +458,35 @@ draft build. `./APPIMAGE` below stands for that file. Note the system, the deskt
    `command -v fusermount3 fusermount`. Where it prints nothing, run `./APPIMAGE` in a terminal.
    **See:** note which systems have `fusermount3`, and what a system without it says.
 4. Double-click the file in your home folder, open **Patcc Settings** and turn on **Start patcc with the computer**.
-   **See:** "Now: at login", and the box **Also with nobody logged in** is greyed, with its reason.
+   **See:** "Now: at login", and the box **Also with nobody logged in** can be ticked.
 5. Restart the computer and log in.
    **See:** patcc runs: the systemd user unit mounted the AppImage and started it, `systemctl --user status patcc`
    says so, and the page answers and shows "Now: at login".
-6. Choose **Stop patcc** in the **Action** menu. Then run `systemctl --user start patcc`, and run
+6. Tick **Also with nobody logged in**.
+   **See:** "Now: at boot, with nobody logged in", or a command with `sudo`. Run that in a terminal: the page shows
+   "at boot" by itself.
+7. Restart the computer and do not log in. After a few minutes log in over SSH from another computer, or at the
+   screen, and look at `systemctl --user status patcc` and at the times in `patcc.log`.
+   **See:** `systemctl --user status patcc` says that patcc started before the login, and the page answers. If the
+   AppImage could not be mounted, note what it says.
+8. Untick **Also with nobody logged in**.
+   **See:** nothing is changed yet, and the page shows the command that turns lingering off. Type it in a
+   terminal: the page shows "Now: at login".
+9. Choose **Stop patcc** in the **Action** menu. Then run `systemctl --user start patcc`, and run
    `./APPIMAGE stop`.
    **See:** each way ends patcc, it stays stopped, and no `rigctld`, Pat or `/tmp/.mount_*` of it is left.
-7. Put a newer AppImage beside the old one, make it executable, double-click it while patcc is stopped, and open
-   **Patcc Settings**.
-   **See:** the page lists the difference in the program, and **Set it up as it runs now** takes it away.
-8. Switch lingering on with `loginctl enable-linger`, and restart. Do not log in at the screen. After a few minutes
-   log in over SSH, and look at `systemctl --user status patcc` and at the times in `patcc.log`.
-   **See:** note whether patcc started before anyone logged in, and whether it works. On the page the level reads
-   "at boot". Take it back afterwards with `./APPIMAGE uninstall` and `loginctl disable-linger`.
-9. Turn **Start patcc with the computer** off if it is on, and stop patcc: systemd starts a patcc of its own again
-   when it is killed, which would hide what this step is to show. Double-click the file, and kill patcc with
-   `kill -9` and its process number while Pat runs.
-   **See:** note whether Pat goes on, and whether `ls -d /tmp/.mount_*` shows a folder that is left. Double-click
-   again and note what patcc then does with that Pat.
-10. If AppImageLauncher, Gear Lever or `appimaged` is installed, download the file and double-click it.
+10. Put a newer AppImage beside the old one, make it executable, double-click it while patcc is stopped, and open
+    **Patcc Settings**.
+    **See:** the page lists the difference in the program, and **Set it up as it runs now** takes it away.
+11. Turn **Start patcc with the computer** off if it is on, and stop patcc: systemd starts a patcc of its own again
+    when it is killed, which would hide what this step is to show. Double-click the file, and kill patcc with
+    `kill -9` and its process number while Pat runs.
+    **See:** note whether Pat goes on, and whether `ls -d /tmp/.mount_*` shows a folder that is left. Double-click
+    again and note what patcc then does with that Pat.
+12. If AppImageLauncher, Gear Lever or `appimaged` is installed, download the file and double-click it.
     **See:** note whether it moves or renames the file or asks a question, and whether patcc still starts, also
     after a restart where it was set up to start with the computer.
-11. With **Start patcc with the computer** off, double-click the file, and log out of the desktop while patcc and Pat
+13. With **Start patcc with the computer** off, double-click the file, and log out of the desktop while patcc and Pat
     run. Log in again.
     **See:** note whether patcc and Pat went on (`ps ax | grep -E 'patcc|pat http'`), whether the page answers, and
     whether `ls -d /tmp/.mount_*` shows a folder that is left.
