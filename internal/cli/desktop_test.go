@@ -1,14 +1,17 @@
 package cli
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -53,13 +56,72 @@ func newDesktop(t *testing.T, mode string) *aDesktop {
 	t.Setenv("WAYLAND_DISPLAY", "")
 	oldAsk, oldOpen := askLimit, openLimit
 	t.Cleanup(func() { askLimit, openLimit = oldAsk, oldOpen })
+	// After every patcc of the test has ended, as start sees to, and before the
+	// folders and variables above are gone.
+	t.Cleanup(d.noChildren)
 	return d
 }
 
-// unsafeStart says why a patcc that is started now could start a program of the
-// machine that the test runs on, or "".
-func unsafeStart() string {
-	pat := os.Getenv("PATCC_PAT_BIN")
+// noChildren ends the xdg-open that are left, which go on after patcc by design.
+// Any other stand-in that is left is one that patcc did not stop.
+func (d *aDesktop) noChildren() {
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		left, err := children()
+		if err != nil {
+			d.t.Errorf("cannot tell what is left running: %v", err)
+			return
+		}
+		if len(left) == 0 {
+			return
+		}
+		for pid, command := range left {
+			if !strings.Contains(command, "xdg-open") && !strings.Contains(command, "defunct") {
+				d.t.Errorf("patcc left process %d behind: %s", pid, command)
+			}
+			kill(pid)
+		}
+		if time.Now().After(end) {
+			d.t.Errorf("still running: %v", left)
+			return
+		}
+	}
+}
+
+// children are the stand-ins that run as children of this test process, with
+// their command lines.
+func children() (map[int]string, error) {
+	// By its path, because the PATH holds only stand-ins.
+	out, err := exec.Command("/bin/ps", "-ww", "-A", "-o", "pid=,ppid=,args=").Output()
+	if err != nil {
+		return nil, err
+	}
+	found := map[int]string{}
+	for line := range strings.Lines(string(out)) {
+		words := strings.Fields(line)
+		if len(words) < 3 || words[1] != strconv.Itoa(os.Getpid()) {
+			continue
+		}
+		switch strings.Trim(filepath.Base(words[2]), "()[]") {
+		case "xdg-open", "pat", "rigctl", "rigctld":
+			if pid, err := strconv.Atoi(words[0]); err == nil {
+				found[pid] = strings.Join(words[2:], " ")
+			}
+		}
+	}
+	return found, nil
+}
+
+func kill(pid int) {
+	if p, err := os.FindProcess(pid); err == nil {
+		p.Kill() // an error if it has ended
+	}
+}
+
+// unsafeStart says why a patcc that is started now with these variables could
+// start a program of the machine that the test runs on, or "". Programs are
+// looked for on the PATH of the test process, whatever getenv says.
+func unsafeStart(getenv func(string) string) string {
+	pat := getenv("PATCC_PAT_BIN")
 	if !filepath.IsAbs(pat) {
 		return "PATCC_PAT_BIN is " + strconv.Quote(pat) + ": patcc would look for a pat on the PATH"
 	}
@@ -71,7 +133,7 @@ func unsafeStart() string {
 			return path + " on the PATH is no stand-in"
 		}
 	}
-	if os.Getenv("PATCC_PAT_ADDR") == "" {
+	if getenv("PATCC_PAT_ADDR") == "" {
 		return "no PATCC_PAT_ADDR: patcc would talk to the Pat at the default address"
 	}
 	return ""
@@ -80,7 +142,7 @@ func unsafeStart() string {
 // The guard of these tests must itself see what is not safe.
 func TestDesktopGuard(t *testing.T) {
 	d := newDesktop(t, testkit.BrowserOpens)
-	if why := unsafeStart(); why != "" {
+	if why := unsafeStart(os.Getenv); why != "" {
 		t.Errorf("with stand-ins only: %s", why)
 	}
 	programs := t.TempDir()
@@ -103,7 +165,7 @@ func TestDesktopGuard(t *testing.T) {
 		t.Setenv("PATCC_PAT_BIN", c.pat)
 		t.Setenv("PATH", c.path)
 		t.Setenv("PATCC_PAT_ADDR", c.addr)
-		if why := unsafeStart(); (why == "") != c.safe {
+		if why := unsafeStart(os.Getenv); (why == "") != c.safe {
 			t.Errorf("%s: %q, want safe %v", name, why, c.safe)
 		}
 	}
@@ -117,27 +179,69 @@ type aRun struct {
 	code        int // read it after ended
 }
 
-// start runs a command line, which is without words for a double-click. What
-// still serves when the test ends is stopped.
+// start runs a command line, which is without words for a double-click. It
+// keeps the variables that it is started with, and has ended when the test is
+// over.
 func (d *aDesktop) start(args ...string) *aRun {
 	d.t.Helper()
-	if why := unsafeStart(); why != "" {
+	variables := map[string]string{}
+	for _, v := range os.Environ() {
+		name, value, _ := strings.Cut(v, "=")
+		variables[name] = value
+	}
+	getenv := func(name string) string { return variables[name] }
+	if why := unsafeStart(getenv); why != "" {
 		d.t.Fatal(why)
 	}
 	r := &aRun{t: d.t, ended: make(chan struct{})}
 	go func() {
 		defer close(r.ended)
 		r.code = dispatch(&Env{Stdin: strings.NewReader(""), Stdout: &r.out, Stderr: &r.errOut,
-			Getenv: os.Getenv, Carried: func() (carried.Set, error) { return carried.Set{}, nil }}, args)
+			Getenv: getenv, Carried: func() (carried.Set, error) { return carried.Set{}, nil }}, args)
 	}()
-	d.t.Cleanup(func() {
+	d.t.Cleanup(func() { d.quit(r) })
+	return r
+}
+
+// quit ends a patcc that still runs, by the signal that a system stops it with:
+// it is heard while patcc is starting too, and needs nothing that patcc said.
+// If patcc does not end, neither may the test, which would give it back the
+// variables and the PATH of this machine: then the whole test process ends.
+func (d *aDesktop) quit(r *aRun) {
+	// Until patcc listens for the signal, the test does, or it would end the test
+	// process. Each one is awaited, so that none arrives after signal.Stop.
+	caught := make(chan os.Signal, 1)
+	signal.Notify(caught, syscall.SIGTERM)
+	defer signal.Stop(caught)
+	self, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		d.t.Error(err)
+	}
+	for end := time.Now().Add(40 * time.Second); time.Now().Before(end); {
 		select {
 		case <-r.ended:
+			return
 		default:
-			r.stop()
 		}
-	})
-	return r
+		if err := self.Signal(syscall.SIGTERM); err != nil {
+			d.t.Error(err)
+		} else {
+			<-caught
+		}
+		select {
+		case <-r.ended:
+			return
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	page, _ := os.ReadFile(d.addressFile())
+	left, err := children()
+	fmt.Fprintf(os.Stderr, "FAIL: %s: patcc does not end; its page is at %q, its programs are %v (%v), which are killed.\nout %q\nerr %q\n",
+		d.t.Name(), page, left, err, r.out.String(), r.errOut.String())
+	for pid := range left {
+		kill(pid)
+	}
+	os.Exit(1)
 }
 
 // end waits until patcc has ended by itself, with this exit status.
@@ -199,7 +303,6 @@ func TestDesktopOpensTheAnsweringPatcc(t *testing.T) {
 			d := newDesktop(t, mode)
 			if mode == testkit.BrowserStays {
 				openLimit = 2 * time.Second
-				d.endBrowsers()
 			}
 			s, _ := serveWith(t, nil)
 			t.Setenv("PATCC_ADDR", s.addr)
@@ -222,19 +325,6 @@ func TestDesktopOpensTheAnsweringPatcc(t *testing.T) {
 			}
 		})
 	}
-}
-
-// endBrowsers ends, when the test does, each xdg-open that stays.
-func (d *aDesktop) endBrowsers() {
-	d.t.Cleanup(func() {
-		for _, id := range d.browser.PIDs(d.t) {
-			if pid, err := strconv.Atoi(id); err == nil {
-				if p, err := os.FindProcess(pid); err == nil {
-					p.Kill() // an error if it has ended
-				}
-			}
-		}
-	})
 }
 
 // A patcc that was started with -a is found through the file that it leaves in
@@ -318,13 +408,11 @@ func TestDesktopAnotherProgramAnswers(t *testing.T) {
 	}
 }
 
-// A second double-click while the first patcc is still starting, here because
-// Pat's address does not answer yet: it ends, and the page is opened once, when
-// the first serves it.
-func TestDesktopSecondStartWhileStarting(t *testing.T) {
-	d := newDesktop(t, testkit.BrowserOpens)
-	askLimit = 300 * time.Millisecond
-	asked, answer := make(chan struct{}, 100), make(chan struct{})
+// silentPat takes requests and answers none before answer is closed. A patcc
+// that asks it is still starting until then.
+func silentPat(t *testing.T) (url string, asked, answer chan struct{}) {
+	t.Helper()
+	asked, answer = make(chan struct{}, 100), make(chan struct{})
 	pat := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		asked <- struct{}{}
 		select {
@@ -334,7 +422,75 @@ func TestDesktopSecondStartWhileStarting(t *testing.T) {
 		http.Error(w, "no Pat", http.StatusNotFound)
 	}))
 	t.Cleanup(pat.Close)
-	t.Setenv("PATCC_PAT_ADDR", pat.URL)
+	return pat.URL, asked, answer
+}
+
+// A patcc of these tests keeps the variables that it was started with. With
+// the test process's own, one that a test leaves running would see those of the
+// machine once the test is over, and so its Pat.
+func TestDesktopKeepsItsEnvironment(t *testing.T) {
+	d := newDesktop(t, testkit.BrowserOpens)
+	r := d.start()
+	page := r.page()
+	eventually(t, func() bool { return len(d.pat.Starts(t)) == 1 })
+
+	other := testkit.NewPatProgram(t, "1.1.0") // a stand-in too, in case it is started
+	t.Setenv("PATCC_PAT_BIN", other.Path())
+	t.Setenv("PATCC_PAT_ADDR", "http://127.0.0.1:"+strconv.Itoa(testkit.FreePort(t)))
+	for _, action := range []string{"stop?confirm=1", "start"} {
+		resp, err := http.Post(page+"api/pat/"+action, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode/100 != 2 {
+			t.Errorf("%s: %s", action, resp.Status)
+		}
+	}
+	eventually(t, func() bool { return len(d.pat.Starts(t))+len(other.Starts(t)) == 2 })
+	if starts := d.pat.Starts(t); len(starts) != 2 || starts[0] != starts[1] {
+		t.Errorf("starts of the Pat that patcc was started with: %q", starts)
+	}
+	if starts := other.Starts(t); len(starts) != 0 {
+		t.Errorf("starts of the Pat that the process names now: %q", starts)
+	}
+}
+
+// Whatever a test sees of its patcc, the end of the test ends it: here nobody
+// reads where the page is, and in one case it is never served.
+func TestDesktopLeavesNoPatccRunning(t *testing.T) {
+	url, asked, _ := silentPat(t)
+	for name, wait := range map[string]func(*aRun){
+		"at once":        func(*aRun) {},
+		"while starting": func(*aRun) { eventually(t, func() bool { return len(asked) > 0 }) },
+		"serving":        func(r *aRun) { r.page() },
+	} {
+		var r *aRun
+		var d *aDesktop
+		t.Run(name, func(t *testing.T) {
+			d = newDesktop(t, testkit.BrowserOpens)
+			if name == "while starting" {
+				t.Setenv("PATCC_PAT_ADDR", url)
+			}
+			r = d.start()
+			wait(r)
+		})
+		select {
+		case <-r.ended:
+		default:
+			t.Errorf("%s: patcc still runs", name)
+		}
+	}
+}
+
+// A second double-click while the first patcc is still starting, here because
+// Pat's address does not answer yet: it ends, and the page is opened once, when
+// the first serves it.
+func TestDesktopSecondStartWhileStarting(t *testing.T) {
+	d := newDesktop(t, testkit.BrowserOpens)
+	askLimit = 300 * time.Millisecond
+	url, asked, answer := silentPat(t)
+	t.Setenv("PATCC_PAT_ADDR", url)
 	addr := "127.0.0.1:" + strconv.Itoa(testkit.FreePort(t))
 	t.Setenv("PATCC_ADDR", addr)
 
@@ -403,7 +559,6 @@ func answers(t *testing.T, page string) {
 func TestDesktopBrowserStays(t *testing.T) {
 	d := newDesktop(t, testkit.BrowserStays)
 	openLimit = 100 * time.Millisecond
-	d.endBrowsers()
 	t.Setenv("DISPLAY", "")
 	t.Setenv("WAYLAND_DISPLAY", "wayland-0")
 	r := d.start()
