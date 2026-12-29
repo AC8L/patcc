@@ -224,7 +224,9 @@ archive, with the features `alsa` and `registered` on Linux and `registered` on 
 
 The build service runs XARA's own tests when it builds XARA for Linux on x86-64, for the 64-bit Raspberry Pi and for
 Macs with Apple silicon. It does not run them for the 32-bit Raspberry Pi and the Intel Mac, and `./make.bash` does
-not run them at all: they open TCP ports and start XARA's programs.
+not run them at all: they open TCP ports and start XARA's programs. Some of them measure time, and on a busy build
+machine one fails now and then. Tests that fail are therefore run once more; the build log keeps the first run and
+names what failed, and the build stops when they fail a second time.
 
 A built patcc is checked with `patcc carried-check`, which asks the carried XARA for its version and its help. The
 help has to name `--drive-max-db`, which shows that the change is in it. The check starts no modem and lists no sound

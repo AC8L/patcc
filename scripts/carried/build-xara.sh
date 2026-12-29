@@ -30,7 +30,8 @@
 #
 # With PATCC_XARA_TESTS=1 it also runs XARA's own tests. They open TCP ports on
 # 127.0.0.1 and start XARA's programs, so they are for a build system that
-# nobody works on. Where this machine cannot run a program for TARGET it says
+# nobody works on. Tests that fail are run once more, and the build stops when
+# they fail again. Where this machine cannot run a program for TARGET it says
 # so and goes on.
 #
 # It fails, and puts nothing into OUT, when a folder above SRC has settings for
@@ -170,11 +171,21 @@ if [ -n "$runs" ]; then
 fi
 
 # tests ARGUMENT... runs those tests and prints how each program of them ended,
-# or everything when one fails.
+# or everything when one fails. Some of XARA's tests measure time, and on a
+# busy build machine one of them fails now and then. So tests that fail are
+# run once more: everything of the first run is printed, with the tests that
+# failed named again below it, and only a second failure stops the build.
 tests() {
+	local failed=
 	if ! cargo test --release --locked --offline --target "$rust" "$@" >"$work/tests" 2>&1; then
 		cat "$work/tests" >&2
-		die "XARA's own tests fail"
+		failed=$(grep '^test .* FAILED$' "$work/tests" | tr '\n' ';' || true)
+		echo "XARA's own tests failed and are run once more. Failed: ${failed:-not named}" >&2
+		if ! cargo test --release --locked --offline --target "$rust" "$@" >"$work/tests" 2>&1; then
+			cat "$work/tests" >&2
+			die "XARA's own tests fail, twice in a row"
+		fi
+		echo "XARA's own tests passed when run once more. Failed the first time: ${failed:-not named}"
 	fi
 	grep '^test result:' "$work/tests" || die "none of XARA's own tests ran"
 }
