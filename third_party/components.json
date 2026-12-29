@@ -87,6 +87,20 @@
       "platforms": ["windows/386"],
       "toolchain": true,
       "note": "the Go toolchain that built the 32-bit Windows programs"
+    },
+    {
+      "id": "llvm-mingw",
+      "name": "llvm-mingw",
+      "version": "20261215",
+      "licence": "ZPL-2.1 AND MIT AND BSD-3-Clause AND BSD-2-Clause AND ISC AND LicenseRef-Lucent AND LicenseRef-David-Gay AND Apache-2.0 WITH LLVM-exception",
+      "home": "https://github.com/mstorsjo/llvm-mingw",
+      "archive": "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz",
+      "sha256": "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be",
+      "inside": ["hamlib", "hamlib-tx500mp"],
+      "platforms": ["windows/arm64"],
+      "toolchain": true,
+      "built_by": "the llvm-mingw project",
+      "note": "the C compiler that built the Hamlib programs for Windows on Arm; MinGW-w64's start code, C functions and thread library and LLVM's helper library are in them, as they came in its archive; the licence line names the main licences only"
     }
   ]
 }

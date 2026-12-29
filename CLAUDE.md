@@ -116,6 +116,8 @@ workflow's.
 - the archive keys of Debian and of Raspbian, with which apt checks each package
 - go.dev, for the sums in `scripts/carried/go.json`, and for the Go that `actions/setup-go` fetches for patcc
 - the release page of go-legacy-win7, for the sum of that toolchain, which has no signature
+- the release page of llvm-mingw, for the sum of that compiler, which has no signature: parts of it are in the
+  Hamlibs for Windows on Arm
 - rust-lang.org, for the sums in `scripts/carried/rust.json`: the Rust that builds XARA, whose standard library
   becomes a part of it
 
@@ -148,6 +150,10 @@ workflow's.
    downloaded archive: all three must agree.
 8. A push to a working branch builds none of this. Run the workflow by hand on the branch before it is merged, with
    `trial_release` ticked to see the release's files too.
+9. For llvm-mingw, `version`, `archive` and `sha256` change together. The release has no file of sums: take the
+   SHA-256 that GitHub shows for the file, and compare it with that of the downloaded archive. Keep to the `ucrt`
+   archive for x86-64 Linux. `build.sh` compares the licence text with the archive; read what is new in it. The
+   Debian that the workflow names for Windows on Arm must be new enough for the compiler's own programs.
 
 ## Builds and releases
 

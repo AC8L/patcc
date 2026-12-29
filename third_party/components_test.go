@@ -32,6 +32,7 @@ type source struct {
 	Note      string   `json:"note"`
 	Platforms []string `json:"platforms"`
 	Toolchain bool     `json:"toolchain"`
+	BuiltBy   string   `json:"built_by"`
 	With      []with   `json:"with"`
 }
 
@@ -72,6 +73,13 @@ var licenceTexts = map[string]*regexp.Regexp{
 	// SPDX has no name for this one. It is what some files of Hamlib say, which
 	// came from a program named AESStringCrypt.
 	"LicenseRef-AESStringCrypt-freeware": regexp.MustCompile(`This software is licensed as "freeware\."\s+(\* )?Permission to distribute`),
+	// These are the licences of what llvm-mingw puts into a program.
+	"Apache-2.0 WITH LLVM-exception": regexp.MustCompile(`(?s)Apache License\s+Version 2\.0, January 2004.*LLVM Exceptions to the Apache 2\.0 License`),
+	"BSD-2-Clause":                   regexp.MustCompile(`provided with the distribution\.\s+THIS SOFTWARE IS PROVIDED`),
+	"ISC":                            regexp.MustCompile(`distribute this software for any\s+purpose with or without fee is hereby granted`),
+	"ZPL-2.1":                        regexp.MustCompile(`not give you the right to use Servicemarks`),
+	"LicenseRef-Lucent":              regexp.MustCompile(`the name of Lucent or any of its entities\s+not be used in advertising`),
+	"LicenseRef-David-Gay":           regexp.MustCompile(`the name of\s+the author or any of his current or former employers not be used`),
 }
 
 // read reads the list. An unknown field is refused, so that a misspelt one
@@ -279,6 +287,50 @@ func TestEverySourceIsPinned(t *testing.T) {
 	if len(withModels) != 1 {
 		t.Errorf("%d sources have models (%v), want one", len(withModels), withModels)
 	}
+}
+
+// The compiler for Windows on Arm comes ready built, so the list pins its
+// archive, and says who built what it puts into a program.
+func TestLLVMMinGWIsForWindowsOnArm(t *testing.T) {
+	for _, s := range read(t) {
+		if s.ID != "llvm-mingw" {
+			continue
+		}
+		// The archive named msvcrt has nearly the same name, and its programs
+		// use another C library.
+		want := "https://github.com/mstorsjo/llvm-mingw/releases/download/" + s.Version +
+			"/llvm-mingw-" + s.Version + "-ucrt-ubuntu-22.04-x86_64.tar.xz"
+		if s.Archive != want {
+			t.Errorf("the archive of llvm-mingw is %s, want %s", s.Archive, want)
+		}
+		if want := []string{"hamlib", "hamlib-tx500mp"}; !slices.Equal(s.Inside, want) {
+			t.Errorf("llvm-mingw is inside %v, want %v", s.Inside, want)
+		}
+		if want := []string{"windows/arm64"}; !slices.Equal(s.Platforms, want) {
+			t.Errorf("llvm-mingw is for the platforms %v, want %v", s.Platforms, want)
+		}
+		if !s.Toolchain {
+			t.Error("llvm-mingw is not marked as a toolchain")
+		}
+		if want := "the llvm-mingw project"; s.BuiltBy != want {
+			t.Errorf("llvm-mingw is built by %q, want %q", s.BuiltBy, want)
+		}
+		text, err := os.ReadFile(filepath.Join("licenses", s.ID+".txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		parts := regexp.MustCompile(`(?m)^==== .*$`).FindAllString(string(text), -1)
+		wantParts := []string{
+			"==== From aarch64-w64-mingw32/share/mingw32/COPYING.MinGW-w64-runtime.txt ====",
+			"==== From aarch64-w64-mingw32/share/mingw32/COPYING.winpthreads.txt ====",
+			"==== From LICENSE.TXT ====",
+		}
+		if !slices.Equal(parts, wantParts) {
+			t.Errorf("the parts of the licence text of llvm-mingw are %q, want %q", parts, wantParts)
+		}
+		return
+	}
+	t.Error("components.json has no llvm-mingw")
 }
 
 // XARA's source, the crates it is built from and the change to it are Link705's
