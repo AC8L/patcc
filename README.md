@@ -340,7 +340,7 @@ standard library of **Go** and **pflag** (both `BSD-3-Clause`). The archives of 
 TX-500MP, **Pat** (`MIT`) and, except for Windows, **XARA** (`MIT`, with one change). patcc runs them as separate
 programs. An AppImage also has the **AppImage runtime** at its front, with **libfuse** (`LGPL-2.1-only`) in it. A
 patcc built with `go build` carries none of these programs and uses those you install. See
-[Third-party components](docs/third-party.md) for each component, its licence, and where its notices and its
+[Third-party components](THIRD_PARTY_COMPONENTS.md) for each component, its licence, and where its notices and its
 source are.
 
 <p align="center"><br><b>73 de AC8L</b></p>

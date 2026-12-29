@@ -30,6 +30,8 @@ check 'the README' 0 README.md
 check 'the documents at the top' 0 README.md CHECKLIST.md CLAUDE.md .gitignore
 check 'the document on Hamlib and Pat' 0 HAMLIB_AND_PAT.md
 check 'the document on XARA' 0 XARA.md
+check 'the page on third-party components' 0 THIRD_PARTY_COMPONENTS.md
+check 'that page below the top' 1 internal/THIRD_PARTY_COMPONENTS.md
 check 'another document at the top' 1 OTHER.md
 check 'files under docs/' 0 docs/radio.png docs/sub/a.md
 check 'no path at all' 1
