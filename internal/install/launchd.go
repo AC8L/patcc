@@ -287,6 +287,17 @@ func (d *done) unload() error {
 		"the file was left as it is. Try again in a minute.", target, err, reason)
 }
 
+// loaded says whether launchd has the agent. Only a yes is something done on
+// the way to another command, so only that is said.
+func (d *done) loaded() bool {
+	target := domain() + "/" + label
+	if _, err := d.runner.Run("launchctl", "print", target); err != nil {
+		return false
+	}
+	d.say("ran: launchctl print %s", target)
+	return true
+}
+
 func (d *done) installLaunchd(p Params, boot bool) error {
 	if err := refusedByPlist(p); err != nil {
 		return err
@@ -309,6 +320,15 @@ func (d *done) installLaunchd(p Params, boot bool) error {
 		return err
 	}
 	err := d.run("launchctl", "bootstrap", domain(), file)
+	// An agent can be loaded with no file, as after it was switched off on the
+	// page. launchd takes no second one, so that one has to go first.
+	if err != nil && !replacing && d.loaded() {
+		if err := d.unload(); err != nil {
+			return err
+		}
+		replacing = true
+		err = d.run("launchctl", "bootstrap", domain(), file)
+	}
 	if err != nil && replacing {
 		err = fmt.Errorf("%w\nThe patcc that was running may still be stopping; "+
 			"run patcc install again in a minute.", err)
@@ -325,6 +345,88 @@ func (d *done) uninstallLaunchd(home string) error {
 	}
 	if err := d.unload(); err != nil {
 		return err
+	}
+	return d.remove(file)
+}
+
+// launchdDomain is the operator's domain, also when an administrator acts for
+// the operator.
+func (m Machine) launchdDomain() string { return "gui/" + m.User.ID }
+
+// readLaunchd is Machine.Read on macOS.
+func (m Machine) readLaunchd() (Status, error) {
+	status := Status{Level: Off}
+	file := plistFile(m.Home)
+	if !exists(file) || m.agentOff() {
+		return status, nil
+	}
+	status.Level = Login
+	// An agent that patcc did not write is started all the same, so that it
+	// cannot be read is no error.
+	if text, err := os.ReadFile(file); err == nil {
+		if p, err := ParsePlist(string(text)); err == nil {
+			status.SetUp = &p
+		}
+	}
+	return status, nil
+}
+
+// agentOff says whether launchd names the agent as switched off: launchd then
+// does not load it, though its file is there. When launchd cannot be asked, the
+// file alone decides.
+func (m Machine) agentOff() bool {
+	out, err := m.Runner.Run("launchctl", "print-disabled", m.launchdDomain())
+	if err != nil {
+		return false
+	}
+	for line := range strings.Lines(out) {
+		// The quotes are part of the comparison, so that a service whose name
+		// only begins with patcc's is not taken for it.
+		name, value, _ := strings.Cut(strings.TrimSpace(line), " => ")
+		if name == `"`+label+`"` {
+			return value == "disabled" || value == "true" // macOS has used both
+		}
+	}
+	return false
+}
+
+// armLaunchd is Machine.Arm on macOS. It loads nothing: launchd reads the
+// folder of agents when the operator next logs in.
+func (d *done) armLaunchd(m Machine, p Params, to Level) error {
+	if to == Boot {
+		return errors.New(m.BootRefusal())
+	}
+	if m.Admin {
+		return notAsAdmin(m)
+	}
+	if err := refusedByPlist(p); err != nil {
+		return err
+	}
+	off := m.agentOff()
+	// launchd makes the log, but not surely its folder.
+	if err := os.MkdirAll(filepath.Dir(logFile(p.Home)), 0o755); err != nil {
+		return err
+	}
+	if err := d.write(plistFile(p.Home), Plist(p)); err != nil {
+		return err
+	}
+	if off {
+		return d.run("launchctl", "enable", m.launchdDomain()+"/"+label)
+	}
+	return nil
+}
+
+// disarmLaunchd is Machine.Disarm on macOS. The agent stays loaded until the
+// operator logs out: to unload it would stop the patcc that runs. launchd starts
+// that one again only if it ends with an error.
+func (d *done) disarmLaunchd(m Machine) error {
+	if m.Admin {
+		return notAsAdmin(m)
+	}
+	file := plistFile(m.Home)
+	if !exists(file) {
+		d.say("nothing was set up: there is no %s", file)
+		return nil
 	}
 	return d.remove(file)
 }

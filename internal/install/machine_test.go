@@ -2,7 +2,9 @@ package install
 
 import (
 	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -354,5 +356,200 @@ func TestBootRefusal(t *testing.T) {
 		if got := (Machine{GOOS: goos}).BootRefusal(); got != want {
 			t.Errorf("%s: %q", goos, got)
 		}
+	}
+}
+
+// mac is a pretend macOS with an empty home folder, and the operator's view of
+// it. The operator's number is not the one of the process, as under sudo.
+func mac(t *testing.T) (Machine, *fakesystem.System) {
+	t.Helper()
+	stubUser(t)
+	s := fakesystem.New("darwin")
+	return Machine{GOOS: "darwin", Home: t.TempDir(), User: User{Name: "ham", ID: "502"}, Runner: s}, s
+}
+
+const (
+	printDisabled = "launchctl print-disabled gui/502"
+	enableAgent   = "launchctl enable gui/502/io.github.ac8l.patcc"
+)
+
+// armedAt is armed as the plist holds it, which also has the home folder.
+func armedAt(m Machine) Params {
+	p := armed
+	p.Home = m.Home
+	return p
+}
+
+func TestDarwinArm(t *testing.T) {
+	m, s := mac(t)
+	has(t, m, Off, nil)
+	equal(t, "calls of Read with nothing there", s.Calls(), nil)
+	messages := arm(t, m, armed, Login)
+	equal(t, "calls", s.Calls(), []string{printDisabled})
+	file := plistPath(m.Home)
+	equal(t, "messages", messages, []string{"wrote " + file})
+	p := armedAt(m)
+	if got := read(t, file); got != Plist(p) {
+		t.Errorf("plist:\n%s", got)
+	}
+	if info, err := os.Stat(filepath.Join(m.Home, "Library", "Logs")); err != nil || !info.IsDir() {
+		t.Errorf("no folder for the log: %v", err)
+	}
+	if s.Started() != 0 || s.Loaded() {
+		t.Errorf("started %d times, loaded %v", s.Started(), s.Loaded())
+	}
+	has(t, m, Login, &p)
+	equal(t, "calls", s.Calls(), []string{printDisabled, printDisabled})
+}
+
+func TestDarwinArmWhileRunning(t *testing.T) {
+	m, s := mac(t)
+	s.SetLoaded(true)
+	arm(t, m, armed, Login)
+	equal(t, "calls", s.Calls(), []string{printDisabled})
+	if !s.Loaded() || s.Started() != 0 || s.Stopped() != 0 {
+		t.Errorf("loaded %v, started %d times, stopped %d times", s.Loaded(), s.Started(), s.Stopped())
+	}
+	p := armedAt(m)
+	has(t, m, Login, &p)
+}
+
+func TestDarwinDisarm(t *testing.T) {
+	m, s := mac(t)
+	arm(t, m, armed, Login)
+	s.SetLoaded(true)
+	before := len(s.Calls())
+	messages, err := m.Disarm()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := plistPath(m.Home)
+	equal(t, "calls", s.Calls()[before:], nil)
+	equal(t, "messages", messages, []string{"removed " + file})
+	if _, err := os.Stat(file); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the plist is still there: %v", err)
+	}
+	if !s.Loaded() || s.Started() != 0 || s.Stopped() != 0 {
+		t.Errorf("loaded %v, started %d times, stopped %d times", s.Loaded(), s.Started(), s.Stopped())
+	}
+	has(t, m, Off, nil)
+}
+
+func TestDarwinDisarmNothing(t *testing.T) {
+	m, s := mac(t)
+	messages, err := m.Disarm()
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "messages", messages, []string{"nothing was set up: there is no " + plistPath(m.Home)})
+	equal(t, "calls", s.Calls(), nil)
+}
+
+// Both ways in which launchctl has spelled that an agent is off.
+func TestDarwinDisabledElsewhere(t *testing.T) {
+	for _, word := range []string{"disabled", "true"} {
+		m, s := mac(t)
+		arm(t, m, armed, Login)
+		s.SetDisabled("io.github.ac8l.patcc", word)
+		has(t, m, Off, nil)
+		before := len(s.Calls())
+		messages := arm(t, m, armed, Login)
+		equal(t, word+" calls", s.Calls()[before:], []string{printDisabled, enableAgent})
+		equal(t, word+" messages", messages, []string{"wrote " + plistPath(m.Home), "ran: " + enableAgent})
+		if s.Started() != 0 || s.Loaded() {
+			t.Errorf("%s: started %d times, loaded %v", word, s.Started(), s.Loaded())
+		}
+		p := armedAt(m)
+		has(t, m, Login, &p)
+	}
+}
+
+func TestDarwinNotNamedAsOff(t *testing.T) {
+	for _, c := range []struct{ label, word string }{
+		{"io.github.ac8l.patcc", "enabled"},
+		{"io.github.ac8l.patcc", "false"},
+		{"io.github.ac8l.patcc-trial", "disabled"}, // another service
+		{"io.github.ac8l.patcc-trial", "true"},
+	} {
+		m, s := mac(t)
+		s.SetDisabled(c.label, c.word)
+		before := len(s.Calls())
+		arm(t, m, armed, Login)
+		equal(t, c.label+" "+c.word+" calls", s.Calls()[before:], []string{printDisabled})
+		p := armedAt(m)
+		has(t, m, Login, &p)
+	}
+}
+
+func TestDarwinReadWithoutPrintDisabled(t *testing.T) {
+	m, s := mac(t)
+	arm(t, m, armed, Login)
+	s.Fail("launchctl print-disabled", `"io.github.ac8l.patcc" => disabled`)
+	p := armedAt(m)
+	has(t, m, Login, &p)
+}
+
+func TestDarwinReadHandMadePlist(t *testing.T) {
+	m, s := mac(t)
+	arm(t, m, armed, Login)
+	for _, plist := range []string{
+		"not a plist",
+		strings.Replace(Plist(armedAt(m)), "<key>Label</key>", "<key>Program</key>\n\t<string>/bin/sh</string>\n\t<key>Label</key>", 1),
+	} {
+		if err := os.WriteFile(plistPath(m.Home), []byte(plist), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		has(t, m, Login, nil)
+	}
+	s.SetDisabled("io.github.ac8l.patcc", "disabled")
+	has(t, m, Off, nil)
+}
+
+// refusesOnMac checks that Arm does nothing with p, and gives the error.
+func refusesOnMac(t *testing.T, m Machine, s *fakesystem.System, p Params, to Level) error {
+	t.Helper()
+	messages, err := m.Arm(p, to)
+	if err == nil {
+		t.Fatalf("no error for %+v", p)
+	}
+	if !empty(t, m.Home) || len(s.Calls()) != 0 || len(messages) != 0 {
+		t.Errorf("something was done: %q %q", s.Calls(), messages)
+	}
+	return err
+}
+
+func TestDarwinArmRefusesVariables(t *testing.T) {
+	m, s := mac(t)
+	p := armed
+	p.Env = []string{"PATCC_X=secret\x01"}
+	err := refusesOnMac(t, m, s, p, Login)
+	if !strings.Contains(err.Error(), "PATCC_X") || strings.Contains(err.Error(), "secret") {
+		t.Errorf("err %v", err)
+	}
+}
+
+func TestDarwinArmBoot(t *testing.T) {
+	m, s := mac(t)
+	if err := refusesOnMac(t, m, s, armed, Boot); !strings.Contains(err.Error(), m.BootRefusal()) {
+		t.Errorf("err %v", err)
+	}
+}
+
+func TestDarwinAdmin(t *testing.T) {
+	m, s := mac(t)
+	arm(t, m, armed, Login)
+	content, before := read(t, plistPath(m.Home)), len(s.Calls())
+	m.Admin = true
+	other := armed
+	other.WithPat = false
+	if _, err := m.Arm(other, Login); err == nil || !strings.Contains(err.Error(), "without sudo") {
+		t.Errorf("Arm(Login): err %v", err)
+	}
+	if _, err := m.Disarm(); err == nil || !strings.Contains(err.Error(), "without sudo") {
+		t.Errorf("Disarm: err %v", err)
+	}
+	equal(t, "calls", s.Calls()[before:], nil)
+	if read(t, plistPath(m.Home)) != content {
+		t.Error("the plist changed")
 	}
 }

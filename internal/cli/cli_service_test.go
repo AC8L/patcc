@@ -1203,6 +1203,11 @@ func TestStopCommand(t *testing.T) {
 	want := []string{"PATCC_STATE_DIR=" + p.state, "PATCC_HAMLIB_DIR=" + h.Dir, p.cmd.Path, " http -a 127.0.0.1:0 --with-pat"}
 	contains(t, out, append([]string{"patcc is stopping", "To start it again:"}, want...)...)
 	p.ends(pids)
+	// launchd relies on this: it starts patcc again only when it ends with
+	// another status, also after "start with the computer" was switched off.
+	if code := p.cmd.ProcessState.ExitCode(); code != 0 {
+		t.Errorf("patcc http ended with status %d", code)
+	}
 
 	log, err := os.ReadFile(filepath.Join(p.state, "patcc.log"))
 	if err != nil {

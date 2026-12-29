@@ -99,3 +99,59 @@ func TestFakeUnknownCommand(t *testing.T) {
 	}
 	run(t, New("darwin"), "systemctl --user daemon-reload", false)
 }
+
+func TestFakeLaunchd(t *testing.T) {
+	s := New("darwin")
+	const (
+		target    = "gui/501/io.github.ac8l.patcc"
+		bootstrap = "launchctl bootstrap gui/501 /home/ham/io.github.ac8l.patcc.plist"
+		print     = "launchctl print " + target
+		bootout   = "launchctl bootout " + target
+		disabled  = "launchctl print-disabled gui/501"
+	)
+	if out := run(t, s, print, false); !strings.Contains(out, "Bad request.") ||
+		!strings.Contains(out, `Could not find service "io.github.ac8l.patcc" in domain for user gui: 501`) {
+		t.Errorf("print of an agent that is not loaded: %q", out)
+	}
+	if out := run(t, s, bootout, false); out != "Boot-out failed: 3: No such process\n" {
+		t.Errorf("bootout of an agent that is not loaded: %q", out)
+	}
+	if out := run(t, s, disabled, true); out != "disabled services = {\n}\n" {
+		t.Errorf("print-disabled: %q", out)
+	}
+	run(t, s, "launchctl enable "+target, true)
+	if s.Loaded() || s.Started() != 0 {
+		t.Errorf("enable loaded %v, started %d", s.Loaded(), s.Started())
+	}
+	run(t, s, bootstrap, true)
+	run(t, s, print, true)
+	if out := run(t, s, bootstrap, false); out != "Bootstrap failed: 5: Input/output error\n" {
+		t.Errorf("a second bootstrap: %q", out)
+	}
+	if !s.Loaded() || s.Started() != 1 {
+		t.Errorf("loaded %v, started %d times", s.Loaded(), s.Started())
+	}
+	run(t, s, bootout, true)
+	if s.Loaded() || s.Stopped() != 1 {
+		t.Errorf("loaded %v, stopped %d times", s.Loaded(), s.Stopped())
+	}
+
+	s.SetDisabled("io.github.ac8l.patcc", "disabled")
+	want := "disabled services = {\n\t\"io.github.ac8l.patcc\" => disabled\n}\n"
+	if out := run(t, s, disabled, true); out != want {
+		t.Errorf("print-disabled: %q", out)
+	}
+	// launchd loads no agent that is switched off.
+	run(t, s, bootstrap, false)
+	run(t, s, "launchctl enable "+target, true)
+	run(t, s, bootstrap, true)
+
+	s.SetLoaded(false)
+	if s.Loaded() || s.Stopped() != 1 {
+		t.Errorf("SetLoaded(false): loaded %v, stopped %d times", s.Loaded(), s.Stopped())
+	}
+	for _, line := range []string{"launchctl list", "launchctl print gui/501/other", "launchctl bootstrap gui/501",
+		"launchctl", "systemctl --user daemon-reload"} {
+		run(t, s, line, false)
+	}
+}

@@ -60,8 +60,11 @@ func (e *ByHand) Error() string {
 
 // Read asks the system what is set up. Nothing of it is remembered.
 func (m Machine) Read() (Status, error) {
-	if m.GOOS == "linux" {
+	switch m.GOOS {
+	case "linux":
 		return m.readSystemd()
+	case "darwin":
+		return m.readLaunchd()
 	}
 	return Status{}, unsupported(m.GOOS)
 }
@@ -75,9 +78,12 @@ func (m Machine) Arm(p Params, to Level) (messages []string, err error) {
 	}
 	d := &done{runner: m.Runner}
 	p.Home = m.Home
-	if m.GOOS == "linux" {
+	switch m.GOOS {
+	case "linux":
 		err = d.armSystemd(m, p, to)
-	} else {
+	case "darwin":
+		err = d.armLaunchd(m, p, to)
+	default:
 		err = unsupported(m.GOOS)
 	}
 	return d.messages, err
@@ -87,9 +93,12 @@ func (m Machine) Arm(p Params, to Level) (messages []string, err error) {
 // error.
 func (m Machine) Disarm() (messages []string, err error) {
 	d := &done{runner: m.Runner}
-	if m.GOOS == "linux" {
+	switch m.GOOS {
+	case "linux":
 		err = d.disarmSystemd(m)
-	} else {
+	case "darwin":
+		err = d.disarmLaunchd(m)
+	default:
 		err = unsupported(m.GOOS)
 	}
 	return d.messages, err

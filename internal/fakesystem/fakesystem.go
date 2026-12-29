@@ -5,12 +5,17 @@ package fakesystem
 
 import (
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
 )
 
-const unit = "patcc.service"
+const (
+	unit  = "patcc.service"
+	label = "io.github.ac8l.patcc"
+)
 
 // System is a pretend system with one user, who is logged in.
 type System struct {
@@ -22,6 +27,8 @@ type System struct {
 	enabled          bool // the unit, for the next start
 	running          bool
 	linger           bool
+	loaded           bool              // the launchd agent
+	disabled         map[string]string // what print-disabled says of a launchd service
 	started, stopped int
 }
 
@@ -44,13 +51,13 @@ func (s *System) Run(name string, args ...string) (string, error) {
 			return f.output, errExit
 		}
 	}
-	if s.goos == "linux" {
-		switch name {
-		case "systemctl":
-			return s.systemctl(strings.Join(args, " "))
-		case "loginctl":
-			return s.loginctl(args)
-		}
+	switch {
+	case s.goos == "linux" && name == "systemctl":
+		return s.systemctl(strings.Join(args, " "))
+	case s.goos == "linux" && name == "loginctl":
+		return s.loginctl(args)
+	case s.goos == "darwin" && name == "launchctl":
+		return s.launchctl(args)
 	}
 	return unknown(call)
 }
@@ -113,6 +120,54 @@ func (s *System) loginctl(args []string) (string, error) {
 	return unknown("loginctl " + strings.Join(args, " "))
 }
 
+// launchctl takes any number for that of the one user. It answers a failure in
+// launchctl's words, on which patcc and its operator have to go.
+func (s *System) launchctl(args []string) (string, error) {
+	call := "launchctl " + strings.Join(args, " ")
+	if len(args) < 2 {
+		return unknown(call)
+	}
+	command, target := args[0], args[1]
+	uid, service, _ := strings.Cut(strings.TrimPrefix(target, "gui/"), "/")
+	if !strings.HasPrefix(target, "gui/") || uid == "" {
+		return unknown(call)
+	}
+	switch {
+	case command == "bootstrap" && len(args) == 3 && service == "" && strings.HasSuffix(args[2], label+".plist"):
+		if s.loaded || s.disabled[label] == "disabled" || s.disabled[label] == "true" {
+			return "Bootstrap failed: 5: Input/output error\n", errExit
+		}
+		s.loaded = true
+		s.started++
+	case command == "print-disabled" && len(args) == 2 && service == "":
+		var b strings.Builder
+		b.WriteString("disabled services = {\n")
+		for _, name := range slices.Sorted(maps.Keys(s.disabled)) {
+			fmt.Fprintf(&b, "\t%q => %s\n", name, s.disabled[name])
+		}
+		b.WriteString("}\n")
+		return b.String(), nil
+	case len(args) != 2 || service != label:
+		return unknown(call)
+	case command == "bootout":
+		if !s.loaded {
+			return "Boot-out failed: 3: No such process\n", errExit
+		}
+		s.loaded = false
+		s.stopped++
+	case command == "print":
+		if !s.loaded {
+			return fmt.Sprintf("Bad request.\nCould not find service %q in domain for user gui: %s\n", label, uid), errExit
+		}
+		return target + " = {\n}\n", nil
+	case command == "enable":
+		s.setDisabled(label, "enabled")
+	default:
+		return unknown(call)
+	}
+	return "", nil
+}
+
 // Calls are the commands so far, those that failed too.
 func (s *System) Calls() []string {
 	s.mu.Lock()
@@ -134,6 +189,37 @@ func (s *System) SetRunning(on bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.running = on
+}
+
+// SetLoaded says whether launchd has the agent loaded. It does not count as a
+// start or a stop.
+func (s *System) SetLoaded(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loaded = on
+}
+
+// Loaded says whether launchd has the agent loaded.
+func (s *System) Loaded() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loaded
+}
+
+// SetDisabled names a launchd service in print-disabled's answer with this
+// word: "disabled" or "true" for one that is off, "enabled" or "false" for one
+// that is not.
+func (s *System) SetDisabled(service, word string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.setDisabled(service, word)
+}
+
+func (s *System) setDisabled(service, word string) {
+	if s.disabled == nil {
+		s.disabled = map[string]string{}
+	}
+	s.disabled[service] = word
 }
 
 // Started is how often a command started the service.
