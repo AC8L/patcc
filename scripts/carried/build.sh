@@ -169,7 +169,9 @@ for id in $hamlibs; do
 		tr -d '\r' >"$work/patches"
 	while IFS= read -r file; do
 		# -N: a change that is there already is an error and not a question.
-		(cd "$work/src/$id" && patch -p1 -s -N) <"$here/../../$file" ||
+		# -F 0: the lines around a change must be the source's own. GNU patch
+		# would otherwise put a change in beside lines that differ.
+		(cd "$work/src/$id" && patch -p1 -s -N -F 0) <"$here/../../$file" ||
 			die "$file does not fit the source of $id; a newer release may have the change already"
 	done <"$work/patches"
 	LIBUSB=$work/libusb bash "$here/build-hamlib.sh" "$work/src/$id" "$target" "$work/out/$id"
