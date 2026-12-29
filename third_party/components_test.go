@@ -64,11 +64,13 @@ var (
 // it from the other texts here and from the notices at the tops of files.
 var licenceTexts = map[string]*regexp.Regexp{
 	"BSD-1-Clause":      regexp.MustCompile(`Redistributions of source code must retain[^.]*\.\s+THIS SOFTWARE IS PROVIDED`),
-	"BSD-3-Clause":      regexp.MustCompile(`Neither the name of`),
+	"BSD-2-Clause":      regexp.MustCompile(`provided with the distribution\.\s+THIS SOFTWARE IS PROVIDED`),
+	"BSD-3-Clause":      regexp.MustCompile(`Neither the name`),
 	"GPL-2.0-or-later":  regexp.MustCompile(`GNU GENERAL PUBLIC LICENSE\s+Version 2, June 1991`),
 	"GPL-3.0-or-later":  regexp.MustCompile(`GNU GENERAL PUBLIC LICENSE\s+Version 3, 29 June 2007`),
 	"LGPL-2.1-or-later": regexp.MustCompile(`GNU LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1, February 1999`),
 	"MIT":               regexp.MustCompile(`Permission is hereby granted, free of charge`),
+	"Zlib":              regexp.MustCompile(`Altered source versions must be plainly marked`),
 	// SPDX has no name for this one. It is what some files of Hamlib say, which
 	// came from a program named AESStringCrypt.
 	"LicenseRef-AESStringCrypt-freeware": regexp.MustCompile(`This software is licensed as "freeware\."\s+(\* )?Permission to distribute`),
@@ -383,6 +385,51 @@ func TestRustIsPinned(t *testing.T) {
 	for id := range files {
 		if !seen[id] {
 			t.Errorf("rust.json: no archive for %s", id)
+		}
+	}
+}
+
+// appimages.txt says which platforms get an AppImage, and what the processor is
+// called in its file name. Each needs a pinned runtime under that name.
+func TestAppImages(t *testing.T) {
+	data, err := os.ReadFile("appimages.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources := read(t)
+	var archives []string
+	for _, s := range sources {
+		if s.ID != "appimagetool" && s.ID != "appimage-runtime" {
+			continue
+		}
+		// With platforms check-release.sh would ask every manifest for them.
+		if s.Platforms != nil || s.Inside != nil {
+			t.Errorf("%s: has platforms or inside, but is no part of a manifest", s.ID)
+		}
+		archives = append(archives, s.Archive)
+		for _, w := range s.With {
+			archives = append(archives, w.Archive)
+		}
+	}
+
+	platforms := builtFor(t)
+	seen := map[string]bool{}
+	for _, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			t.Errorf("appimages.txt: %q is not a platform and a name", line)
+			continue
+		}
+		platform, name := fields[0], fields[1]
+		if !strings.HasPrefix(platform, "linux/") || !slices.Contains(platforms, platform) {
+			t.Errorf("appimages.txt: %q is not a Linux platform of platforms.txt", platform)
+		}
+		if seen[platform] {
+			t.Errorf("appimages.txt: %s is there twice", platform)
+		}
+		seen[platform] = true
+		if !slices.ContainsFunc(archives, func(a string) bool { return strings.HasSuffix(a, "/runtime-"+name) }) {
+			t.Errorf("appimages.txt: the list has no runtime for %q", name)
 		}
 	}
 }
