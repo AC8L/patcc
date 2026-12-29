@@ -34,6 +34,16 @@ type source struct {
 	Toolchain bool     `json:"toolchain"`
 	BuiltBy   string   `json:"built_by"`
 	With      []with   `json:"with"`
+	Patches   []patch  `json:"patches"`
+}
+
+// patch is a change of this repository to a source, for some platforms only.
+// Its note goes to the component's note in the manifest of those.
+type patch struct {
+	File      string   `json:"file"`
+	Platforms []string `json:"platforms"`
+	Commit    string   `json:"commit"`
+	Note      string   `json:"note"`
 }
 
 // with is a file that a source comes with. It is fetched like a source, but it
@@ -286,6 +296,46 @@ func TestEverySourceIsPinned(t *testing.T) {
 	}
 	if len(withModels) != 1 {
 		t.Errorf("%d sources have models (%v), want one", len(withModels), withModels)
+	}
+}
+
+// Hamlib is built as it was released, but for a commit of its own that a
+// platform needs and the release lacks.
+func TestEveryPatchIsHere(t *testing.T) {
+	platforms := builtFor(t)
+	var patched []string
+	for _, s := range read(t) {
+		if len(s.Patches) > 0 {
+			patched = append(patched, s.ID)
+		}
+		for _, p := range s.Patches {
+			name, ok := strings.CutPrefix(p.File, "third_party/patches/")
+			if !ok || name != filepath.Base(name) {
+				t.Errorf("%s: the patch %q is not a file of third_party/patches/", s.ID, p.File)
+			} else if text, err := os.ReadFile(filepath.Join("patches", name)); err != nil {
+				t.Errorf("%s: no patch: %v", s.ID, err)
+			} else if !strings.Contains(string(text), p.Commit) {
+				t.Errorf("%s: %s does not name the commit %s that it is from", s.ID, p.File, p.Commit)
+			}
+			// Without platforms build.sh would apply it for none.
+			if len(p.Platforms) == 0 {
+				t.Errorf("%s: %s is for no platform", s.ID, p.File)
+			}
+			for _, platform := range p.Platforms {
+				if !slices.Contains(platforms, platform) {
+					t.Errorf("%s: %s is for %q, which patcc is not built for", s.ID, p.File, platform)
+				}
+			}
+			if !hex40.MatchString(p.Commit) {
+				t.Errorf("%s: the commit %q of %s is not 40 hex digits", s.ID, p.Commit, p.File)
+			}
+			if p.Note == "" {
+				t.Errorf("%s: %s has no note", s.ID, p.File)
+			}
+		}
+	}
+	if want := []string{"hamlib"}; !slices.Equal(patched, want) {
+		t.Errorf("the sources with patches are %v, want %v", patched, want)
 	}
 }
 

@@ -7,7 +7,15 @@
       "licence": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later AND MIT AND BSD-1-Clause AND LicenseRef-AESStringCrypt-freeware",
       "home": "https://github.com/Hamlib/Hamlib",
       "archive": "https://github.com/Hamlib/Hamlib/releases/download/4.7.2/hamlib-4.7.2.tar.gz",
-      "sha256": "ae1fcf2dbc80ea0786ea8f047b09399c3f7737d1930442f61a031708ed33e88f"
+      "sha256": "ae1fcf2dbc80ea0786ea8f047b09399c3f7737d1930442f61a031708ed33e88f",
+      "patches": [
+        {
+          "file": "third_party/patches/hamlib-4.7.2-precise-time-assert.patch",
+          "platforms": ["windows/arm64"],
+          "commit": "2b5608a0a038dee3049206f40b1e4d30c6023680",
+          "note": "with Hamlib's own later commit 2b5608a0a038, one added line (#include <assert.h>), which the compiler for Windows on Arm needs"
+        }
+      ]
     },
     {
       "id": "hamlib-tx500mp",
