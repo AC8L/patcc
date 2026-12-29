@@ -17,6 +17,7 @@ import (
 
 	"github.com/AC8L/patcc/internal/carried"
 	"github.com/AC8L/patcc/internal/eventlog"
+	"github.com/AC8L/patcc/internal/install"
 	"github.com/AC8L/patcc/internal/modem"
 	"github.com/AC8L/patcc/internal/patapi"
 	"github.com/AC8L/patcc/internal/proc"
@@ -74,6 +75,9 @@ type Options struct {
 	WithPat             bool                         // start Pat too, whatever the environment and the setting say
 	StartCommand        string                       // what to type to start this patcc again; "" means "patcc http"
 	Carried             carried.Set                  // the programs inside this patcc; the zero Set carries nothing
+	// Startup is this patcc and the system that can start it with the computer.
+	// It is asked at every use; nil means that this cannot be set here.
+	Startup func() install.Running
 }
 
 // Service is safe for use by several goroutines.
@@ -101,6 +105,8 @@ type Service struct {
 	// telling is held while a radio is told to receive later than it should have
 	// been; see tellUntold. It is never taken while holding mu.
 	telling sync.Mutex
+
+	startup startup // starting with the computer; it has a lock of its own
 
 	// starting is held for reading from the question whether a supervisor's
 	// Hamlib is still in use until its rigctld is started, and for writing
@@ -270,6 +276,8 @@ func (s *Service) Close() {
 	// An action under way ends before the log does; a later one is refused.
 	s.op.Lock()
 	defer s.op.Unlock()
+	s.startup.mu.Lock()
+	defer s.startup.mu.Unlock()
 	s.log.Close()
 }
 

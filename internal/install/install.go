@@ -139,6 +139,15 @@ func exists(file string) bool {
 	return err == nil
 }
 
+// Supported says why patcc cannot be set up on this system, or is nil.
+func Supported(goos string) error {
+	switch goos {
+	case "linux", "darwin", "windows":
+		return nil
+	}
+	return unsupported(goos)
+}
+
 func unsupported(goos string) error {
 	return fmt.Errorf("patcc cannot set up starting at login on %s", goos)
 }

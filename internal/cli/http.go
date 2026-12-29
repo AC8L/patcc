@@ -225,6 +225,7 @@ func runHTTP(env *Env, args []string) int {
 		WithPat:      *withPat,
 		Carried:      set,
 		StartCommand: again,
+		Startup:      func() install.Running { return running(addr, *withPat) },
 	})
 	if err != nil {
 		return c.end(err)

@@ -37,6 +37,13 @@ type Machine struct {
 	EndLinger bool         // Linux: Arm(Login) turns lingering off, or gives ByHand; only --boot=false sets it
 }
 
+// Running is the patcc that runs now, and the system that it runs on.
+type Running struct {
+	Machine Machine // the zero Machine when the system or its user is not known
+	Params  Params  // Exe is "" when the program is no longer there
+	Refusal error   // why it cannot be set up, or nil
+}
+
 // Status is what the system has set up.
 type Status struct {
 	Level Level

@@ -1,18 +1,26 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
+	"net"
+	"net/http"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AC8L/patcc/internal/eventlog"
 	"github.com/AC8L/patcc/internal/fakesystem"
 	"github.com/AC8L/patcc/internal/install"
+	"github.com/AC8L/patcc/internal/service"
+	"github.com/AC8L/patcc/internal/testkit"
 )
 
 // No test may reach the real runner or registry: it would change this machine's
@@ -20,6 +28,7 @@ import (
 // goes on after the test.
 func init() {
 	newRunner = func() install.Runner { panic("a test asked for the real runner") }
+	newPageRunner = func() install.Runner { panic("a test asked for the page's real runner") }
 	loginEntries = func() install.LoginEntries { panic("a test asked for the real registry") }
 	lookupUser = func(string) (*user.User, error) { panic("a test looked up a real user") }
 	currentUser = func() (*user.User, error) { panic("a test asked for the real user") }
@@ -63,11 +72,11 @@ func pretend(t *testing.T, system string, environment ...string) *loginMachine {
 	if err := os.WriteFile(m.exe, nil, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	oldRunner, oldGOOS, oldExe := newRunner, goos, executable
+	oldRunner, oldPageRunner, oldGOOS, oldExe := newRunner, newPageRunner, goos, executable
 	oldHome, oldTemp, oldEnviron := homeDir, passingFolders, environ
 	oldEntries, oldLookup, oldCurrent, oldRoot := loginEntries, lookupUser, currentUser, isRoot
 	t.Cleanup(func() {
-		newRunner, goos, executable = oldRunner, oldGOOS, oldExe
+		newRunner, newPageRunner, goos, executable = oldRunner, oldPageRunner, oldGOOS, oldExe
 		homeDir, passingFolders, environ = oldHome, oldTemp, oldEnviron
 		loginEntries, lookupUser, currentUser, isRoot = oldEntries, oldLookup, oldCurrent, oldRoot
 	})
@@ -103,6 +112,7 @@ func answering(t *testing.T, system string, environment ...string) *loginMachine
 	}
 	m := pretend(t, system, environment...)
 	newRunner = func() install.Runner { return m.system }
+	newPageRunner = newRunner
 	return m
 }
 
@@ -997,7 +1007,7 @@ func TestCommandFromStepRuns(t *testing.T) {
 			t.Fatalf("%s: code %d, out %q, err %q", command, c, out, errOut)
 		}
 	}
-	machine, err := machine("")
+	machine, err := machine("", newRunner())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1104,5 +1114,142 @@ func TestNoWindowElsewhere(t *testing.T) {
 		if _, err := os.Stat(state); err == nil || *started != nil {
 			t.Errorf("%s: something was done: %q", system, *started)
 		}
+	}
+}
+
+// What the service is told of this patcc, and why it cannot be set up.
+func TestRunningRefusals(t *testing.T) {
+	const addr = "127.0.0.1:9000"
+	for name, c := range map[string]struct {
+		change  func(m *loginMachine)
+		addr    string
+		want    string // of the refusal; "" for none
+		noAsker bool   // nothing can be read either
+	}{
+		"none": {},
+		"a temporary folder": {want: "lasting place", change: func(m *loginMachine) {
+			m.exe = filepath.Join(m.temp, "patcc")
+			if err := os.WriteFile(m.exe, nil, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"the program is gone": {want: "cannot tell where patcc is", change: func(m *loginMachine) {
+			if err := os.Remove(m.exe); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"root": {want: "patcc runs with administrator rights. Start it as an ordinary user to set this.",
+			change: func(*loginMachine) { isRoot = func() bool { return true } }},
+		"port 0": {want: "port", addr: "127.0.0.1:0"},
+		"an unknown system": {want: "on plan9", noAsker: true, change: func(*loginMachine) {
+			goos = "plan9"
+			isRoot = func() bool { return true } // the system goes first
+		}},
+		"no user": {want: "cannot tell which user you are", noAsker: true, change: func(*loginMachine) {
+			currentUser = func() (*user.User, error) { return nil, errors.New("no such user") }
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := answering(t, "linux", "PATCC_PAT_BIN=/x/pat", "PATCC_ADDR=:1", "HOME=/x")
+			if c.change != nil {
+				c.change(m)
+			}
+			if c.addr == "" {
+				c.addr = addr
+			}
+			run := running(c.addr, true)
+			if c.want == "" && run.Refusal != nil ||
+				c.want != "" && (run.Refusal == nil || !strings.Contains(run.Refusal.Error(), c.want)) {
+				t.Errorf("refusal %v, want %q", run.Refusal, c.want)
+			}
+			if c.noAsker != (run.Machine.GOOS == "") {
+				t.Errorf("machine %+v", run.Machine)
+			}
+			if run.Machine.Admin || run.Machine.EndLinger {
+				t.Errorf("machine %+v", run.Machine)
+			}
+			p := run.Params
+			if p.Addr != c.addr || !p.WithPat || p.Path != "/opt/ham/bin:/usr/bin" ||
+				!slices.Equal(p.Env, []string{"PATCC_PAT_BIN=/x/pat"}) {
+				t.Errorf("params %+v", p)
+			}
+			m.nothingDone(t)
+		})
+	}
+}
+
+// "patcc http" gives the service what it needs, and asks anew each time.
+func TestHTTPServesStartup(t *testing.T) {
+	m := answering(t, "linux")
+	addr := "127.0.0.1:" + strconv.Itoa(testkit.FreePort(t))
+	t.Setenv("PATCC_CONFIG_DIR", t.TempDir())
+	t.Setenv("PATCC_HAMLIB_DIR", testkit.NewHamlib(t, testkit.RigOK).Dir)
+	t.Setenv("PATCC_PAT_ADDR", testkit.NoPat)
+	ended := make(chan string, 1)
+	go func() {
+		_, _, errOut := run("http", "-a", addr)
+		ended <- errOut
+	}()
+	defer func() {
+		if resp, err := http.Post("http://"+addr+"/api/stop?confirm=1", "", nil); err == nil {
+			resp.Body.Close()
+		}
+		select {
+		case <-ended:
+		case <-time.After(20 * time.Second):
+			t.Error("patcc http did not end")
+		}
+	}()
+	eventually(t, func() bool {
+		conn, err := net.Dial("tcp", addr)
+		if err != nil {
+			return false
+		}
+		conn.Close()
+		return true
+	})
+	view := func(resp *http.Response, err error) (v service.StartupView) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if err := json.NewDecoder(resp.Body).Decode(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	url := "http://" + addr + "/api/startup"
+	v := view(http.Post(url, "application/json", strings.NewReader(`{"level":"login"}`)))
+	if v.Level != install.Login || v.SetUp != "page "+addr || m.system.Started() != 0 {
+		t.Errorf("on: %+v", v)
+	}
+	if err := os.Remove(m.exe); err != nil {
+		t.Fatal(err)
+	}
+	if v = view(http.Get(url)); v.Level != install.Login || !strings.Contains(v.Refusal, "cannot tell where patcc is") {
+		t.Errorf("after the program was deleted: %+v", v)
+	}
+	if v = view(http.Post(url, "application/json", strings.NewReader(`{"level":"off"}`))); v.Level != install.Off {
+		t.Errorf("off: %+v", v)
+	}
+}
+
+// The page must not wait for ever for a program of the system.
+func TestPageRunnerHasALimit(t *testing.T) {
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip(err)
+	}
+	began := time.Now()
+	_, err = limitedRunner{50 * time.Millisecond}.Run(sleep, "10")
+	if err == nil || !strings.Contains(err.Error(), "no answer within 50ms") {
+		t.Errorf("error %v", err)
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("it took %v", took)
+	}
+	if _, err := (limitedRunner{10 * time.Second}).Run(sleep, "0"); err != nil {
+		t.Error(err)
 	}
 }

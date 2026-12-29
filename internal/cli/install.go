@@ -2,6 +2,7 @@ package cli
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/AC8L/patcc/internal/dirs"
 	"github.com/AC8L/patcc/internal/eventlog"
@@ -28,10 +30,27 @@ func (execRunner) Run(name string, args ...string) (string, error) {
 	return string(out), err
 }
 
-// What install, uninstall and http --no-window take from the machine. Tests replace all of it, so
+// limitedRunner runs the system's commands and ends one that takes longer than
+// limit.
+type limitedRunner struct{ limit time.Duration }
+
+func (r limitedRunner) Run(name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), r.limit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = time.Second // a child of the command may hold its output open
+	out, err := cmd.CombinedOutput()
+	if err != nil && ctx.Err() != nil {
+		err = fmt.Errorf("no answer within %v", r.limit)
+	}
+	return string(out), err
+}
+
+// What install, uninstall and http take from the machine. Tests replace all of it, so
 // that they cannot change this machine's services.
 var (
 	newRunner      = func() install.Runner { return execRunner{} }
+	newPageRunner  = func() install.Runner { return limitedRunner{20 * time.Second} } // for the running service
 	loginEntries   = install.SystemLoginEntries
 	currentUser    = user.Current
 	lookupUser     = user.Lookup
@@ -61,8 +80,8 @@ func defaultPassingFolders() []string {
 
 // machine is this system as the operator's patcc sees it. With a name, an
 // administrator acts for that user.
-func machine(name string) (install.Machine, error) {
-	m := install.Machine{GOOS: goos, Admin: name != "", Runner: newRunner()}
+func machine(name string, runner install.Runner) (install.Machine, error) {
+	m := install.Machine{GOOS: goos, Admin: name != "", Runner: runner}
 	var u *user.User
 	var err error
 	if m.Admin {
@@ -241,7 +260,7 @@ func runInstall(env *Env, args []string) int {
 	armOnly := *noStart || *name != "" || goos == "windows"
 	var m install.Machine
 	if armOnly || endLinger {
-		if m, err = machine(*name); err != nil {
+		if m, err = machine(*name, newRunner()); err != nil {
 			return c.end(err)
 		}
 		m.EndLinger = endLinger
@@ -303,7 +322,7 @@ func armed(m install.Machine, p install.Params, boot bool) ([]string, error) {
 
 // showInstalled is "patcc install --show".
 func (c *cmdline) showInstalled() int {
-	m, err := machine("")
+	m, err := machine("", newRunner())
 	if err != nil {
 		return c.end(err)
 	}
@@ -354,7 +373,7 @@ func runUninstall(env *Env, args []string) int {
 	var err error
 	if *noStop || *name != "" || goos == "windows" {
 		var m install.Machine
-		if m, err = machine(*name); err != nil {
+		if m, err = machine(*name, newRunner()); err != nil {
 			return c.end(err)
 		}
 		messages, err = m.Disarm()
@@ -406,7 +425,7 @@ func (c *cmdline) changeLog(variables []string) *changeLog {
 
 // levelNow is the level that the system has, or "" when it cannot be read.
 func levelNow() install.Level {
-	if m, err := machine(""); err == nil {
+	if m, err := machine("", newRunner()); err == nil {
 		if status, err := m.Read(); err == nil {
 			return status.Level
 		}

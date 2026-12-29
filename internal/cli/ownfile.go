@@ -1,9 +1,12 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/AC8L/patcc/internal/install"
@@ -34,6 +37,33 @@ func lasting(exe string) error {
 		}
 	}
 	return nil
+}
+
+// running is this patcc, for the service. It was started with this address, in
+// effect, and this option.
+func running(addr string, withPat bool) install.Running {
+	exe, exeErr := ownFile()
+	run := install.Running{Params: runParams(exe, addr, withPat, environ(), os.Getenv("PATH"))}
+	if run.Refusal = install.Supported(goos); run.Refusal != nil {
+		return run
+	}
+	m, err := machine("", newPageRunner())
+	if err == nil {
+		run.Machine = m
+	}
+	switch {
+	case isRoot():
+		run.Refusal = errors.New("patcc runs with administrator rights. Start it as an ordinary user to set this.")
+	case err != nil:
+		run.Refusal = err
+	case exeErr != nil:
+		run.Refusal = exeErr
+	default:
+		if run.Refusal = lasting(exe); run.Refusal == nil {
+			run.Refusal = checkAddr(addr, strconv.Quote(addr)) // with port 0 each start has another
+		}
+	}
+	return run
 }
 
 // runParams are those of a patcc with this address, in effect, and this option.
