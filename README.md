@@ -70,8 +70,9 @@ service.
 ## Requirements
 
 - macOS, Linux or Windows. Linux includes Raspberry Pi OS on a Raspberry Pi, down to the first Pi and the
-  Zero, which the 32-bit archive is for. The text of each [release](https://github.com/AC8L/patcc/releases) says
-  which archive is for which system, and the oldest system it is made for.
+  Zero, which the 32-bit archive is for. Windows includes Windows on a computer with an Arm processor, which has an
+  archive of its own. The text of each [release](https://github.com/AC8L/patcc/releases) says which archive is for
+  which system, and the oldest system it is made for.
 - Nothing else for radios and Pat: patcc carries Hamlib and Pat inside, and for Linux and macOS XARA too.
 - For the XARA modem only: macOS or Linux. On Linux the carried [XARA](XARA.md#what-patcc-carries) uses the system's
   ALSA library, libasound.
@@ -325,9 +326,11 @@ programs. One that carries none, as one built with `go build`, uses those you in
 updates them, and downloads nothing while it runs.
 
 The archives of a release carry them, those for Windows without XARA, built by patcc's build service and not by those
-projects. Neither Hamlib nor Pat is changed for it. XARA, which is XaraNext 1.3.0, has one change, Link705's, which
-adds the option `--drive-max-db`; see [XARA](XARA.md#what-patcc-carries). The Rust crates in it and Rust's standard
-library are named in the archive's `THIRD-PARTY.md`. [`third_party/components.json`](third_party/components.json) lists the sources they are built from,
+projects. Hamlib and Pat are built as they are, except that the Hamlib 4.7.2 of the archive for Windows on Arm has one
+line of Hamlib's own later commit 2b5608a0a038, which is the file in [`third_party/patches/`](third_party/patches).
+XARA, which is XaraNext 1.3.0, has one change, Link705's, which adds the option `--drive-max-db`; see
+[XARA](XARA.md#what-patcc-carries). The Rust crates in it and Rust's standard library are named in the archive's
+`THIRD-PARTY.md`. [`third_party/components.json`](third_party/components.json) lists the sources they are built from,
 each with its exact version, and the scripts in [`scripts/carried/`](scripts/carried) build them. The command `patcc
 components`, **About patcc** and the archive's `THIRD-PARTY.md` name each component with its version, what it was
 built from, its licence and where its source is. The licence texts are in the archive's `licenses/`, and the source

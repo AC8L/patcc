@@ -35,6 +35,8 @@ ok() {
 
 holds() { [[ $out == *"$1"* ]]; }
 lacks() { holds 'Third change' && [[ $out != *"$1"* ]]; }
+# says is holds for a phrase that the text may wrap onto two lines.
+says() { [[ ${out//$'\n'/ } == *"$1"* ]]; }
 
 out=$(bash "$script" 0.2.0 v0.1.0 2>&1)
 ok 'since a tag: the script succeeds' [ $? -eq 0 ]
@@ -44,14 +46,19 @@ ok 'the third commit is there' holds 'Third change'
 ok 'the tagged commit is not' lacks 'First change'
 ok 'how to check a download' holds 'sha256sum -c --ignore-missing SHA256SUMS'
 ok 'the archive of each system' holds '| `windows-386.zip` | A 32-bit Windows, or a Windows older than 10; see Windows 7 below | Windows 7 with Service Pack 1 |'
+ok 'the row for Windows on Arm' holds '| `windows-arm64.zip` | Windows 11 on a computer with an Arm processor: a laptop with a Snapdragon processor, or a Windows virtual machine on a Mac with Apple silicon | Windows 10 |'
+ok 'the row for x86-64 Windows sends Arm computers to the other' holds '| `windows-amd64.zip` | Windows 10 or 11 on a PC or laptop with an Intel or AMD processor. The one to take unless the Windows is 32-bit or older than 10, or the computer has an Arm processor: there take `windows-arm64` | Windows 10 |'
 ok 'what each archive is best for' holds '| Archive name ends in | Best for | Oldest system |'
 ok 'what an archive holds' holds 'THIRD-PARTY.md'
+ok 'what was changed in Hamlib for Windows on Arm' holds 'The Hamlib 4.7.2 of the Windows on Arm archive has one line of Hamlib'\''s later commit 2b5608a0a038 added to that source.'
 ok 'what was not tried' holds 'nobody has done that'
+ok 'where the Arm programs were run' says 'those for Windows on Arm on Windows 11 on Arm'
+ok 'what was not run on Arm' says 'Windows 10, Windows 10 on Arm or Windows 7'
 ok 'no link that only works inside the repository' lacks '](../'
 ok 'the checklist by its full address' holds '](https://github.com/AC8L/patcc/blob/main/CHECKLIST.md)'
 ok 'the text says how to check only once' [ "$(grep -c 'Get-FileHash' <<<"$out")" -eq 1 ]
 ok 'which archives have XARA' holds 'also have XARA inside'
-ok 'the Windows archives have none' holds 'the two for Windows have none'
+ok 'the Windows archives have none' holds 'the three for Windows have none'
 ok 'the library that XARA needs on Linux' holds 'libasound2'
 ok 'XARA'\''s document by its full address' holds '](https://github.com/AC8L/patcc/blob/main/XARA.md)'
 

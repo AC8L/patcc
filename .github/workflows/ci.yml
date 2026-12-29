@@ -98,7 +98,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        os: [macos-latest, ubuntu-latest, windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -126,6 +126,8 @@ jobs:
 
       - name: Install Hamlib (Windows)
         if: runner.os == 'Windows'
+        # On the Arm runner this Hamlib is the x86-64 one too, and Windows
+        # runs it by emulation.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -173,10 +175,13 @@ jobs:
       # by its digest: a tag alone can be moved to another image. The 32-bit
       # programs for the Raspberry Pi are compiled for the first one
       # (scripts/carried/prepare.sh); no job runs them before check does. Nor
-      # those for Windows, which the same Debian's MinGW-w64 compiles, the
-      # 32-bit ones for Windows 7. The system of macOS is the runner itself, by
-      # the name that stays with one macOS. Apple's compiler builds for both
-      # processors, so both are built on Apple silicon.
+      # those for the two x86 Windows targets, which the same Debian's
+      # MinGW-w64 compiles, the 32-bit ones for Windows 7. The programs for
+      # Windows on Arm are compiled in a Debian 13 of 2026-12-18, because their
+      # compiler, llvm-mingw, does not run in Debian 11; nothing of that Debian
+      # gets into them. The system of macOS is the runner itself, by the name
+      # that stays with one macOS. Apple's compiler builds for both processors,
+      # so both are built on Apple silicon.
       matrix:
         include:
           - name: Linux x86-64
@@ -214,6 +219,11 @@ jobs:
             goarch: "386"
             runner: ubuntu-latest
             system: *debian11
+          - name: Windows on Arm
+            goos: windows
+            goarch: arm64
+            runner: ubuntu-latest
+            system: debian:trixie-20261218@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
     steps:
       # What the third-party builds run gets no access to the repository.
       - uses: actions/checkout@v7
@@ -221,7 +231,8 @@ jobs:
           persist-credentials: false
 
       # The key covers the platform, the name of the system it is built on, the
-      # list of sources, the scripts and the licence texts that build.sh reads.
+      # list of sources, the scripts, and the licence texts and patches that
+      # build.sh reads.
       # With the scripts it covers the Go and the Rust that they name.
       # It does not cover the commands of the two build steps below, nor what
       # changes under the name of the macOS runner. Only this exact key: there
@@ -230,7 +241,7 @@ jobs:
         id: cache
         with:
           path: out
-          key: carried-${{ matrix.goos }}-${{ matrix.goarch }}-${{ matrix.system }}-${{ hashFiles('third_party/components.json', 'third_party/licenses/**', 'scripts/carried/**') }}
+          key: carried-${{ matrix.goos }}-${{ matrix.goarch }}-${{ matrix.system }}-${{ hashFiles('third_party/components.json', 'third_party/licenses/**', 'third_party/patches/**', 'scripts/carried/**') }}
 
       # XARA's own tests run here, where the machine can run a program for the
       # platform, and so only when the programs are built and not taken from the
@@ -302,6 +313,9 @@ jobs:
             goos: windows
             goarch: "386"
             toolchain: go-legacy-win7
+          - name: Windows on Arm
+            goos: windows
+            goarch: arm64
     steps:
       - uses: actions/checkout@v7
         with:
@@ -395,7 +409,9 @@ jobs:
   # in them. Those for Intel run under Rosetta. There is no runner with
   # Windows 10 either: Windows Server 2022 is the nearest to it. The 32-bit
   # programs run there too. That they start on Windows 7 rests on what needs.sh
-  # reads in them, and on a person who tries it (CHECKLIST.md).
+  # reads in them, and on a person who tries it (CHECKLIST.md). Those for
+  # Windows on Arm run on Windows 11 on Arm; there is no runner with Windows 10
+  # on Arm, so that they start there rests on what needs.sh reads.
   check:
     name: check (${{ matrix.name }})
     needs: [changes, build]
@@ -438,6 +454,10 @@ jobs:
             goos: windows
             goarch: "386"
             runner: windows-2022
+          - name: Windows on Arm
+            goos: windows
+            goarch: arm64
+            runner: windows-11-arm
     defaults:
       run:
         shell: bash
@@ -605,7 +625,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: .build
-          key: make-${{ matrix.runner }}-${{ hashFiles('make.bash', 'third_party/components.json', 'third_party/licenses/**', 'scripts/carried/**') }}
+          key: make-${{ matrix.runner }}-${{ hashFiles('make.bash', 'third_party/components.json', 'third_party/licenses/**', 'third_party/patches/**', 'scripts/carried/**') }}
 
       # make.bash itself installs nothing, and says what is missing.
       - name: Install the tools that are missing (macOS)

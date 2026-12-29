@@ -256,6 +256,15 @@ terminal.
 
 ## 11. On Windows, if a machine is at hand
 
+This part serves for Windows on Arm too: a laptop with a Snapdragon processor, or a Windows virtual machine on a Mac
+with Apple silicon. There unpack `patcc-VERSION-windows-arm64.zip` instead of building, and first run
+`patcc.exe carried-check` in its folder.
+**See:** it names the version of each Hamlib and of Pat, and ends with "The carried programs are as their manifest
+says." Note which Windows it is (`winver`). The build runs this archive on Windows 11 on Arm only, so a try on
+Windows 10 on Arm shows something new. A radio needs a driver for its USB serial chip that is made for Arm64. Without
+one its COM port is not in the list, and that is not a fault of patcc: note the chip, and do the steps with Hamlib's
+Dummy model.
+
 1. Build with `go build` and run `patcc.exe http`. Give Hamlib's `bin` folder on the page if it is not found.
    Add the radio.
    **See:** the serial ports are listed as COM ports, and the frequency appears.

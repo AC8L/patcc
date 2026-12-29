@@ -108,7 +108,8 @@ fresh
 if run; then ok "a whole release passes"; else bad "a whole release passes"; fi
 
 if grep -qx 'patcc-1\.0-linux-amd64\.tar\.gz: .*, with xara' "$tmp/said" &&
-	grep -qx 'patcc-1\.0-windows-amd64\.zip: .*, without xara' "$tmp/said"; then
+	grep -qx 'patcc-1\.0-windows-amd64\.zip: .*, without xara' "$tmp/said" &&
+	grep -qx 'patcc-1\.0-windows-arm64\.zip: .*, without xara' "$tmp/said"; then
 	ok "a good release passes, and says which archives have XARA"
 else
 	bad "a good release passes, and says which archives have XARA"
@@ -179,6 +180,9 @@ refused "a manifest without its archive fails" linux/arm
 fresh
 rm "$tmp/m/darwin-arm64.json" "$dist/patcc-1.0-darwin-arm64.tar.gz"
 refused "a platform with neither fails" "0 manifests for darwin/arm64"
+fresh
+rm "$tmp/m/windows-arm64.json" "$dist/patcc-1.0-windows-arm64.zip"
+refused "a release without Windows on Arm fails" "0 manifests for windows/arm64"
 fresh
 manifest linux/mips >"$tmp/m/more.json"
 tar -czf "$dist/patcc-1.0-linux-mips.tar.gz" -C "$tmp/files" .
