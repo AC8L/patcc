@@ -129,6 +129,13 @@ func init() {
 // Main runs one command line, without the program name, and returns the
 // exit status.
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	// Before anything is started. That the AppImage's file is gone is for the
+	// commands that need it to say.
+	if _, inside, _ := ownAppImage(); inside {
+		if err := keepOpenFiles(); err != nil {
+			fmt.Fprintf(stderr, "patcc: cannot keep the AppImage's open files from the programs that patcc starts: %v\n", err)
+		}
+	}
 	return dispatch(&Env{Stdin: stdin, Stdout: stdout, Stderr: stderr,
 		Getenv: os.Getenv, Carried: carried.Embedded}, args)
 }
