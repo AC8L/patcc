@@ -168,6 +168,8 @@ workflow's.
     hand: nothing compares them with the sources. `scripts/appdir.sh` names by hand what is linked into the runtime,
     with the versions of libfuse and squashfuse, and the address of libfuse's source; change those too. `README.md`
     and `scripts/release-notes.md` name them by hand as well, with the runtime's version and libfuse's.
+    The file pinned as appimagetool 1.9.1 calls itself a continuous build. If its project replaces it, the sum no
+    longer fits and the build stops: raise the pin then, as said here.
 
 ## Builds and releases
 

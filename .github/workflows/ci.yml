@@ -408,9 +408,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Runs the carried programs from the packed archive. On Linux that is on a
-  # system as old as the oldest they must start on. It has ALSA's library,
-  # libasound2, which an operator must have there for XARA, and nothing else;
+  # Runs the carried programs from the packed archive, and from the AppImage
+  # of a platform that has one. On Linux that is on a system as old as the
+  # oldest they must start on. It has ALSA's library, libasound2, which an
+  # operator must have there for XARA, and nothing else;
   # the 32-bit one for the Raspberry Pi has the same. No runner has the
   # processor of the first Raspberry Pi, so qemu plays the one that cpu names;
   # the runner is a fixed one because of its version of qemu.
@@ -729,9 +730,9 @@ jobs:
       - name: Check that the archives and their licence texts are there
         run: bash scripts/carried/check-release.sh dist manifests/*/components.json
 
-  # Publishes the archives of the build job with the list of their sums, and
-  # nothing else: a release when VERSION was raised on main, a draft release
-  # when a run by hand asks for a trial.
+  # Publishes the archives and AppImages of the build job with the list of
+  # their sums, and nothing else: a release when VERSION was raised on main, a
+  # draft release when a run by hand asks for a trial.
   release:
     needs: [changes, test, build, check]
     if: needs.changes.outputs.mode == 'release' || (github.event_name == 'workflow_dispatch' && inputs.trial_release)

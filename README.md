@@ -90,8 +90,9 @@ On a Linux desktop the AppImage is less work. It is one file that holds the same
 1. Download `patcc-VERSION-x86_64.AppImage`, or `patcc-VERSION-aarch64.AppImage` for a 64-bit Arm computer, from
    the [releases](https://github.com/AC8L/patcc/releases).
 2. Make it executable, in its properties in the file manager or with `chmod +x`, and double-click it. patcc
-   starts Pat too, unless one already runs, and opens its page. No window stays open. Another double-click opens
-   the page again.
+   starts Pat too, unless one already runs, and opens its page. No window stays open. Once the page is there, another
+   double-click opens it again. While patcc is still starting, a second one opens nothing: it ends with the message
+   that patcc is already running.
 
 With words after its name the AppImage is the `patcc` command, as in `./patcc-VERSION-x86_64.AppImage status`. If
 a double-click does nothing, run the file in a terminal to read why. If the system cannot mount it, install the

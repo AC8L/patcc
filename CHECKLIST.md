@@ -472,9 +472,15 @@ draft build. `./APPIMAGE` below stands for that file. Note the system, the deskt
    log in over SSH, and look at `systemctl --user status patcc` and at the times in `patcc.log`.
    **See:** note whether patcc started before anyone logged in, and whether it works. On the page the level reads
    "at boot". Take it back afterwards with `./APPIMAGE uninstall` and `loginctl disable-linger`.
-9. Double-click the file, and kill patcc with `kill -9` and its process number while Pat runs.
+9. Turn **Start patcc with the computer** off if it is on, and stop patcc: systemd starts a patcc of its own again
+   when it is killed, which would hide what this step is to show. Double-click the file, and kill patcc with
+   `kill -9` and its process number while Pat runs.
    **See:** note whether Pat goes on, and whether `ls -d /tmp/.mount_*` shows a folder that is left. Double-click
    again and note what patcc then does with that Pat.
 10. If AppImageLauncher, Gear Lever or `appimaged` is installed, download the file and double-click it.
     **See:** note whether it moves or renames the file or asks a question, and whether patcc still starts, also
     after a restart where it was set up to start with the computer.
+11. With **Start patcc with the computer** off, double-click the file, and log out of the desktop while patcc and Pat
+    run. Log in again.
+    **See:** note whether patcc and Pat went on (`ps ax | grep -E 'patcc|pat http'`), whether the page answers, and
+    whether `ls -d /tmp/.mount_*` shows a folder that is left.
