@@ -378,13 +378,11 @@ func (b Browser) Opened(t testing.TB) []string { return readLines(t, b.notes.Run
 // PIDs are the process ids of the runs.
 func (b Browser) PIDs(t testing.TB) []string { return readLines(t, b.notes.Commands) }
 
-// IsStandIn says whether the program at path is one of the stand-ins.
+// IsStandIn says whether the program at path is one of the stand-ins. It knows
+// none on Windows, where they are copies and not links.
 func IsStandIn(path string) bool {
 	if _, err := os.Stat(filepath.Join(filepath.Dir(path), notesName)); err != nil {
 		return false
-	}
-	if runtime.GOOS == "windows" { // there it is a copy
-		return true
 	}
 	self, err := os.Executable()
 	if err != nil {

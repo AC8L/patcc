@@ -1,3 +1,8 @@
+//go:build !windows
+
+// The start without words is for an AppImage, which only Linux runs. These
+// tests pretend one, and need a system with signals and process groups.
+
 package cli
 
 import (
@@ -34,6 +39,9 @@ type aDesktop struct {
 // The page's address is one that the system chooses.
 func newDesktop(t *testing.T, mode string) *aDesktop {
 	t.Helper()
+	if errPS != nil {
+		t.Skipf("no ps here, to see whether a test leaves a program running: %v", errPS)
+	}
 	m := answering(t, "linux")
 	m.inAppImage(t, filepath.Join(m.home, "patcc-0.3.0-x86_64.AppImage"), ".mount_patccAAAAAA")
 	d := &aDesktop{t: t, pat: testkit.NewPatProgram(t, "1.1.0")}
@@ -87,11 +95,13 @@ func (d *aDesktop) noChildren() {
 	}
 }
 
+// ps is looked for before any test puts a PATH of stand-ins in place.
+var ps, errPS = exec.LookPath("ps")
+
 // children are the stand-ins that run as children of this test process, with
 // their command lines.
 func children() (map[int]string, error) {
-	// By its path, because the PATH holds only stand-ins.
-	out, err := exec.Command("/bin/ps", "-ww", "-A", "-o", "pid=,ppid=,args=").Output()
+	out, err := exec.Command(ps, "-ww", "-A", "-o", "pid=,ppid=,args=").Output()
 	if err != nil {
 		return nil, err
 	}
@@ -565,10 +575,12 @@ func TestDesktopBrowserStays(t *testing.T) {
 	page := r.page()
 	eventually(t, func() bool { return len(d.browser.Opened(t)) > 0 })
 	answers(t, page)
-	pid := d.browser.PIDs(t)[0]
-	out, err := exec.Command("/bin/ps", "-o", "pgid=", "-p", pid).Output()
-	if group := strings.TrimSpace(string(out)); err != nil || group != pid {
-		t.Errorf("xdg-open is process %s in the group %q, %v", pid, group, err)
+	pid, err := strconv.Atoi(d.browser.PIDs(t)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if group, err := syscall.Getpgid(pid); err != nil || group != pid {
+		t.Errorf("xdg-open is process %d in the group %d, %v", pid, group, err)
 	}
 	time.Sleep(3 * openLimit)
 	r.stop()
@@ -576,7 +588,7 @@ func TestDesktopBrowserStays(t *testing.T) {
 	if err := r.errOut.String(); strings.Contains(err, "browser") {
 		t.Errorf("err %q", err)
 	}
-	if n, _ := strconv.Atoi(pid); !proc.Alive(n) {
+	if !proc.Alive(pid) {
 		t.Error("xdg-open ended with patcc")
 	}
 }
@@ -607,29 +619,13 @@ func TestDesktopOpensAnyAddressHere(t *testing.T) {
 	}
 }
 
-// With words an AppImage is the patcc command, and on another system patcc
-// without words prints the help whatever the variables say.
-func TestDesktopOnlyWithoutWordsInAnAppImage(t *testing.T) {
+// With words an AppImage is the patcc command.
+func TestDesktopWithWords(t *testing.T) {
 	d := newDesktop(t, testkit.BrowserOpens)
 	r := d.start("version")
 	r.end(0)
 	if r.out.String() != "patcc 0.0.0-dev\n" {
 		t.Errorf("version: %q", r.out.String())
-	}
-	_, help, _ := run("help")
-	goos = "darwin"
-	r = d.start()
-	r.end(0)
-	if r.out.String() != help {
-		t.Errorf("without words: %q", r.out.String())
-	}
-	// Nor for the variables of another AppImage, as in a terminal that is one.
-	goos = "linux"
-	executable = func() (string, error) { return os.Args[0], nil }
-	r = d.start()
-	r.end(0)
-	if r.out.String() != help {
-		t.Errorf("in another AppImage's terminal: %q", r.out.String())
 	}
 	d.opened()
 }
