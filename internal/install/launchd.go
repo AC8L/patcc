@@ -3,7 +3,9 @@ package install
 import (
 	"cmp"
 	"encoding/xml"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -21,11 +23,18 @@ func logFile(home string) string {
 }
 
 // xmlString is s as a <string> element.
-func xmlString(s string) string {
+func xmlString(s string) string { return xmlElement("string", s) }
+
+// xmlElement is an element that holds the text s. The plist is XML, so "&", "<"
+// and ">" are escaped. EscapeText writes quotes, tabs and line breaks as
+// numbers, which XML reads back as the same characters; a carriage return
+// would otherwise be read as a line break. Nothing else has a meaning to
+// launchd: it expands neither "$" nor "%".
+func xmlElement(name, s string) string {
 	var b strings.Builder
-	b.WriteString("<string>")
+	b.WriteString("<" + name + ">")
 	xml.EscapeText(&b, []byte(s)) // writing to a Builder cannot fail
-	b.WriteString("</string>")
+	b.WriteString("</" + name + ">")
 	return b.String()
 }
 
@@ -56,14 +65,202 @@ func Plist(p Params) string {
 	<key>ExitTimeOut</key>
 	<integer>%d</integer>
 `, stopSeconds)
+	var variables []string
 	if p.Path != "" {
-		b.WriteString("\t<key>EnvironmentVariables</key>\n\t<dict>\n\t\t<key>PATH</key>\n\t\t" +
-			xmlString(p.Path) + "\n\t</dict>\n")
+		variables = append(variables, "PATH="+p.Path)
+	}
+	variables = append(variables, p.Env...)
+	if len(variables) > 0 {
+		b.WriteString("\t<key>EnvironmentVariables</key>\n\t<dict>\n")
+		for _, v := range variables {
+			name, value, _ := strings.Cut(v, "=")
+			b.WriteString("\t\t" + xmlElement("key", name) + "\n\t\t" + xmlString(value) + "\n")
+		}
+		b.WriteString("\t</dict>\n")
 	}
 	log := xmlString(logFile(p.Home))
 	b.WriteString("\t<key>StandardOutPath</key>\n\t" + log +
 		"\n\t<key>StandardErrorPath</key>\n\t" + log + "\n</dict>\n</plist>\n")
 	return b.String()
+}
+
+// ParsePlist reads back what Plist wrote. A plist that starts anything else, or
+// in a way that Params cannot say, is an error.
+func ParsePlist(text string) (Params, error) {
+	if strings.HasPrefix(text, "bplist") {
+		return Params{}, errors.New("the plist is a binary one, which patcc does not write")
+	}
+	root, err := readPlist(text)
+	if err != nil {
+		return Params{}, err
+	}
+	// launchd would run this one in place of the first of ProgramArguments.
+	if _, ok := root["Program"]; ok {
+		return Params{}, errors.New("the plist has Program, which patcc does not write")
+	}
+	list, _ := root["ProgramArguments"].([]any)
+	var command []string
+	for _, v := range list {
+		word, ok := v.(string)
+		if !ok {
+			return Params{}, errors.New("the plist has an argument that is no string")
+		}
+		command = append(command, word)
+	}
+	if len(command) == 0 {
+		return Params{}, errors.New("the plist starts no program")
+	}
+	var environment []string
+	if v, ok := root["EnvironmentVariables"]; ok {
+		variables, ok := v.(map[string]any)
+		if !ok {
+			return Params{}, errors.New("the plist's EnvironmentVariables are no dictionary")
+		}
+		for name, v := range variables {
+			value, ok := v.(string)
+			if !ok {
+				return Params{}, fmt.Errorf("the plist's variable %s is no string", name)
+			}
+			environment = append(environment, name+"="+value)
+		}
+	}
+	p, err := startedWith(command[1:], environment)
+	if err != nil {
+		return Params{}, err
+	}
+	p.Exe = command[0]
+	// The home folder is in the plist only as a part of the log's path.
+	log, _ := root["StandardOutPath"].(string)
+	if home, ok := strings.CutSuffix(log, string(filepath.Separator)+logFile("")); ok {
+		p.Home = home
+	}
+	return p, nil
+}
+
+// errPlist is the error of a text that is no plist. What the XML reader says is
+// left out, since it may quote the text.
+var errPlist = errors.New("the plist cannot be read: it is cut off, or not a plist")
+
+// readPlist reads the dictionary that a plist in XML holds.
+func readPlist(text string) (map[string]any, error) {
+	d := xml.NewDecoder(strings.NewReader(text))
+	start, err := nextElement(d)
+	if err != nil || start == nil || start.Name.Local != "plist" {
+		return nil, errPlist
+	}
+	if start, err = nextElement(d); err != nil || start == nil {
+		return nil, errPlist
+	}
+	value, err := plistValue(d, *start)
+	if err != nil {
+		return nil, err
+	}
+	root, ok := value.(map[string]any)
+	if !ok {
+		return nil, errPlist
+	}
+	if start, err = nextElement(d); err != nil || start != nil { // </plist>
+		return nil, errPlist
+	}
+	if _, err = nextElement(d); err != io.EOF {
+		return nil, errPlist
+	}
+	return root, nil
+}
+
+// nextElement is the start of the next element, or nil when the element around
+// it ends first. Text between elements is an error, unless it is only space.
+func nextElement(d *xml.Decoder) (*xml.StartElement, error) {
+	for {
+		token, err := d.Token()
+		if err != nil {
+			return nil, err
+		}
+		switch token := token.(type) {
+		case xml.StartElement:
+			return &token, nil
+		case xml.EndElement:
+			return nil, nil
+		case xml.CharData:
+			if strings.TrimSpace(string(token)) != "" {
+				return nil, errPlist
+			}
+		}
+	}
+}
+
+// plistValue reads the element that begins with start: a string, an int64, a
+// bool, a []any or a map[string]any.
+func plistValue(d *xml.Decoder, start xml.StartElement) (any, error) {
+	switch start.Name.Local {
+	case "string", "integer":
+		var text string
+		if err := d.DecodeElement(&text, &start); err != nil {
+			return nil, errPlist
+		}
+		if start.Name.Local == "string" {
+			return text, nil
+		}
+		n, err := strconv.ParseInt(strings.TrimSpace(text), 10, 64)
+		if err != nil {
+			return nil, errPlist
+		}
+		return n, nil
+	case "true", "false":
+		if err := d.Skip(); err != nil {
+			return nil, errPlist
+		}
+		return start.Name.Local == "true", nil
+	case "array":
+		list := []any{}
+		for {
+			item, err := nextElement(d)
+			if err != nil {
+				return nil, errPlist
+			}
+			if item == nil {
+				return list, nil
+			}
+			value, err := plistValue(d, *item)
+			if err != nil {
+				return nil, err
+			}
+			list = append(list, value)
+		}
+	case "dict":
+		dict := map[string]any{}
+		for {
+			item, err := nextElement(d)
+			if err != nil {
+				return nil, errPlist
+			}
+			if item == nil {
+				return dict, nil
+			}
+			var key string
+			if item.Name.Local != "key" || d.DecodeElement(&key, item) != nil {
+				return nil, errPlist
+			}
+			if item, err = nextElement(d); err != nil || item == nil {
+				return nil, errPlist
+			}
+			value, err := plistValue(d, *item)
+			if err != nil {
+				return nil, err
+			}
+			dict[key] = value
+		}
+	}
+	return nil, errors.New("the plist holds a kind of value that patcc does not write")
+}
+
+// refusedByPlist names a variable that the plist cannot carry, or is nil. XML
+// 1.0 has no way to write these characters, not even as numbers, and EscapeText
+// would put another one in their place.
+func refusedByPlist(p Params) error {
+	return p.refusedVariables("launchd", func(r rune) bool {
+		return r == '\t' || r == '\n' || r == '\r' || r >= ' ' && r != 0xfffe && r != 0xffff
+	})
 }
 
 // domain is the launchd domain of the logged-in user.
@@ -91,6 +288,9 @@ func (d *done) unload() error {
 }
 
 func (d *done) installLaunchd(p Params, boot bool) error {
+	if err := refusedByPlist(p); err != nil {
+		return err
+	}
 	if boot {
 		d.say("--boot is for Linux; on macOS patcc starts when you log in")
 	}
