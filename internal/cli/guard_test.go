@@ -71,7 +71,9 @@ func TestNothingNamesTheLivePat(t *testing.T) {
 }
 
 // Which file this patcc is has one answer, ownFile's: another one could name a
-// link or a file that is gone. The helpers of the tests are no part of patcc.
+// link, a file that is gone or an AppImage's mount. ownFile has ownAppImage look
+// first whether there is an AppImage. The helpers of the tests are no part of
+// patcc.
 func TestOnlyOwnFileAsksForTheProgram(t *testing.T) {
 	root := moduleRoot(t)
 	found := map[string]int{}
@@ -107,8 +109,9 @@ func TestOnlyOwnFileAsksForTheProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The variable that tests replace, and the one call of it.
-	want := map[string]int{"internal/cli/install.go: os.Executable": 1, "internal/cli/ownfile.go: executable()": 1}
+	// The variable that tests replace, and the two calls of it.
+	want := map[string]int{"internal/cli/install.go: os.Executable": 1,
+		"internal/cli/ownfile.go: executable()": 1, "internal/cli/appimage.go: executable()": 1}
 	if !maps.Equal(found, want) {
 		t.Errorf("found %v, want %v", found, want)
 	}

@@ -24,6 +24,7 @@ import (
 
 	"github.com/AC8L/patcc/internal/eventlog"
 	"github.com/AC8L/patcc/internal/httpapi"
+	"github.com/AC8L/patcc/internal/install"
 	"github.com/AC8L/patcc/internal/proc"
 	"github.com/AC8L/patcc/internal/service"
 	"github.com/AC8L/patcc/internal/store"
@@ -1236,6 +1237,61 @@ func TestStartCommand(t *testing.T) {
 	}
 	if got := startCommand("linux", "/bin/patcc", []string{"http"}, []string{"PATH=/bin"}); got != "/bin/patcc http" {
 		t.Errorf("without variables: %s", got)
+	}
+}
+
+// The mount is gone when patcc has stopped, so the line names the AppImage.
+func TestStartCommandFromAppImage(t *testing.T) {
+	for _, c := range []struct {
+		name, dir, words string
+		gone             bool
+	}{
+		{name: "mounted", dir: ".mount_patccAAAAAA", words: " http"},
+		{name: "unpacked", dir: "appimage_extracted_1", words: " --appimage-extract-and-run http"},
+		{name: "deleted before the start", dir: ".mount_patccAAAAAA", words: " http", gone: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := answering(t, "linux")
+			file := m.exe + ".AppImage"
+			m.inAppImage(t, file, c.dir)
+			if c.gone {
+				if err := os.Remove(file); err != nil {
+					t.Fatal(err)
+				}
+			}
+			addr := serveHere(t)
+			code, out, errOut := run("stop", "--yes", "--addr", addr)
+			if want := "\n  " + file + c.words + " -a " + addr + "\n"; code != 0 || !strings.HasSuffix(out, want) {
+				t.Errorf("code %d, err %q, out %q, want at its end %q", code, errOut, out, want)
+			}
+		})
+	}
+}
+
+// The page of an unpacked AppImage switches off what was set up before, and
+// nothing on.
+func TestUnpackedAppImageOnThePage(t *testing.T) {
+	m := answering(t, "linux")
+	if code, _, errOut := run("install", "--no-start"); code != 0 {
+		t.Fatal(errOut)
+	}
+	m.inAppImage(t, m.exe+".AppImage", "appimage_extracted_1")
+	addr := serveHere(t)
+	if v := startupView(t, addr, ""); v.Refusal != saysUnpacked || v.Level != install.Login {
+		t.Errorf("%+v", v)
+	}
+	unit := m.unit(t)
+	resp, err := http.Post("http://"+addr+"/api/startup", "application/json", strings.NewReader(`{"level":"login"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode == http.StatusOK || !strings.Contains(string(body), saysUnpacked) || m.unit(t) != unit {
+		t.Errorf("on: %s: %s", resp.Status, body)
+	}
+	if v := startupView(t, addr, install.Off); v.Level != install.Off {
+		t.Errorf("off: %+v", v)
 	}
 }
 

@@ -202,6 +202,10 @@ func (d *done) installSystemd(p Params, boot bool) error {
 	if err := refusedByUnit(p); err != nil {
 		return err
 	}
+	if boot && p.AppImage {
+		d.say("%s", Machine{GOOS: "linux", AppImage: true}.BootRefusal())
+		boot = false
+	}
 	file := unitFile(p.Home)
 	replacing := exists(file)
 	if err := d.write(file, Unit(p)); err != nil {
@@ -217,8 +221,11 @@ func (d *done) installSystemd(p Params, boot bool) error {
 		d.say("A patcc that was already running goes on as before. To start it anew: systemctl --user restart %s", unitName)
 	}
 	if !boot {
-		d.say("patcc starts when you log in. On a machine where nobody logs in, " +
-			"such as a Raspberry Pi with no screen, run: patcc install --boot")
+		text := "patcc starts when you log in."
+		if !p.AppImage {
+			text += " On a machine where nobody logs in, such as a Raspberry Pi with no screen, run: patcc install --boot"
+		}
+		d.say("%s", text)
 		return nil
 	}
 	args := []string{"enable-linger"}
@@ -325,6 +332,9 @@ func (m Machine) ofUser(args ...string) []string {
 
 // armSystemd is Machine.Arm on Linux.
 func (d *done) armSystemd(m Machine, p Params, to Level) error {
+	if text := m.BootRefusal(); to == Boot && text != "" {
+		return errors.New(text)
+	}
 	file := unitFile(m.Home)
 	if m.Admin {
 		// "systemctl --user" would reach the administrator's own services.
@@ -356,7 +366,11 @@ func (d *done) armSystemd(m Machine, p Params, to Level) error {
 			return d.endLinger(m)
 		}
 		if m.lingers() {
-			d.say("Lingering is on for your user, so patcc also starts with nobody logged in.")
+			text := "Lingering is on for your user, so patcc also starts with nobody logged in."
+			if m.AppImage {
+				text += " That has not been shown to work for an AppImage."
+			}
+			d.say("%s", text)
 		}
 		return nil
 	}

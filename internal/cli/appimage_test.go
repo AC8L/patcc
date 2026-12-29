@@ -39,6 +39,14 @@ func TestOwnAppImage(t *testing.T) {
 	}
 	linkError := os.Symlink(mount, link)
 	gone := filepath.Join(root, "appimage_extracted_gone")
+	rootLink := filepath.Join(t.TempDir(), "tmp")
+	if err := os.Symlink(root, rootLink); err != nil {
+		linkError = err
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
 	vars := func(appImage, appDir string, more ...string) []string {
 		return append([]string{"APPIMAGE=" + appImage, "APPDIR=" + appDir}, more...)
 	}
@@ -67,12 +75,14 @@ func TestOwnAppImage(t *testing.T) {
 			want: appImage{File: image, Mounted: true}, inside: true},
 		{name: "unpacked folder gone", exe: filepath.Join(gone, "usr", "bin", "patcc"), environ: vars(image, gone),
 			want: appImage{File: image}, inside: true},
+		{name: "unpacked folder gone, below a link", exe: filepath.Join(realRoot, "appimage_extracted_gone", "usr", "bin", "patcc"),
+			environ: vars(image, filepath.Join(rootLink, "appimage_extracted_gone")), want: appImage{File: image}, inside: true},
 		{name: "the AppImage gone", exe: mounted, environ: vars(filepath.Join(root, "gone.AppImage"), mount),
 			want: appImage{File: filepath.Join(root, "gone.AppImage"), Mounted: true}, inside: true, fails: true},
 		{name: "not Linux", system: "darwin", exe: mounted, environ: vars(image, mount)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if c.name == "APPDIR through a link" && linkError != nil {
+			if strings.Contains(c.name, "a link") && linkError != nil {
 				t.Skipf("no symbolic links here: %v", linkError)
 			}
 			goos = "linux"

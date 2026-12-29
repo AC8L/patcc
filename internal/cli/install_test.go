@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -1194,10 +1195,11 @@ func TestRunningRefusals(t *testing.T) {
 	}
 }
 
-// "patcc http" gives the service what it needs, and asks anew each time.
-func TestHTTPServesStartup(t *testing.T) {
-	m := answering(t, "linux")
-	addr := "127.0.0.1:" + strconv.Itoa(testkit.FreePort(t))
+// serveHere runs "patcc http" in this process, with a stand-in Hamlib and no
+// Pat, until the test ends or stops it.
+func serveHere(t *testing.T) (addr string) {
+	t.Helper()
+	addr = "127.0.0.1:" + strconv.Itoa(testkit.FreePort(t))
 	t.Setenv("PATCC_CONFIG_DIR", t.TempDir())
 	t.Setenv("PATCC_HAMLIB_DIR", testkit.NewHamlib(t, testkit.RigOK).Dir)
 	t.Setenv("PATCC_PAT_ADDR", testkit.NoPat)
@@ -1206,7 +1208,7 @@ func TestHTTPServesStartup(t *testing.T) {
 		_, _, errOut := run("http", "-a", addr)
 		ended <- errOut
 	}()
-	defer func() {
+	t.Cleanup(func() {
 		if resp, err := http.Post("http://"+addr+"/api/stop?confirm=1", "", nil); err == nil {
 			resp.Body.Close()
 		}
@@ -1215,7 +1217,7 @@ func TestHTTPServesStartup(t *testing.T) {
 		case <-time.After(20 * time.Second):
 			t.Error("patcc http did not end")
 		}
-	}()
+	})
 	eventually(t, func() bool {
 		conn, err := net.Dial("tcp", addr)
 		if err != nil {
@@ -1224,30 +1226,232 @@ func TestHTTPServesStartup(t *testing.T) {
 		conn.Close()
 		return true
 	})
-	view := func(resp *http.Response, err error) (v service.StartupView) {
-		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		if err := json.NewDecoder(resp.Body).Decode(&v); err != nil {
-			t.Fatal(err)
-		}
-		return v
-	}
+	return addr
+}
+
+// startupView asks the patcc at addr for its start with the computer. With a
+// level it switches to that one first.
+func startupView(t *testing.T, addr string, to install.Level) (v service.StartupView) {
+	t.Helper()
 	url := "http://" + addr + "/api/startup"
-	v := view(http.Post(url, "application/json", strings.NewReader(`{"level":"login"}`)))
+	var resp *http.Response
+	var err error
+	if to == "" {
+		resp, err = http.Get(url)
+	} else {
+		resp, err = http.Post(url, "application/json", strings.NewReader(`{"level":"`+string(to)+`"}`))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("to %q: %s: %s", to, resp.Status, body)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// "patcc http" gives the service what it needs, and asks anew each time.
+func TestHTTPServesStartup(t *testing.T) {
+	m := answering(t, "linux")
+	addr := serveHere(t)
+	v := startupView(t, addr, install.Login)
 	if v.Level != install.Login || v.SetUp != "page "+addr || m.system.Started() != 0 {
 		t.Errorf("on: %+v", v)
 	}
 	if err := os.Remove(m.exe); err != nil {
 		t.Fatal(err)
 	}
-	if v = view(http.Get(url)); v.Level != install.Login || !strings.Contains(v.Refusal, "cannot tell where patcc is") {
+	if v = startupView(t, addr, ""); v.Level != install.Login || !strings.Contains(v.Refusal, "cannot tell where patcc is") {
 		t.Errorf("after the program was deleted: %+v", v)
 	}
-	if v = view(http.Post(url, "application/json", strings.NewReader(`{"level":"off"}`))); v.Level != install.Off {
+	if v = startupView(t, addr, install.Off); v.Level != install.Off {
 		t.Errorf("off: %+v", v)
+	}
+}
+
+const (
+	saysUnpacked = "This AppImage runs unpacked, because this system cannot mount it. patcc could not be stopped " +
+		"properly as a service. Install the package fuse3, or take the archive for Linux."
+	saysNoBoot = "Not offered for an AppImage: starting one with nobody logged in has not been shown to work. " +
+		"Take the archive for Linux."
+)
+
+// inAppImage has the pretend patcc run from now on from an AppImage at file,
+// which it makes. Its program lies in the folder dir of the temporary folder;
+// .mount_ at the beginning of dir stands for a mounted one.
+func (m *loginMachine) inAppImage(t *testing.T, file, dir string) {
+	t.Helper()
+	dir = filepath.Join(m.temp, dir)
+	m.exe = filepath.Join(dir, "usr", "bin", "patcc")
+	if err := os.MkdirAll(filepath.Dir(m.exe), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{file, m.exe} {
+		if err := os.WriteFile(path, nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	environ = func() []string { return []string{"APPIMAGE=" + file, "APPDIR=" + dir, "OWD=" + m.home} }
+}
+
+func TestInstallFromAppImage(t *testing.T) {
+	for _, option := range []string{"--with-pat", "--no-start"} {
+		m := answering(t, "linux")
+		file := filepath.Join(m.home, "patcc-0.3.0-x86_64.AppImage")
+		m.inAppImage(t, file, ".mount_patccAAAAAA")
+		c, out, errOut := run("install", option, "-a", "127.0.0.1:9000")
+		if c != 0 || errOut != "" {
+			t.Fatalf("%s: code %d, out %q, err %q", option, c, out, errOut)
+		}
+		unit := m.unit(t)
+		if !strings.Contains(unit, `ExecStart="`+file+`" http -a 127.0.0.1:9000`) || strings.Contains(unit, ".mount_") {
+			t.Errorf("%s: the unit is\n%s", option, unit)
+		}
+		if strings.Contains(out, "install --boot") || strings.Contains(out, ".mount_") {
+			t.Errorf("%s: out %q", option, out)
+		}
+		m.has(t, install.Login)
+	}
+}
+
+// What counts is where the AppImage is: its mount always is in the folder for
+// temporary files.
+func TestAppImageInPassingPlace(t *testing.T) {
+	m := answering(t, "linux")
+	file := filepath.Join(m.temp, "patcc-0.3.0-x86_64.AppImage")
+	m.inAppImage(t, file, ".mount_patccAAAAAA")
+	c, out, errOut := run("install")
+	if c != 1 || out != "" || !strings.Contains(errOut, file+" is in a temporary folder") || strings.Contains(errOut, ".mount_") {
+		t.Errorf("code %d, out %q, err %q", c, out, errOut)
+	}
+	if err := running("127.0.0.1:8090", false).Refusal; err == nil || !strings.Contains(err.Error(), file+" is in") {
+		t.Errorf("the page's refusal: %v", err)
+	}
+	m.nothingDone(t)
+}
+
+func TestInstallFromUnpackedAppImage(t *testing.T) {
+	m := answering(t, "linux")
+	m.inAppImage(t, m.exe+".AppImage", "appimage_extracted_1")
+	for _, args := range [][]string{{"install"}, {"install", "--no-start"}, {"install", "--boot"}} {
+		if c, out, errOut := run(args...); c != 1 || out != "" || !strings.Contains(errOut, saysUnpacked) {
+			t.Errorf("%q: code %d, out %q, err %q", args, c, out, errOut)
+		}
+	}
+	m.nothingDone(t)
+}
+
+// The AppImage may be moved or deleted while it runs, or between two commands.
+func TestAppImageGone(t *testing.T) {
+	m := answering(t, "linux")
+	file := m.exe + ".AppImage"
+	m.inAppImage(t, file, ".mount_patccAAAAAA")
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	now := running("127.0.0.1:8090", false)
+	c, out, errOut := run("install")
+	if c != 1 || out != "" || now.Refusal == nil || now.Params.Exe != "" {
+		t.Fatalf("code %d, out %q, running %+v", c, out, now)
+	}
+	for _, text := range []string{errOut, now.Refusal.Error()} {
+		if !strings.Contains(text, "cannot tell where patcc is") || strings.Contains(text, ".mount_") {
+			t.Errorf("it says %q", text)
+		}
+	}
+	m.nothingDone(t)
+}
+
+func TestInstallBootFromAppImage(t *testing.T) {
+	for _, args := range [][]string{{"install", "--boot"}, {"install", "--boot", "--no-start"}} {
+		m := answering(t, "linux")
+		m.inAppImage(t, m.exe+".AppImage", ".mount_patccAAAAAA")
+		c, out, errOut := run(args...)
+		if c != 0 || errOut != "" || strings.Count(out, saysNoBoot+"\n") != 1 || strings.Contains(out, "install --boot") {
+			t.Errorf("%q: code %d, out %q, err %q", args, c, out, errOut)
+		}
+		m.has(t, install.Login)
+		if m.system.Linger() {
+			t.Errorf("%q: calls %q", args, m.system.Calls())
+		}
+		if _, out, _ := run("install", "--show"); !strings.Contains(out, "at login\n") || !strings.Contains(out, saysNoBoot) {
+			t.Errorf("--show: %q", out)
+		}
+	}
+	for _, root := range []bool{false, true} {
+		m := answering(t, "linux")
+		m.inAppImage(t, m.exe+".AppImage", ".mount_patccAAAAAA")
+		isRoot = func() bool { return root }
+		c, out, errOut := run("install", "--boot", "--user", "ham")
+		if c != 1 || out != "" || !strings.Contains(errOut, saysNoBoot) || strings.Contains(errOut, "sudo") {
+			t.Errorf("--user, root %v: code %d, out %q, err %q", root, c, out, errOut)
+		}
+		m.nothingDone(t)
+	}
+}
+
+// As on a Raspberry Pi that was set up from the archive before.
+func TestAppImageWithLingerOn(t *testing.T) {
+	const saysLinger = "Lingering is on for your user, so patcc also starts with nobody logged in. " +
+		"That has not been shown to work for an AppImage."
+	m := answering(t, "linux")
+	m.system.SetLinger(true)
+	m.inAppImage(t, m.exe+".AppImage", ".mount_patccAAAAAA")
+	var said []string
+	for _, args := range [][]string{{"install"}, {"install", "--boot"}, {"install", "--no-start"}, {"install", "--no-start", "--boot"}} {
+		c, out, errOut := run(args...)
+		if c != 0 || errOut != "" || slices.Contains(args, "--no-start") && !strings.Contains(out, saysLinger+"\n") {
+			t.Errorf("%q: code %d, out %q, err %q", args, c, out, errOut)
+		}
+		said = append(said, out)
+		m.has(t, install.Boot) // what the system really does
+	}
+	addr := serveHere(t)
+	for _, to := range []install.Level{"", install.Login, install.Boot} { // the last to set it up anew
+		v := startupView(t, addr, to)
+		if v.Level != install.Boot || v.BootRefusal != saysNoBoot || v.Refusal != "" || v.Error != "" {
+			t.Errorf("to %q: %+v", to, v)
+		}
+		if to != "" && len(v.Differs) != 0 {
+			t.Errorf("to %q: it differs: %q", to, v.Differs)
+		}
+		for level, step := range v.Steps {
+			if step != (install.Step{}) {
+				t.Errorf("to %q: the step to %s: %+v", to, level, step)
+			}
+		}
+	}
+	if !m.system.Linger() || slices.ContainsFunc(m.system.Calls(), func(s string) bool { return strings.Contains(s, "able-linger") }) {
+		t.Errorf("lingering was touched: %q", m.system.Calls())
+	}
+	if all := strings.Join(said, ""); strings.Contains(all, "install --boot") {
+		t.Errorf("out %q", all)
+	}
+}
+
+// A newer AppImage has another name. The mount is another one at every start.
+func TestAppImageDiffers(t *testing.T) {
+	m := answering(t, "linux")
+	folder := filepath.Dir(m.exe)
+	older, newer := filepath.Join(folder, "patcc-0.3.0-x86_64.AppImage"), filepath.Join(folder, "patcc-0.4.0-x86_64.AppImage")
+	m.inAppImage(t, older, ".mount_patccAAAAAA")
+	if c, _, errOut := run("install", "--no-start"); c != 0 {
+		t.Fatal(errOut)
+	}
+	setUp := m.level(t).SetUp
+	m.inAppImage(t, older, ".mount_patccBBBBBB")
+	if differs := setUp.Differences(running("127.0.0.1:8090", false).Params); len(differs) != 0 {
+		t.Errorf("the same file in another mount: %q", differs)
+	}
+	m.inAppImage(t, newer, ".mount_patccCCCCCC")
+	differs := setUp.Differences(running("127.0.0.1:8090", false).Params)
+	if want := []string{"the program: " + older + " is set up, " + newer + " runs"}; !slices.Equal(differs, want) {
+		t.Errorf("a newer one: %q, want %q", differs, want)
 	}
 }
 

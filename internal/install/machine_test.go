@@ -274,6 +274,49 @@ func TestLinuxOnWithLingerLeftOn(t *testing.T) {
 	}
 }
 
+// Lingering is the operator's: an AppImage neither turns it on nor asks to have
+// it turned off, and says what is not known of a start with nobody logged in.
+func TestLinuxAppImage(t *testing.T) {
+	m, s := linux(t)
+	m.AppImage = true
+	const refusal = "Not offered for an AppImage: starting one with nobody logged in has not been shown to work. " +
+		"Take the archive for Linux."
+	if got := m.BootRefusal(); got != refusal {
+		t.Errorf("BootRefusal %q", got)
+	}
+	if got := m.AdminRefusal(Boot); got != refusal {
+		t.Errorf("AdminRefusal %q", got)
+	}
+	if got := m.AdminRefusal(Off); !strings.Contains(got, "patcc uninstall") {
+		t.Errorf("AdminRefusal(Off) %q", got)
+	}
+	if _, err := m.Arm(armed, Boot); err == nil || err.Error() != refusal {
+		t.Errorf("Arm(Boot): %v", err)
+	}
+	if !empty(t, m.Home) || len(s.Calls()) != 0 {
+		t.Errorf("something was done: %q", s.Calls())
+	}
+
+	arm(t, m, armed, Login)
+	has(t, m, Login, &armed)
+	s.SetLinger(true)
+	before := len(s.Calls())
+	messages := arm(t, m, armed, Login)
+	equal(t, "calls", s.Calls()[before:], []string{reload, enable, showLinger})
+	if want := lingerSays + " That has not been shown to work for an AppImage."; messages[len(messages)-1] != want {
+		t.Errorf("messages %q", messages)
+	}
+	has(t, m, Boot, &armed)
+	if step := m.Step(armed, Boot, Login); step != (Step{}) {
+		t.Errorf("the step from boot to login: %+v", step)
+	}
+
+	// "--boot=false" still does what it says.
+	m.EndLinger = true
+	arm(t, m, armed, Login)
+	has(t, m, Login, &armed)
+}
+
 func TestLinuxReadWithoutBus(t *testing.T) {
 	m, s := linux(t)
 	arm(t, m, armed, Login)

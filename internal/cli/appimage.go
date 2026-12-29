@@ -53,12 +53,19 @@ func variable(environment []string, name string) string {
 	return ""
 }
 
-// resolvedPath is path with its links resolved, or as it is where that does
-// not work: another run of the same unpacked AppImage removes the folder that
-// they share when it ends.
+// resolvedPath is path with its links resolved as far as it is there; the rest
+// stays as it is. Another run of the same unpacked AppImage removes the folder
+// that they share when it ends, and the folder for temporary files may be a link.
 func resolvedPath(path string) string {
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		return resolved
+	path = filepath.Clean(path)
+	for there := path; ; {
+		if resolved, err := filepath.EvalSymlinks(there); err == nil {
+			return filepath.Join(resolved, path[len(there):])
+		}
+		above := filepath.Dir(there)
+		if above == there {
+			return path
+		}
+		there = above
 	}
-	return path
 }

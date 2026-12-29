@@ -81,7 +81,8 @@ func defaultPassingFolders() []string {
 // machine is this system as the operator's patcc sees it. With a name, an
 // administrator acts for that user.
 func machine(name string, runner install.Runner) (install.Machine, error) {
-	m := install.Machine{GOOS: goos, Admin: name != "", Runner: runner}
+	_, inside, _ := ownAppImage()
+	m := install.Machine{GOOS: goos, AppImage: inside, Admin: name != "", Runner: runner}
 	var u *user.User
 	var err error
 	if m.Admin {
@@ -167,7 +168,8 @@ func (c *cmdline) forUser(name string, to install.Level) (code int, ok bool) {
 	if name == "" {
 		return c.usage("--user needs the name of a user"), false
 	}
-	if refusal := (install.Machine{GOOS: goos}).AdminRefusal(to); refusal != "" {
+	_, inside, _ := ownAppImage()
+	if refusal := (install.Machine{GOOS: goos, AppImage: inside}).AdminRefusal(to); refusal != "" {
 		return c.end(errors.New(refusal)), false
 	}
 	return exitDone, true
@@ -240,6 +242,10 @@ func runInstall(env *Env, args []string) int {
 	}
 
 	exe, err := ownFile()
+	image, inside, _ := ownAppImage() // that its file is gone is in err
+	if err == nil {
+		err = unpackedRefusal(image)
+	}
 	if err == nil {
 		err = lasting(exe, "Build or copy patcc to a lasting place first, and run install from there.")
 	}
@@ -258,6 +264,7 @@ func runInstall(env *Env, args []string) int {
 	}
 	p := runParams(exe, addr, *withPat, environment, cmp.Or(given["PATH"], env.Getenv("PATH")))
 	p.Addr = addr // the default one too, if it was given
+	p.AppImage = inside
 
 	endLinger := goos == "linux" && notBoot
 	armOnly := *noStart || *name != "" || goos == "windows"

@@ -107,6 +107,28 @@ func (st *startupTest) logged() []string {
 	return lines
 }
 
+// With lingering on, what is set up starts at boot, though that is not offered
+// for an AppImage. "Set it up as it runs now" asks for the level that is there.
+func TestStartupAppImageAgain(t *testing.T) {
+	st := newStartupTest(t, "linux")
+	st.run.Machine.AppImage = true
+	st.refused(install.Boot, "invalid")
+	st.set(install.Login, install.Login)
+	st.refused(install.Boot, "invalid")
+	st.system.SetLinger(true)
+	st.Startup() // which logs that this was not the page
+	st.run.Params.Exe = "/opt/ham/patcc-0.4.0-x86_64.AppImage"
+	if v := st.Startup(); len(v.Differs) != 1 || v.BootRefusal == "" {
+		t.Errorf("a newer one runs: %+v", v)
+	}
+	if v := st.set(install.Boot, install.Boot); len(v.Differs) != 0 || !strings.Contains(st.unit(), st.run.Params.Exe) {
+		t.Errorf("set up anew: %+v", v)
+	}
+	if !st.system.Linger() {
+		t.Error("lingering was turned off")
+	}
+}
+
 func TestStartupOnOff(t *testing.T) {
 	for goos, wrote := range map[string]string{"linux": "ran: systemctl --user enable patcc.service",
 		"darwin": "io.github.ac8l.patcc.plist", "windows": "wrote the value patcc in the registry"} {

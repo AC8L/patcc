@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -211,11 +212,18 @@ func runHTTP(env *Env, args []string) int {
 	}
 	defer releaseConfig()
 	exe, err := ownFile()
+	image, inside, _ := ownAppImage()
 	if err != nil {
-		exe = os.Args[0]
+		// Of an AppImage that is gone, where it was: patcc's own name may be a
+		// path in the mount.
+		exe = cmp.Or(image.File, os.Args[0])
 	}
 	// Not the words as typed: what --env gave is among the variables.
-	again := startCommand(runtime.GOOS, exe, install.Params{Addr: c.addr, WithPat: *withPat}.Arguments(), environ())
+	words := install.Params{Addr: c.addr, WithPat: *withPat}.Arguments()
+	if inside && !image.Mounted { // it would not start here without
+		words = append([]string{"--appimage-extract-and-run"}, words...)
+	}
+	again := startCommand(runtime.GOOS, exe, words, environ())
 	svc, err := service.New(service.Options{
 		ConfigDir:    config,
 		StateDir:     state,
