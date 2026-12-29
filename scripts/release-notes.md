@@ -21,11 +21,18 @@ Windows. For Linux on an Intel or AMD processor and on 64-bit Arm it also has an
 file's name. Then double-click it. patcc starts Pat and opens its page. Closing the page ends nothing; "Stop patcc"
 in the page's **Action** menu does. With words after its name the file is the `patcc` command. If nothing opens,
 run it in a terminal to read why. If the system cannot mount it, install the package `fuse3`, or take the archive.
-It holds the same patcc as the archive of the same processor. It is not signed and does not update itself. Its
-licence texts come out with `--appimage-extract`, into the folder `squashfs-root/usr/share/doc/patcc/`. Those of
-patcc and of the programs inside it are also in the archive of the same processor. Before you switch on "Start
-patcc with the computer", keep the file in a folder where it stays. The build ran it unpacked in Debian 11 and has
-not tried a double-click.
+It holds the same patcc as the archive of the same processor. It is not signed and does not update itself. Before you
+switch on "Start patcc with the computer", keep the file in a folder where it stays. The build ran it unpacked in
+Debian 11 and has not tried a double-click.
+
+At the front of the file is the AppImage runtime, a small program that the AppImage project built, not patcc's build.
+It mounts the file and starts patcc. It holds libfuse 3.15.0, which is under the LGPL 2.1, and squashfuse, zstd, zlib,
+musl and mimalloc under licences of their own. Its source is at
+<https://github.com/AppImage/type2-runtime/tree/20251108>, and libfuse's at
+<https://github.com/libfuse/libfuse/releases/tag/fuse-3.15.0>. Run the file with `--appimage-extract` to unpack it:
+the folder `squashfs-root/usr/share/doc/patcc/` then holds `LICENSE`, `THIRD-PARTY.md` and `licenses/`, with the
+notices and licence texts of the runtime, of patcc and of the programs inside it. The archive of the same processor
+has those too, but not the runtime's.
 
 An archive holds:
 

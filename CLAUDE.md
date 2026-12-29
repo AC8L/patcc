@@ -166,7 +166,8 @@ workflow's.
     runtime for 64-bit Arm is under its `with`. Change `version`, `archive` and `sha256`, for the runtime both
     processors' at once. Bring `third_party/licenses/appimagetool.txt` and `appimage-runtime.txt` up to date by
     hand: nothing compares them with the sources. `scripts/appdir.sh` names by hand what is linked into the runtime,
-    with the versions of libfuse and squashfuse, and the address of libfuse's source; change those too.
+    with the versions of libfuse and squashfuse, and the address of libfuse's source; change those too. `README.md`
+    and `scripts/release-notes.md` name them by hand as well, with the runtime's version and libfuse's.
 
 ## Builds and releases
 
