@@ -21,12 +21,20 @@
 #     library the Rust project's list of what is in it,
 #   - when it lacks a licence text for patcc itself: that of the Go that built
 #     it, those of its page, or one that its THIRD-PARTY.md names,
+#   - when the AppImage that an archive for a platform of
+#     third_party/appimages.txt goes with is not there, cannot be read, holds
+#     another patcc than the archive, or lacks the part of THIRD-PARTY.md on
+#     the AppImage runtime, that runtime's licence text, or a licence text that
+#     the archive has,
+#   - when there is an AppImage that no archive and line of that list ask for,
 #   - when an archive has no manifest.
 #
 # For each archive it prints how many components are in it, and with which of
 # those programs it is and without which.
 #
 # Needs jq, tar, and unzip for the archives for Windows.
+# Needs unsquashfs, of squashfs-tools, to look into the AppImages. It does not
+# run them.
 
 set -euo pipefail
 
@@ -36,10 +44,15 @@ say() { echo "check-release.sh: $*" >&2; }
 	say "usage: check-release.sh FILES MANIFEST..."
 	exit 1
 }
+command -v unsquashfs >/dev/null || {
+	say "unsquashfs is not here, which is needed to look into the AppImages: install squashfs-tools"
+	exit 1
+}
 files=$1
 shift
 third_party=$(cd "$(dirname "$0")" && pwd)/../../third_party
 platforms=$third_party/platforms.txt
+appimages=$third_party/appimages.txt
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -49,6 +62,45 @@ failed=0
 missing() {
 	say "$*"
 	failed=1
+}
+
+# offset FILE prints where the ELF file at the front of FILE ends, which is
+# where the files of an AppImage begin: after its section table. The table's
+# place is the number at byte 40, the size of an entry that at byte 58 and the
+# number of entries that at byte 60. od reads them in the order of the machine
+# it runs on, and they are little-endian, as are the machines that run this.
+offset() {
+	local table size count
+	table=$(od -An -tu8 -j40 -N8 "$1") &&
+		size=$(od -An -tu2 -j58 -N2 "$1") &&
+		count=$(od -An -tu2 -j60 -N2 "$1") &&
+		echo $((table + size * count))
+}
+
+# check_appimage APPIMAGE ARCHIVE names what APPIMAGE lacks of what ARCHIVE
+# holds, whose list of files is in $work/inside. It unpacks APPIMAGE, so that
+# it need not run it.
+check_appimage() {
+	local name=${1##*/} start text
+	local doc=usr/share/doc/patcc
+	rm -rf "$work/appdir"
+	if ! start=$(offset "$1") ||
+		! unsquashfs -n -o "$start" -d "$work/appdir" "$1" >/dev/null; then
+		missing "$name cannot be read"
+		return
+	fi
+	if ! tar -xzOf "$2" patcc >"$work/patcc" || ! cmp -s "$work/patcc" "$work/appdir/usr/bin/patcc"; then
+		missing "$name does not hold the patcc of ${2##*/}"
+	fi
+	grep -qxF '## The AppImage runtime' "$work/appdir/$doc/THIRD-PARTY.md" 2>/dev/null ||
+		missing "$name does not say what the AppImage runtime is"
+	{
+		grep '^licenses/.*[^/]$' "$work/inside" || true
+		echo licenses/appimage-runtime.txt
+	} >"$work/texts"
+	while IFS= read -r text; do
+		[ -f "$work/appdir/$doc/$text" ] || missing "$name lacks $doc/$text"
+	done <"$work/texts"
 }
 
 # The programs that are not built for every platform. A source with "inside" is
@@ -91,6 +143,15 @@ for manifest in "$@"; do
 	fi
 	name=${archive##*/}
 	echo "$name" >>"$work/archives"
+	# The AppImage's name has the version of the archive's and the processor's
+	# name of appimages.txt. A platform without a line there gets none.
+	appimage=
+	processor=$(awk -v target="$platform" '$1 == target { print $2 }' "$appimages")
+	if [ -n "$processor" ]; then
+		version=${name#patcc-}
+		appimage=patcc-${version%-"${platform%/*}-${platform#*/}".*}-$processor.AppImage
+		echo "$appimage" >>"$work/archives"
+	fi
 	case $name in
 	*.zip) unzip -Z1 "$archive" ;;
 	*) tar -tzf "$archive" ;;
@@ -121,6 +182,13 @@ for manifest in "$@"; do
 		grep -qxF "$text" "$work/inside" || missing "$name lacks $text"
 	done <"$work/texts"
 	echo "$name: $(grep -c . "$work/ids") components$programs"
+	if [ -z "$appimage" ]; then
+		continue
+	elif [ -f "$files/$appimage" ]; then
+		check_appimage "$files/$appimage" "$archive"
+	else
+		missing "there is no $appimage, which goes with $name"
+	fi
 done
 
 while IFS= read -r platform; do
@@ -131,6 +199,13 @@ while IFS= read -r platform; do
 	grep -qxF "$platform" "$platforms" || missing "patcc is not built for $platform"
 done <"$work/platforms"
 
+# An AppImage that was not asked for has no manifest to be told of.
+for found in "$files"/*.AppImage; do
+	[ -f "$found" ] || continue
+	grep -qxF "${found##*/}" "$work/archives" && continue
+	missing "${found##*/} is an AppImage that no archive and line of appimages.txt ask for"
+	echo "${found##*/}" >>"$work/archives"
+done
 for archive in "$files"/patcc-*; do
 	grep -qxF "${archive##*/}" "$work/archives" || missing "${archive##*/} has no manifest"
 done
