@@ -4,6 +4,7 @@ package cli
 
 import (
 	"os"
+	"os/exec"
 	"runtime"
 	"strconv"
 	"syscall"
@@ -38,4 +39,10 @@ func keepOpenFiles() error {
 		syscall.CloseOnExec(number)
 	}
 	return nil
+}
+
+// ownGroup gives a program a process group of its own, so that a Ctrl-C in
+// patcc's terminal does not reach it.
+func ownGroup(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }

@@ -1,7 +1,8 @@
 // Package testkit holds the stand-ins that tests of several packages share: a
 // pretend Hamlib, a pretend Pat (as a server and as a program), a pretend xara,
-// a set of them packed as patcc carries programs, and the options of a Service
-// that reaches only these. It is imported by tests only, and by cmd/standin.
+// a pretend xdg-open, a set of them packed as patcc carries programs, and the
+// options of a Service that reaches only these. It is imported by tests only,
+// and by cmd/standin.
 //
 // The pretend Hamlib is the test binary itself, run under the names of Hamlib's
 // programs, so a package that uses it calls Main from its TestMain, or StandIn
@@ -17,9 +18,12 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +38,13 @@ const (
 	RigNoPTT  = "noptt"  // as RigOK, but it refuses to key the radio and to unkey it
 )
 
+// The ways in which the stand-in xdg-open behaves.
+const (
+	BrowserOpens = "opens" // it ends at once, and all is well
+	BrowserFails = "fails" // it finds no browser
+	BrowserStays = "stays" // it does not end, as when it becomes the browser
+)
+
 const (
 	envMode   = "PATCC_TESTKIT_MODE"
 	envModels = "PATCC_TESTKIT_MODELS" // lines that rigctl lists as well
@@ -46,18 +57,23 @@ const (
 const notesName = "testkit.json"
 
 type notes struct {
-	Runs     string   // file to which rigctld adds its arguments when run, and pat its XDG variables
-	Commands string   // file to which rigctld adds each command it gets, and xara each question
+	Runs     string   // file to which rigctld and xdg-open add their arguments when run, and pat its XDG variables
+	Commands string   // file to which rigctld adds each command it gets, xara each question, pat each start and xdg-open its process id
 	Version  string   // what rigctld says after "Hamlib", and pat after "Pat v"
 	Models   []string // lines that rigctl lists as well
 	Broken   string   // what rigctl says before it fails; "" to list its models
 	Trial    bool     // of a trial run: rigctld and xara serve for hours, not for a minute
 	Xara     XaraOptions
+	Browser  string // how xdg-open behaves
 }
 
 // besideNotes are the notes in the folder of the program that runs.
 func besideNotes() (n notes, ok bool) {
-	data, err := os.ReadFile(filepath.Join(filepath.Dir(os.Args[0]), notesName))
+	program := os.Args[0]
+	if path, err := exec.LookPath(program); err == nil { // it was started by its bare name
+		program = path
+	}
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(program), notesName))
 	if err != nil {
 		return n, false
 	}
@@ -113,8 +129,18 @@ func standInAs() {
 		rigctld(n)
 		os.Exit(0)
 	case "pat":
+		if len(os.Args) > 1 && os.Args[1] == "http" && n.Commands != "" {
+			interrupted := make(chan os.Signal, 1)
+			signal.Notify(interrupted, os.Interrupt)
+			addLine(n.Commands, strings.Join(os.Args[1:], " "))
+			select {
+			case <-interrupted:
+			case <-time.After(time.Minute): // never outlive a test run that was killed
+			}
+			os.Exit(0)
+		}
 		if !slices.Equal(os.Args[1:], []string{"version"}) {
-			fmt.Fprintln(os.Stderr, "the stand-in for pat only knows \"version\"")
+			fmt.Fprintln(os.Stderr, "this stand-in for pat only knows \"version\"")
 			os.Exit(2)
 		}
 		for _, name := range xdgVariables {
@@ -124,6 +150,17 @@ func standInAs() {
 		os.Exit(0)
 	case "xara":
 		standInXara(n)
+		os.Exit(0)
+	case "xdg-open":
+		addLine(n.Commands, strconv.Itoa(os.Getpid()))
+		addLine(n.Runs, strings.Join(os.Args[1:], " "))
+		fmt.Println("stub: this goes nowhere")
+		switch n.Browser {
+		case BrowserFails:
+			os.Exit(3)
+		case BrowserStays:
+			time.Sleep(time.Minute) // never outlive a test run that was killed
+		}
 		os.Exit(0)
 	}
 }
@@ -289,8 +326,8 @@ func (h Hamlib) Runs(t testing.TB) []string { return readLines(t, h.notes.Runs) 
 // Commands are the commands the stand-ins for rigctld have got.
 func (h Hamlib) Commands(t testing.TB) []string { return readLines(t, h.notes.Commands) }
 
-// PatProgram is a folder with a stand-in for the program pat that answers
-// "pat version" and nothing else.
+// PatProgram is a folder with a stand-in for the program pat. It answers "pat
+// version", and as "pat http" it serves nothing and waits to be interrupted.
 type PatProgram struct {
 	Dir   string
 	notes notes
@@ -299,7 +336,9 @@ type PatProgram struct {
 // NewPatProgram makes a pat that names itself "Pat v" and then version.
 func NewPatProgram(t testing.TB, version string) PatProgram {
 	t.Helper()
-	p := PatProgram{Dir: t.TempDir(), notes: notes{Runs: filepath.Join(t.TempDir(), "runs"), Version: version}}
+	dir := t.TempDir()
+	p := PatProgram{Dir: t.TempDir(), notes: notes{Runs: filepath.Join(dir, "runs"),
+		Commands: filepath.Join(dir, "starts"), Version: version}}
 	standIn(t, p.Dir, "pat")
 	Hamlib{Dir: p.Dir, notes: p.notes}.writeNotes(t)
 	return p
@@ -308,6 +347,56 @@ func NewPatProgram(t testing.TB, version string) PatProgram {
 // Env is what each "pat version" was given of the XDG variables, a line
 // "NAME=value" for each.
 func (p PatProgram) Env(t testing.TB) []string { return readLines(t, p.notes.Runs) }
+
+// Path is the stand-in program.
+func (p PatProgram) Path() string { return programPath(p.Dir, "pat") }
+
+// Starts are the arguments of each start as a service.
+func (p PatProgram) Starts(t testing.TB) []string { return readLines(t, p.notes.Commands) }
+
+// Browser is a folder with a stand-in for the program xdg-open, which opens no
+// browser.
+type Browser struct {
+	Dir   string
+	notes notes
+}
+
+// NewBrowser makes an xdg-open that behaves as mode says.
+func NewBrowser(t testing.TB, mode string) Browser {
+	t.Helper()
+	dir := t.TempDir()
+	b := Browser{Dir: t.TempDir(), notes: notes{Runs: filepath.Join(dir, "runs"),
+		Commands: filepath.Join(dir, "pids"), Browser: mode}}
+	standIn(t, b.Dir, "xdg-open")
+	Hamlib{Dir: b.Dir, notes: b.notes}.writeNotes(t)
+	return b
+}
+
+// Opened are the arguments of each run: the addresses that were opened.
+func (b Browser) Opened(t testing.TB) []string { return readLines(t, b.notes.Runs) }
+
+// PIDs are the process ids of the runs.
+func (b Browser) PIDs(t testing.TB) []string { return readLines(t, b.notes.Commands) }
+
+// IsStandIn says whether the program at path is one of the stand-ins.
+func IsStandIn(path string) bool {
+	if _, err := os.Stat(filepath.Join(filepath.Dir(path), notesName)); err != nil {
+		return false
+	}
+	if runtime.GOOS == "windows" { // there it is a copy
+		return true
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	program, err := os.Stat(self)
+	if err != nil {
+		return false
+	}
+	found, err := os.Stat(path)
+	return err == nil && os.SameFile(program, found)
+}
 
 // Carried packs a set of carried programs and opens it: the files of dirs[i],
 // all of them, are those of components[i], and "" gives a component none.
@@ -348,10 +437,7 @@ func standIn(t testing.TB, dir, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	path := filepath.Join(dir, name)
+	path := programPath(dir, name)
 	// On Windows a program started through a link runs under the name of the
 	// file linked to, and there patcc knows a leftover only by its name.
 	if runtime.GOOS != "windows" && os.Symlink(self, path) == nil {
@@ -364,4 +450,12 @@ func standIn(t testing.TB, dir, name string) {
 	if err := os.WriteFile(path, data, 0o755); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// programPath is the file of a program in dir.
+func programPath(dir, name string) string {
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(dir, name)
 }

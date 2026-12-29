@@ -143,6 +143,11 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // dispatch is Main in the surroundings that env gives.
 func dispatch(env *Env, args []string) int {
 	if len(args) == 0 {
+		// A double-click on an AppImage gives no words. That its file is gone
+		// does not keep patcc from serving.
+		if _, inside, _ := ownAppImage(); inside {
+			return runDesktop(env)
+		}
 		args = []string{"help"}
 	}
 	if run, ok := hidden[args[0]]; ok {

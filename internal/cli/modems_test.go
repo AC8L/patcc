@@ -346,7 +346,7 @@ func TestEntryText(t *testing.T) {
 func TestSettingsModemOptions(t *testing.T) {
 	// testkit.Start wants the addresses of the listeners set, so they go after it.
 	var started atomic.Bool
-	s, svc := serve(t, func(o *service.Options) {
+	s, svc := serveWith(t, func(o *service.Options) {
 		with, without := o.Env, *o
 		withoutEnv("PATCC_XARA_BIN", "PATCC_XARA_HF_ADDR", "PATCC_XARA_FM_ADDR", "PATCC_FIRST_MODEM_PORT")(&without)
 		o.Env = func(name string) string {
@@ -385,7 +385,7 @@ func TestSettingsModemOptions(t *testing.T) {
 }
 
 func TestSettingsShowModemVariables(t *testing.T) {
-	s, _ := serve(t, nil) // its variables hold the addresses of the listeners
+	s, _ := serveWith(t, nil) // its variables hold the addresses of the listeners
 	contains(t, s.ok("settings"), "from PATCC_XARA_HF_ADDR", "from PATCC_XARA_FM_ADDR", "from PATCC_FIRST_MODEM_PORT")
 }
 

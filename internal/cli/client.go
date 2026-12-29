@@ -129,14 +129,20 @@ func (c *cmdline) connect() (client, int, bool) {
 	if err != nil {
 		return client{}, c.usage("%v", err), false
 	}
+	return newClient(addr, base, answerTimeout), exitDone, true
+}
+
+// newClient makes the client for the service at addr, which has the URL base. An
+// answer may take as long as limit.
+func newClient(addr, base string, limit time.Duration) client {
 	return client{addr: addr, base: base, http: &http.Client{
-		Timeout: answerTimeout,
+		Timeout: limit,
 		// No proxy: patcc is on this machine or its network.
 		Transport: &http.Transport{DialContext: (&net.Dialer{Timeout: dialTimeout}).DialContext},
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse // patcc sends none
 		},
-	}}, exitDone, true
+	}}
 }
 
 // errNotRunning means that no connection to the service can be made.
