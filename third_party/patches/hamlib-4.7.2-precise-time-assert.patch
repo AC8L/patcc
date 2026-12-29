@@ -1,0 +1,24 @@
+A commit of Hamlib itself, made after release 4.7.2. build.sh applies it to that
+release for Windows on Arm only: the compiler there stops at the call of assert()
+that the release does not declare. A release that has the commit needs no patch.
+
+Commit:  2b5608a0a038dee3049206f40b1e4d30c6023680
+Author:  KJ5HST, 2026-10-22
+Subject: precise_time: include assert.h for the Windows branch
+From:    https://github.com/Hamlib/Hamlib/commit/2b5608a0a038dee3049206f40b1e4d30c6023680
+
+It is under Hamlib's licence for that file, the GNU General Public License,
+version 3 or any later version.
+
+diff --git a/lib/precise_time.c b/lib/precise_time.c
+index 5cc2c4d495..5896fa03c4 100644
+--- a/lib/precise_time.c
++++ b/lib/precise_time.c
+@@ -88,6 +88,7 @@ double monotonic_seconds()
+ // On Windows, use QueryPerformanceCounter and QueryPerformanceFrequency.
+ 
+ #include <windows.h>
++#include <assert.h>
+ 
+ static double PCFreq = 0.0;
+ 

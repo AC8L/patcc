@@ -3,13 +3,14 @@
 #
 # Usage: LIBUSB=DIR build-hamlib.sh SRC TARGET OUT
 #
-# SRC is a Hamlib release or a checkout, as fetch.sh leaves it. Hamlib is
-# built inside it: no file of the source is changed, but the build adds its
-# own. TARGET is the platform, and this must run on the build system for it.
+# SRC is a Hamlib release or a checkout, as fetch.sh leaves it, with the patches
+# that the list has for TARGET, which build.sh applies. Hamlib is built inside
+# it: no file of it is changed here, but the build adds its own. TARGET is the
+# platform, and this must run on the build system for it.
 # LIBUSB is the folder where build.sh has installed a static libusb. OUT gets
 # the two programs, without their debugging information.
 #
-# Hamlib is built as it was released, with these differences: its library
+# Hamlib is built as it is in SRC, with these differences: its library
 # and libusb are linked into each program, and there is no line editing and
 # no C++ binding. On Linux the WiNRADiO receivers are left out. For Windows
 # the compiler's runtime is linked in too, so that each program is one file.
@@ -73,7 +74,7 @@ windows/*)
 	# port. Newer versions of the linker have all three on by default, that of
 	# Debian 11 has none.
 	link="LDFLAGS=-all-static -Wl,--dynamicbase -Wl,--nxcompat"
-	if [ "$target" = windows/amd64 ]; then
+	if [ "$target" != windows/386 ]; then
 		link="$link -Wl,--high-entropy-va"
 	fi
 	;;

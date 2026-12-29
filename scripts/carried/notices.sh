@@ -140,7 +140,7 @@ jq -r --rawfile modules "$patcc/modules.txt" --slurpfile list "$list" '
 	"with a part under GPL-3.0-or-later goes out, as a whole, under the GPL version 3.",
 	"",
 	"A release of patcc holds no copies of the sources of these programs. For each component, the line Source gives the",
-	"address of exactly the source that it was built from.",
+	"address of exactly the source that it was built from, with the changes that its Note names.",
 	($all[] | select(.inside == null) | . as $program
 		| "",
 		"## \(.name) \(.version)",

@@ -80,10 +80,10 @@ lists no sound devices. Run it on a built patcc on the system it was built for.
 
 **What a full build carries** is in `third_party/components.json`: each source with its exact version, its licence
 and its address, pinned by SHA-256 (an archive) or by commit (git). `third_party/licenses/ID.txt` is the licence text
-of each. Hamlib and Pat are built as they are, without patches. XARA, which comes with two more files, its vendor
-archive of crates and a patch, is the one program that is built with a patch. `scripts/carried/rust.json` pins the
-Rust that builds it. The scripts are in `scripts/carried/`, and the comment at the top of each says how it is used
-and how it fails:
+of each. Hamlib and Pat are built as they are, but for one line of Hamlib's own later commit in Hamlib 4.7.2 for
+Windows on Arm, from `third_party/patches/`. XARA, which comes with two more files, its vendor archive of crates and
+a patch, is built with that patch. `scripts/carried/rust.json` pins the Rust that builds it. The scripts are in
+`scripts/carried/`, and the comment at the top of each says how it is used and how it fails:
 
 | Script | What it does |
 | --- | --- |
@@ -117,11 +117,13 @@ workflow's.
 - the archive keys of Debian and of Raspbian, with which apt checks each package
 - go.dev, for the sums in `scripts/carried/go.json`, and for the Go that `actions/setup-go` fetches for patcc
 - the release page of go-legacy-win7, for the sum of that toolchain, which has no signature
+- the release page of llvm-mingw, for the sum of that compiler, which has no signature: parts of it are in the
+  Hamlibs for Windows on Arm
 - rust-lang.org, for the sums in `scripts/carried/rust.json`: the Rust that builds XARA, whose standard library
   becomes a part of it
 - the release pages of `AppImage/appimagetool` and `AppImage/type2-runtime`, for the three sums of the tool that
-  makes the AppImages and of the runtime for each processor. The runtime is the first thing in a release's file
-  that patcc's build did not build: it is the program at the front of each AppImage
+  makes the AppImages and of the runtime for each processor. patcc's build did not build the runtime either: it is
+  the program at the front of each AppImage
 
 **To raise a version in the list:**
 
@@ -138,6 +140,10 @@ workflow's.
    makes the tag. Never move a tag that is there.
 4. When a Hamlib release has model 2060 itself, `patcc carried-check` fails, because the second Hamlib is then no
    longer needed. Take it out on purpose, from the list and from the scripts.
+   When a Hamlib release has the commit of a file in `third_party/patches/`, remove the source's `patches` entry
+   from `third_party/components.json`, that file, and `hamlib` from the sources that `TestEveryPatchIsHere` in
+   `third_party/components_test.go` expects to have patches. Then take the patch out of the sentences that name it,
+   in this file, `README.md` and `scripts/release-notes.md`, whose test looks for it.
 5. Go is named in three places that must agree: the workflow, `scripts/carried/go.json` and `go-legacy-win7` in the
    list. `go test ./third_party` compares them.
 6. For XARA, the three SHA-256 sums and the one commit of Link705 in its addresses change together. The patch is for
@@ -152,11 +158,15 @@ workflow's.
    downloaded archive: all three must agree.
 8. A push to a working branch builds none of this. Run the workflow by hand on the branch before it is merged, with
    `trial_release` ticked to see the release's files too.
-9. appimagetool and the AppImage runtime have the entries `appimagetool` and `appimage-runtime` in the list; the
-   runtime for 64-bit Arm is under its `with`. Change `version`, `archive` and `sha256`, for the runtime both
-   processors' at once. Bring `third_party/licenses/appimagetool.txt` and `appimage-runtime.txt` up to date by
-   hand: nothing compares them with the sources. `scripts/appdir.sh` names by hand what is linked into the runtime,
-   with the versions of libfuse and squashfuse, and the address of libfuse's source; change those too.
+9. For llvm-mingw, `version`, `archive` and `sha256` change together. The release has no file of sums: take the
+   SHA-256 that GitHub shows for the file, and compare it with that of the downloaded archive. Keep to the `ucrt`
+   archive for x86-64 Linux. `build.sh` compares the licence text with the archive; read what is new in it. The
+   Debian that the workflow names for Windows on Arm must be new enough for the compiler's own programs.
+10. appimagetool and the AppImage runtime have the entries `appimagetool` and `appimage-runtime` in the list; the
+    runtime for 64-bit Arm is under its `with`. Change `version`, `archive` and `sha256`, for the runtime both
+    processors' at once. Bring `third_party/licenses/appimagetool.txt` and `appimage-runtime.txt` up to date by
+    hand: nothing compares them with the sources. `scripts/appdir.sh` names by hand what is linked into the runtime,
+    with the versions of libfuse and squashfuse, and the address of libfuse's source; change those too.
 
 ## Builds and releases
 
@@ -171,12 +181,14 @@ The workflow `.github/workflows/ci.yml` builds on GitHub. `scripts/ci-mode.sh` c
 | Pull request to `main` from another branch, or from a fork | Full draft build; nothing if it is documentation only |
 | Run by hand (`workflow_dispatch`) | Full draft build |
 
-The full build has these jobs. `carried`, `build` and `check` run once for each of seven systems:
+The full build has these jobs. `carried`, `build` and `check` run once for each of eight systems:
 
-- `test`: the tests on macOS, Linux and Windows
-- `carried`: builds the third-party programs, or takes them from the cache while the list, the licence texts and
-  `scripts/carried/` are unchanged. When it builds XARA it runs XARA's own tests, on the systems whose build machine
-  can run the program: Linux x86-64, Raspberry Pi 64-bit and macOS on Apple silicon
+- `test`: the tests on macOS, Linux, Windows and Windows on Arm, there with the Hamlib project's x86-64 Hamlib
+  under Windows' emulation
+- `carried`: builds the third-party programs, or takes them from the cache while the list, the licence texts, the
+  patches and `scripts/carried/` are unchanged. It builds for Windows on Arm in a Debian 13 with llvm-mingw, and for
+  Linux and the rest of Windows in Debian 11. When it builds XARA it runs XARA's own tests, on the systems whose
+  build machine can run the program: Linux x86-64, Raspberry Pi 64-bit and macOS on Apple silicon
 - `build`: places the carried programs inside patcc, and packs the archive with `THIRD-PARTY.md` and `licenses/`.
   For a platform of `third_party/appimages.txt` it then makes the AppImage from the same folder
 - `check`: runs the carried programs from the packed archive with `patcc carried-check`, and `needs.sh` on each. On
@@ -316,5 +328,5 @@ screenshot in each, and fix any differences in layout, fonts, or spacing before 
 
 - The service starts with `patcc http`, as Pat starts with `pat http`; `--with-pat` also starts Pat.
 - Settings from the environment use the prefix `PATCC_`.
-- Platforms: macOS, and Linux including Raspberry Pi OS down to the Pi Zero 2 W. Windows builds, and the
-  automated tests are set up to run there, but it has not been tried by hand.
+- Platforms: macOS, and Linux including Raspberry Pi OS down to the Pi Zero 2 W. Windows builds for x86-64, 32-bit
+  and Arm, and the automated tests are set up to run there, but it has not been tried by hand.

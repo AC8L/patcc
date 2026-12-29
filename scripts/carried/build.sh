@@ -23,10 +23,17 @@
 #
 # The workflow names the image by its digest, so that it is always the same.
 #
-# For Windows it is the same Debian, on either machine, but for windows/386 on
-# an x86-64 one only (build-pat.sh): its MinGW-w64 compiler builds the Hamlibs,
-# and Go builds Pat. The Hamlib project builds its own releases for Windows with
-# the same kind of compiler, of a newer Debian.
+# For windows/amd64 and windows/386 it is the same Debian, on either machine, but
+# for windows/386 on an x86-64 one only (build-pat.sh): its MinGW-w64 compiler
+# builds the Hamlibs, and Go builds Pat. The Hamlib project builds its own
+# releases for Windows with the same kind of compiler, of a newer Debian.
+#
+# For windows/arm64 it is Debian 13 on an x86-64 machine: llvm-mingw, a compiler
+# of the list that prepare.sh fetches, builds the Hamlibs, and Go builds Pat:
+#
+#   docker run --rm --platform linux/amd64 \
+#       -v "$PWD:/patcc:ro" -v "$PWD/dist/carried:/out" debian:13 bash -c \
+#       'cd /patcc/scripts/carried && bash prepare.sh windows/arm64 && bash build.sh windows/arm64 /out'
 #
 # For macOS that is a Mac with Apple silicon, for both targets: Apple's
 # compiler builds for the other processor as well. prepare.sh installs the
@@ -51,9 +58,12 @@
 # what Rust's standard library holds (build-xara.sh).
 # All else happens in a temporary folder, which is removed.
 #
+# A Hamlib is built as it was released, but for the patches that the list has
+# for it and for TARGET. The note of each is in the manifest then.
+#
 # It fails on a TARGET it cannot build for, when a text of
-# third_party/licenses/ is not the one in the source that was fetched, and when
-# any step fails; nothing is put into OUT then.
+# third_party/licenses/ is not the one in the source that was fetched, when a
+# patch does not fit, and when any step fails; nothing is put into OUT then.
 
 set -euo pipefail
 
@@ -133,6 +143,12 @@ programs=$(printf '%s\n' $hamlibs $pat $xara | paste -s -d ' ' -)
 # source that it is for (kept.sh); modules.sh does so for go-legacy-win7.
 texts=$here/../../third_party/licenses
 
+# llvm-mingw came ready built, so its text is compared with the folder of the
+# compiler that is in use.
+if [ -n "$hamlibs" ] && [ "$target" = windows/arm64 ]; then
+	bash "$here/kept.sh" "$texts/llvm-mingw.txt" "$(dirname "$(dirname "$(readlink -f "$(command -v "${tools}gcc")")")")"
+fi
+
 # libusb without udev, which would be one more library to load: it then
 # hears of USB devices from the kernel itself.
 if [ -n "$hamlibs" ]; then
@@ -148,6 +164,17 @@ fi
 for id in $hamlibs; do
 	bash "$here/fetch.sh" "$id" "$work/src/$id"
 	bash "$here/kept.sh" "$texts/$id.txt" "$work/src/$id"
+	jq -r --arg id "$id" --arg target "$target" '
+		.sources[] | select(.id == $id) | .patches[]? | select(.platforms | index($target)) | .file' "$list" |
+		tr -d '\r' >"$work/patches"
+	while IFS= read -r file; do
+		[ -f "$here/../../$file" ] || die "$file is not there"
+		# -N: a change that is there already is an error and not a question.
+		# -F 0: the lines around a change must be the source's own. GNU patch
+		# would otherwise put a change in beside lines that differ.
+		(cd "$work/src/$id" && patch -p1 -s -N -F 0) <"$here/../../$file" ||
+			die "$file does not fit the source of $id; a newer release may have the change already"
+	done <"$work/patches"
 	LIBUSB=$work/libusb bash "$here/build-hamlib.sh" "$work/src/$id" "$target" "$work/out/$id"
 done
 
@@ -186,11 +213,12 @@ fi
 # package that they come from is a component of each program that a C compiler
 # made, and Debian's copyright file for it, which holds all the texts, is the
 # licence text. GCC's own part, libgcc, needs no notice: its licence has an
-# exception for programs that were compiled with it.
+# exception for programs that were compiled with it. For windows/arm64 the
+# runtime is that of llvm-mingw, which is a source of the list like the others.
 runtime=
 runtime_version=
 case $target in
-windows/*)
+windows/amd64 | windows/386)
 	for library in libmingw32.a libmingwex.a libmsvcrt.a libpthread.a; do
 		# $cc is several words.
 		# shellcheck disable=SC2086
@@ -224,8 +252,10 @@ jq --rawfile modules "$modules" --rawfile crates "$crates" --arg target "$target
 		licence,
 		source: (.archive // "\(.git)/tree/\(.commit)"),
 		inside: $inside,
-		built_by: $built_by,
-		note,
+		built_by: (.built_by // $built_by),
+		# The note of the source, and of each patch that it was built with.
+		note: ([.note, (.patches[]? | select(.platforms | index($target)) | .note)]
+			| map(values) | if . == [] then null else join("; ") end),
 		models
 	} | with_entries(select(.value != null));
 	def parts($lines; $inside):

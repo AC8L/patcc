@@ -10,10 +10,10 @@
 # Pi OS 11), when a program for linux/arm is not for ARMv6 with hardware
 # floating point, or is for a later floating point than VFPv2 or for NEON, when
 # a macOS program needs a newer macOS than 12, when a program for windows/amd64
-# needs a newer Windows than 10 and one for windows/386 a newer one than 7, when
-# a Windows program lacks one of the protections that are named at the end of
-# check_windows, and when FILE is not a program for TARGET. A file for several
-# processors is not one.
+# or windows/arm64 needs a newer Windows than 10 and one for windows/386 a newer
+# one than 7, when a Windows program lacks one of the protections that are named
+# at the end of check_windows, and when FILE is not a program for TARGET. A file
+# for several processors is not one.
 # It exits 2 for a TARGET that it does not know.
 #
 # COMPONENT is the id of the carried program that FILE belongs to. It counts for
@@ -115,20 +115,26 @@ check_mac() {
 	exit "$failed"
 }
 
-# check_windows PROCESSOR FORMAT MAJOR MINOR [LISTS] does all of it for Windows
-# and ends the script. The first two are the numbers that a program for TARGET has for
-# its processor and for its form, 32-bit or 64-bit; the others are the version
-# of the oldest Windows that it must start on. LISTS is the folder with what
-# that Windows has, for a 32-bit program only. The places of all that is read
-# here are in Microsoft's "PE Format".
+# check_windows PROCESSOR FORMAT MAJOR MINOR C_LIBRARY [LISTS] does all of it
+# for Windows and ends the script. The first two are the numbers that a program
+# for TARGET has for its processor and for its form, 32-bit or 64-bit; the next
+# two are the version of the oldest Windows that it must start on. C_LIBRARY is
+# the file names of the C library that the program may load, separated by
+# spaces. LISTS is the folder with what that Windows has, for a 32-bit program
+# only. The places of all that is read here are in Microsoft's "PE Format".
 check_windows() {
 	# Each is a part of every Windows 10. For the first three, the page of each
 	# function in Microsoft's reference (learn.microsoft.com/windows/win32/api)
-	# names the library and the first Windows that has it. msvcrt.dll is the C
-	# library that comes with every Windows (msys2.org/docs/environments).
+	# names the library and the first Windows that has it. The C library differs
+	# with the target. msvcrt.dll is the one that comes with every Windows
+	# (msys2.org/docs/environments). The Universal C Runtime is a part of Windows
+	# 10 and later
+	# (https://learn.microsoft.com/en-us/cpp/windows/universal-crt-deployment),
+	# and a program loads it by the names api-ms-win-crt-*, those that are in
+	# llvm-mingw's libucrt.a.
 	# In small letters: Windows does not tell them from capital ones.
-	allowed="kernel32.dll ws2_32.dll iphlpapi.dll msvcrt.dll"
-	lists=${5-}
+	allowed="kernel32.dll ws2_32.dll iphlpapi.dll $5"
+	lists=${6-}
 	if [ -n "$lists" ]; then
 		allowed=
 		for list in "$lists"/*.txt; do
@@ -365,8 +371,16 @@ linux/arm)
 	;;
 darwin/arm64) check_mac arm64 ;;
 darwin/amd64) check_mac x86_64 ;;
-windows/amd64) check_windows 34404 523 10 0 ;;
-windows/386) check_windows 332 267 6 1 "$(dirname "$0")/windows7" ;;
+windows/amd64) check_windows 34404 523 10 0 msvcrt.dll ;;
+windows/arm64)
+	runtime=
+	for part in conio convert environment filesystem heap locale math multibyte \
+		private process runtime stdio string time utility; do
+		runtime="$runtime api-ms-win-crt-$part-l1-1-0.dll"
+	done
+	check_windows 43620 523 10 0 "$runtime"
+	;;
+windows/386) check_windows 332 267 6 1 msvcrt.dll "$(dirname "$0")/windows7" ;;
 *) die 2 "does not know the target $target" ;;
 esac
 # XARA plays and records through ALSA's library, which the operator installs

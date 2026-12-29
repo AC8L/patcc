@@ -62,10 +62,11 @@ chmod +x "$tmp/bin/go" "$tmp/docker/docker"
 ln -s "$(command -v tr)" "$tmp/bin/tr"
 
 # A folder like the repository, with a payload that somebody left.
-mkdir -p "$tmp/top/third_party/licenses" "$tmp/top/scripts/carried" "$tmp/top/internal/carried/payload/files"
+mkdir -p "$tmp/top/third_party/licenses" "$tmp/top/third_party/patches" "$tmp/top/scripts/carried" "$tmp/top/internal/carried/payload/files"
 cp "$here/../make.bash" "$tmp/top/"
 echo '{}' >"$tmp/top/third_party/components.json"
 echo text >"$tmp/top/third_party/licenses/a.txt"
+echo patch >"$tmp/top/third_party/patches/a.patch"
 # For macOS make.bash runs these two itself. The second leaves a manifest in
 # the folder that is its last argument.
 cat >"$tmp/top/scripts/carried/prepare.sh" <<'PREPARE'
@@ -156,6 +157,17 @@ echo "# changed" >>"$tmp/top/scripts/carried/build.sh"
 if make linux/arm64 docker && logged docker; then
 	ok "a changed script builds the programs again"
 else bad "a changed script"; fi
+
+echo changed >>"$tmp/top/third_party/patches/a.patch"
+if make linux/arm64 docker && logged docker; then
+	ok "a changed patch builds the programs again"
+else bad "a changed patch"; fi
+
+# Git keeps no empty folder, so the folder is gone once no patch is left.
+rm -r "$tmp/top/third_party/patches"
+if make linux/arm64 docker && logged docker && make linux/arm64 docker && ! logged docker && said "built already"; then
+	ok "without a folder of patches it builds, and keeps what it built"
+else bad "without a folder of patches"; fi
 
 if make linux/arm64 docker --without-pat && logged " make.bash linux/arm64 --without-pat" &&
 	logged "$built-without-pat:/out" && said "carries Hamlib and XARA, and uses the Pat that is installed"; then

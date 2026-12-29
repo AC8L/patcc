@@ -122,8 +122,8 @@ that patcc carries, it needs more:
   `pkgconf` from Homebrew. `make.bash` names those that are missing and installs nothing.
 - Linux on x86-64 or 64-bit Arm, a Raspberry Pi with a 64-bit system included: Docker. The programs are built in
   a container of Debian 11, so that they run on older systems too.
-- Elsewhere they cannot be built this way: on Windows, on a Mac with an Intel processor and on a 32-bit
-  Raspberry Pi OS. Take the archive of a release there, or build a patcc that carries nothing.
+- Elsewhere they cannot be built this way: on Windows, whatever its processor, on a Mac with an Intel processor
+  and on a 32-bit Raspberry Pi OS. Take the archive of a release there, or build a patcc that carries nothing.
 
 No Rust has to be installed for XARA: the build fetches its own, about 200 MB, into a folder that it removes. On
 Linux the built patcc needs the system's ALSA library, libasound, to pass its check: the package `libasound2`, or

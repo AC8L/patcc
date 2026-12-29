@@ -237,6 +237,43 @@ if [ -n "$windows" ]; then
 	for ((place = 8; place < size; place += 2)); do put "$tmp/padded.exe" $((first + place)) 0; done
 	expect 1 "cannot be loaded at another address" "$tmp/padded.exe" windows/amd64 "a program whose table names no address fails"
 
+	# Windows on Arm. needs.sh knows the processor of a program by one number
+	# in the file, so an x86-64 program with Arm64's number written over its own
+	# stands in for one, and no compiler for Arm is needed.
+	# as_arm NAME makes arm-NAME from NAME so.
+	as_arm() {
+		cp "$tmp/$1" "$tmp/arm-$1"
+		put "$tmp/arm-$1" $(($(number "$tmp/$1" 4 60) + 4)) 43620
+	}
+	# Two programs that need a C library: that of Windows 10 and later, and the
+	# older one that every Windows has.
+	library api-ms-win-crt-heap-l1-1-0.dll heap_call
+	library msvcrt.dll old_call
+	universal='__declspec(dllimport) int heap_call(void); int start(void);
+		int (*volatile address)(void) = start; int start(void) { return address != start || heap_call(); }'
+	older='__declspec(dllimport) int old_call(void); int start(void);
+		int (*volatile address)(void) = start; int start(void) { return address != start || old_call(); }'
+	# The options are several words.
+	# shellcheck disable=SC2086
+	{
+		build_windows "$windows" universal.exe "$universal" $movable $anywhere -Wl,-e,start "$tmp/lib/api-ms-win-crt-heap-l1-1-0.dll.a"
+		build_windows "$windows" older.exe "$older" $movable $anywhere -Wl,-e,start "$tmp/lib/msvcrt.dll.a"
+	}
+	for name in plain universal older newer fixed data low tableless; do as_arm "$name.exe"; done
+	expect 0 KERNEL32.dll "$tmp/arm-plain.exe" windows/arm64 "a program for Windows on Arm that needs only Windows passes"
+	expect 0 api-ms-win-crt-heap-l1-1-0.dll "$tmp/arm-universal.exe" windows/arm64 "a program for Arm that needs the C library of Windows 10 passes"
+	expect 1 "needs msvcrt.dll" "$tmp/arm-older.exe" windows/arm64 "a program for Arm that needs the older C library fails and names it"
+	expect 0 msvcrt.dll "$tmp/older.exe" windows/amd64 "the same program for x86-64 passes"
+	expect 1 "needs api-ms-win-crt-heap-l1-1-0.dll" "$tmp/universal.exe" windows/amd64 "for x86-64 the newer C library fails and is named"
+	expect 1 "not a program for windows/arm64" "$tmp/plain.exe" windows/arm64 "a program for x86-64 is not one for Arm"
+	expect 1 "not a program for windows/amd64" "$tmp/arm-plain.exe" windows/amd64 "a program for Arm is not one for x86-64"
+	expect 1 "not a program for windows/386" "$tmp/arm-plain.exe" windows/386 "a program for Arm is not one for 32-bit Windows"
+	expect 1 "needs Windows 10.1" "$tmp/arm-newer.exe" windows/arm64 "a program for Arm for a newer Windows fails and names it"
+	expect 1 "does not let Windows choose its address" "$tmp/arm-fixed.exe" windows/arm64 "on Arm too, a program without address randomisation fails"
+	expect 1 "NX_COMPAT" "$tmp/arm-data.exe" windows/arm64 "on Arm too, a program that lets data run as code fails"
+	expect 1 "HIGH_ENTROPY_VA" "$tmp/arm-low.exe" windows/arm64 "on Arm too, a program that stays in low addresses fails"
+	expect 1 "cannot be loaded at another address" "$tmp/arm-tableless.exe" windows/arm64 "on Arm too, a program without its table of addresses fails"
+
 	# The 32-bit program is for Windows 7, so the functions that it asks for
 	# count too.
 	# build_small NAME LIBRARY FUNCTION ARGUMENT... compiles a program that asks
