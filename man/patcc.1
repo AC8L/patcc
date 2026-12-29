@@ -159,7 +159,8 @@ the machine starts, by turning lingering on for your user;
 \fB\-\-boot=false\fP turns lingering off. \fB\-\-env\fP gives the service a
 PATCC_ variable or PATH, and may be given more than once; on Windows PATH is
 not used. \fB\-\-user\fP is for an administrator who acts for another user:
-on Linux it goes with \fB\-\-boot\fP alone, and on macOS it is refused.
+on Linux it goes with \fB\-\-boot\fP alone, and on macOS it is
+not offered.
 .TP
 \fIinstall \-\-show\fP
 Show whether the service starts at login, at boot or not at all, and how it is
@@ -168,7 +169,8 @@ started. It changes nothing.
 \fIuninstall\fP [\-\-no\-stop] [\-\-user NAME]
 No longer start the service at login. On macOS and Linux it is stopped now
 too, unless \fB\-\-no\-stop\fP is given. \fB\-\-user\fP is for an
-administrator who acts for another user, on Windows.
+administrator who acts for another user, on Windows. On Linux that user runs
+\fBpatcc uninstall\fP; on macOS it is not offered.
 .TP
 \fIstop\fP [\-\-yes]
 Stop the running service, with every rigctld and the Pat that it started. It

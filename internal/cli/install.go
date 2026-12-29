@@ -18,7 +18,6 @@ import (
 	"github.com/AC8L/patcc/internal/dirs"
 	"github.com/AC8L/patcc/internal/eventlog"
 	"github.com/AC8L/patcc/internal/install"
-	"github.com/spf13/pflag"
 )
 
 // execRunner runs the system's commands.
@@ -140,47 +139,19 @@ func checkAddr(addr, what string) error {
 	return nil
 }
 
-// forUser are the checks of --user, which name gives: "" without it. When it
-// returns false the command ends with code.
-func (c *cmdline) forUser(name string) (code int, ok bool) {
-	switch {
-	case !c.flags.Changed("user"):
+// forUser are the checks of --user, which name gives, for a command that leads
+// to this level. When it returns false the command ends with code.
+func (c *cmdline) forUser(name string, to install.Level) (code int, ok bool) {
+	if !c.flags.Changed("user") {
 		return exitDone, true
-	case name == "":
+	}
+	if name == "" {
 		return c.usage("--user needs the name of a user"), false
-	case goos == "windows" || isRoot(): // Windows itself refuses who may not
-		return exitDone, true
 	}
-	return c.end(fmt.Errorf("only an administrator can do this for another user. The command for that:\n  %s",
-		c.withSudo())), false
-}
-
-// withSudo is this command line for root. Of a variable only the name is in it.
-func (c *cmdline) withSudo() string {
-	exe, err := ownFile()
-	if err != nil {
-		exe = "patcc"
+	if refusal := (install.Machine{GOOS: goos}).AdminRefusal(to); refusal != "" {
+		return c.end(errors.New(refusal)), false
 	}
-	words := []string{"sudo", install.ShellWord(exe), c.name}
-	c.flags.Visit(func(f *pflag.Flag) {
-		option, value := "--"+f.Name, f.Value.String()
-		switch f.Value.Type() {
-		case "bool":
-			if value != "true" {
-				option += "=" + value
-			}
-			words = append(words, option)
-		case "stringArray":
-			all, _ := c.flags.GetStringArray(f.Name)
-			for _, v := range all {
-				name, _, _ := strings.Cut(v, "=")
-				words = append(words, option, install.ShellWord(name+"=VALUE"))
-			}
-		default:
-			words = append(words, option, install.ShellWord(value))
-		}
-	})
-	return strings.Join(words, " ")
+	return exitDone, true
 }
 
 // report prints what was done, and ends the command.
@@ -229,6 +200,9 @@ func runInstall(env *Env, args []string) int {
 	if lingerOnly && (!*boot || c.flags.NFlag() > 2) {
 		return c.usage("on Linux --user goes with --boot alone")
 	}
+	if code, ok := c.forUser(*name, install.Login); !ok {
+		return code
+	}
 
 	exe, err := ownFile()
 	if err == nil {
@@ -237,8 +211,9 @@ func runInstall(env *Env, args []string) int {
 	if err != nil {
 		return c.end(err)
 	}
-	if code, ok := c.forUser(*name); !ok {
-		return code
+	if lingerOnly && !isRoot() {
+		return c.end(fmt.Errorf("only root can do this for another user. The command for that:\n  sudo %s install --boot --user %s",
+			install.ShellWord(exe), install.ShellWord(*name)))
 	}
 	var environment []string
 	for name, value := range given {
@@ -265,6 +240,11 @@ func runInstall(env *Env, args []string) int {
 		fmt.Fprintln(env.Stdout, "Note: the PATH given with --env is not used. Windows gives patcc the user's own at login.")
 	}
 
+	// An administrator's command would leave a file of root's.
+	var log *changeLog
+	if *name == "" {
+		log = c.changeLog(p.Env)
+	}
 	var messages []string
 	if armOnly {
 		messages, err = armed(m, p, *boot)
@@ -280,9 +260,7 @@ func runInstall(env *Env, args []string) int {
 			messages = append(messages, more...)
 		}
 	}
-	if !m.Admin {
-		c.logChange(messages, p.Env)
-	}
+	log.add(messages)
 	return c.report(messages, err)
 }
 
@@ -349,13 +327,17 @@ func runUninstall(env *Env, args []string) int {
 	if _, code, ok := c.parse(args, 0, 0); !ok {
 		return code
 	}
-	if code, ok := c.forUser(*name); !ok {
+	if code, ok := c.forUser(*name, install.Off); !ok {
 		return code
 	}
+	var log *changeLog
+	if *name == "" {
+		log = c.changeLog(nil)
+	}
 	var messages []string
-	var m install.Machine
 	var err error
 	if *noStop || *name != "" || goos == "windows" {
+		var m install.Machine
 		if m, err = machine(*name); err != nil {
 			return c.end(err)
 		}
@@ -373,20 +355,21 @@ func runUninstall(env *Env, args []string) int {
 		}
 		messages, err = install.Uninstall(goos, home, newRunner())
 	}
-	if !m.Admin {
-		c.logChange(messages, nil)
-	}
+	log.add(messages)
 	return c.report(messages, err)
 }
 
-// logChange writes what the command changed to patcc.log in the state folder,
-// that of the patcc with these variables. It makes no file: without one, no
-// patcc has run here.
-func (c *cmdline) logChange(messages, variables []string) {
-	changes := changed(messages)
-	if len(changes) == 0 {
-		return
-	}
+// changeLog is patcc.log for the line about what a command changed.
+type changeLog struct {
+	c      *cmdline
+	file   string
+	before install.Level // "" when it cannot be read
+}
+
+// changeLog is asked for before the change. It is that of the state folder of
+// the patcc with these variables, and nil without a patcc.log there: the
+// command makes no file.
+func (c *cmdline) changeLog(variables []string) *changeLog {
 	state, err := dirs.State(func(name string) string {
 		for _, v := range variables {
 			if value, ok := strings.CutPrefix(v, name+"="); ok {
@@ -396,25 +379,46 @@ func (c *cmdline) logChange(messages, variables []string) {
 		return c.env.Getenv(name)
 	})
 	if err != nil {
-		return
+		return nil
 	}
 	file := filepath.Join(state, eventlog.FileName)
 	if _, err := os.Stat(file); err != nil {
+		return nil
+	}
+	return &changeLog{c: c, file: file, before: levelNow()}
+}
+
+// levelNow is the level that the system has, or "" when it cannot be read.
+func levelNow() install.Level {
+	if m, err := machine(""); err == nil {
+		if status, err := m.Read(); err == nil {
+			return status.Level
+		}
+	}
+	return ""
+}
+
+// add writes what these messages say was changed. What was off and stays off is
+// no change of when patcc starts.
+func (l *changeLog) add(messages []string) {
+	changes := changed(messages)
+	if l == nil || len(changes) == 0 {
 		return
 	}
 	// The system knows better than the options: lingering may have been on before.
-	level := "not known"
-	if m, err := machine(""); err == nil {
-		if status, err := m.Read(); err == nil {
-			level = levelWords(status.Level)
-		}
+	now := levelNow()
+	if l.before == install.Off && now == install.Off {
+		return
 	}
-	// A log that is full is left for the running patcc to put aside: this
-	// command makes no file.
-	log, _ := eventlog.Open(eventlog.Options{Path: file, MaxBytes: math.MaxInt64})
-	log.Add("", "start with the computer: now %s, by \"patcc %s\"; %s", level, c.name, strings.Join(changes, "; "))
+	level := "not known"
+	if now != "" {
+		level = levelWords(now)
+	}
+	// A log that is full is left for the running patcc to put aside.
+	log, _ := eventlog.Open(eventlog.Options{Path: l.file, MaxBytes: math.MaxInt64})
+	log.Add("", "start with the computer: now %s, by \"patcc %s\"; %s", level, l.c.name, strings.Join(changes, "; "))
 	if err := log.Close(); err != nil {
-		fmt.Fprintln(c.env.Stderr, "the change could not be written to the log:", err)
+		fmt.Fprintln(l.c.env.Stderr, "the change could not be written to the log:", err)
 	}
 }
 

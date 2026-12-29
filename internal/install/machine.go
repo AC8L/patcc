@@ -145,6 +145,19 @@ func (m Machine) BootRefusal() string {
 	return ""
 }
 
+// AdminRefusal says why an administrator cannot bring another user's patcc to
+// the level to here, or is "".
+func (m Machine) AdminRefusal(to Level) string {
+	switch {
+	case m.GOOS == "darwin" && m.BootRefusal() != "": // that level alone needs an administrator
+		return "Acting for another user is not offered on macOS.\n" + m.BootRefusal()
+	case m.GOOS == "linux" && to == Off:
+		return "On Linux an administrator can only turn lingering on for another user. " +
+			"To switch patcc off, that user runs: patcc uninstall"
+	}
+	return ""
+}
+
 // command is a command line of p's program with these words and then the
 // options of p.
 func (p Params) command(words ...string) string {

@@ -530,23 +530,42 @@ func TestInstallBootFalse(t *testing.T) {
 }
 
 func TestInstallUserNeedsRoot(t *testing.T) {
+	m := answering(t, "linux")
+	c, out, errOut := run("install", "--user", "ham", "--boot")
+	if c != 1 || out != "" || !strings.Contains(errOut, "sudo "+install.ShellWord(m.exe)+" install --boot --user ham\n") {
+		t.Errorf("code %d, out %q, err %q", c, out, errOut)
+	}
+	m.nothingDone(t)
+}
+
+// Where an administrator can do nothing for another user, that is said at once,
+// and no command that would be refused as well.
+func TestUserLeadsNowhere(t *testing.T) {
 	for _, c := range []struct {
 		system string
 		args   []string
-		want   string // after the program
+		want   []string
 	}{
-		{"linux", []string{"install", "--user", "ham", "--boot"}, "install --boot --user ham"},
-		{"linux", []string{"uninstall", "--user", "ham"}, "uninstall --user ham"},
-		{"darwin", []string{"uninstall", "--user", "ham", "--no-stop"}, "uninstall --no-stop --user ham"},
-		{"darwin", []string{"install", "--user", "ham", "--boot=false", "--env", "PATCC_PAT_BIN=secret", "-a", ":1"},
-			"install --addr :1 --boot=false --env PATCC_PAT_BIN=VALUE --user ham"},
+		{"darwin", []string{"install"}, []string{"another user", "Not offered on macOS"}},
+		{"darwin", []string{"install", "--boot", "--no-start"}, []string{"another user", "Not offered on macOS"}},
+		{"darwin", []string{"uninstall"}, []string{"another user", "Not offered on macOS"}},
+		{"linux", []string{"uninstall"}, []string{"lingering", "patcc uninstall"}},
+		{"linux", []string{"uninstall", "--no-stop"}, []string{"lingering", "patcc uninstall"}},
 	} {
-		m := answering(t, c.system)
-		code, out, errOut := run(c.args...)
-		if code != 1 || out != "" || !strings.Contains(errOut, "sudo "+install.ShellWord(m.exe)+" "+c.want+"\n") {
-			t.Errorf("%s %q: code %d, out %q, err %q", c.system, c.args, code, out, errOut)
+		for _, root := range []bool{false, true} {
+			m := answering(t, c.system)
+			isRoot = func() bool { return root }
+			code, out, errOut := run(append(c.args, "--user", "ham")...)
+			if code != 1 || out != "" || strings.Contains(errOut, "sudo") {
+				t.Errorf("%s %q, root %v: code %d, out %q, err %q", c.system, c.args, root, code, out, errOut)
+			}
+			for _, want := range c.want {
+				if !strings.Contains(errOut, want) {
+					t.Errorf("%s %q: err %q lacks %q", c.system, c.args, errOut, want)
+				}
+			}
+			m.nothingDone(t)
 		}
-		m.nothingDone(t)
 	}
 }
 
@@ -585,22 +604,18 @@ func TestUserOption(t *testing.T) {
 	if got := m.log(t); got != "" {
 		t.Errorf("an administrator's command wrote to the log: %q", got)
 	}
-
-	// The refusals of internal/install come through.
-	for _, args := range [][]string{{"install", "--user", "ham"}, {"uninstall", "--user", "ham"}} {
-		m := answering(t, "darwin")
-		isRoot = func() bool { return true }
-		c, _, errOut := run(args...)
-		if c != 1 || !strings.Contains(errOut, "an administrator cannot change this for the user ham") {
-			t.Errorf("%q: code %d, err %q", args, c, errOut)
-		}
-		m.nothingDone(t)
-	}
 }
 
 func TestUnknownUser(t *testing.T) {
-	for _, args := range [][]string{{"install", "--boot", "--user", "nobody"}, {"uninstall", "--user", "nobody"}} {
-		m := answering(t, "linux")
+	for _, c := range []struct {
+		system string
+		args   []string
+	}{
+		{"linux", []string{"install", "--boot", "--user", "nobody"}},
+		{"windows", []string{"install", "--user", "nobody"}}, {"windows", []string{"uninstall", "--user", "nobody"}},
+	} {
+		args := c.args
+		m := answering(t, c.system)
 		isRoot = func() bool { return true }
 		c, out, errOut := run(args...)
 		if c != 1 || out != "" || !strings.Contains(errOut, "nobody") {
@@ -791,6 +806,31 @@ func TestInstallLogsNothingUnchanged(t *testing.T) {
 		if got := m.log(t); got != "" {
 			t.Errorf("%s %q: the log is %q", c.system, c.args, got)
 		}
+	}
+}
+
+// The log has the changes of the level, and each time that patcc is set up anew.
+func TestLogOnlyAfterChange(t *testing.T) {
+	m := answering(t, "linux")
+	m.startLog(t)
+	for _, c := range []struct {
+		args  []string
+		lines int // in the log, after it
+	}{
+		{[]string{"install", "--no-start"}, 1},
+		{[]string{"install", "--no-start"}, 2},
+		{[]string{"uninstall", "--no-stop"}, 3},
+		{[]string{"uninstall", "--no-stop"}, 3},
+	} {
+		if code, _, errOut := run(c.args...); code != 0 {
+			t.Fatalf("%q: code %d, err %q", c.args, code, errOut)
+		}
+		if got := m.log(t); strings.Count(got, "\n") != c.lines {
+			t.Errorf("after %q the log wants %d lines: %q", c.args, c.lines, got)
+		}
+	}
+	if got := m.log(t); strings.Count(got, "now off") != 1 {
+		t.Errorf("the log is %q", got)
 	}
 }
 

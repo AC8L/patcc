@@ -52,7 +52,7 @@ on Windows.
 
 --user NAME is for an administrator who acts for another user. On Linux it
 goes with --boot alone, and that user must have run "patcc install" before.
-On macOS it is refused.
+On macOS it is not offered.
 
 --show says what is set up, and changes nothing.
 
@@ -64,7 +64,8 @@ Linux it is also stopped now. --no-stop leaves that out, and a patcc that runs
 goes on until it is stopped; on Windows it is always so. The radios and the
 settings stay, and on Linux so does lingering, if it is on.
 
---user NAME is for an administrator who acts for another user, on Windows.`,
+--user NAME is for an administrator who acts for another user, on Windows. On
+Linux that user runs "patcc uninstall"; on macOS it is not offered.`,
 
 	"stop": `Stops the running service, as Ctrl-C in its terminal does: it stops every
 rigctld that it started and the Pat that it started, and the page no longer
