@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"net"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -59,6 +61,37 @@ func TestNoArgsPrintsHelp(t *testing.T) {
 	c, out, _ := run()
 	if c != 0 || out != help {
 		t.Errorf("no arguments: code %d, out %q, want %q", c, out, help)
+	}
+}
+
+// The variables of an AppImage do not count on another system, nor for a patcc
+// that is not in it, as in a terminal that is an AppImage.
+func TestNoArgsPrintsHelpOutsideAnAppImage(t *testing.T) {
+	oldGOOS, oldExe, oldEnviron := goos, executable, environ
+	t.Cleanup(func() { goos, executable, environ = oldGOOS, oldExe, oldEnviron })
+	mount, folder := t.TempDir(), t.TempDir()
+	environ = func() []string {
+		return []string{"APPIMAGE=" + filepath.Join(folder, "x.AppImage"), "APPDIR=" + mount}
+	}
+	// Were one of these taken for an AppImage's, it would end at this address,
+	// which is in use, and start nothing.
+	held, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	t.Setenv("PATCC_ADDR", held.Addr().String())
+	t.Setenv("PATCC_CONFIG_DIR", t.TempDir())
+	t.Setenv("PATCC_STATE_DIR", t.TempDir())
+	t.Setenv("PATCC_PAT_BIN", filepath.Join(folder, "no-pat"))
+
+	_, help, _ := run("help")
+	for _, c := range []struct{ system, dir string }{{"darwin", mount}, {"windows", mount}, {"linux", folder}} {
+		goos = c.system
+		executable = func() (string, error) { return filepath.Join(c.dir, "patcc"), nil }
+		if code, out, errOut := run(); code != 0 || out != help {
+			t.Errorf("%+v: code %d, out %q, err %q", c, code, out, errOut)
+		}
 	}
 }
 

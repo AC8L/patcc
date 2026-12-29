@@ -4,6 +4,7 @@
 here=$(cd "$(dirname "$0")" && pwd)
 script=$here/check-release.sh
 platforms=$here/../../third_party/platforms.txt
+appimages=$here/../../third_party/appimages.txt
 list=$here/../../third_party/components.json
 failed=0
 
@@ -16,6 +17,53 @@ bad() {
 	echo "FAIL - $1"
 	sed 's/^/    /' "$tmp/said"
 	failed=1
+}
+
+# A stand-in for unsquashfs, so that the test needs no squashfs-tools. The
+# AppImages made here hold a tar where a real one holds a squashfs.
+mkdir "$tmp/bin" "$tmp/empty"
+cat >"$tmp/bin/unsquashfs" <<'SH'
+#!/usr/bin/env bash
+# unsquashfs -n -o OFFSET -d DIR FILE
+while [ $# -gt 1 ]; do
+	case $1 in
+	-o) offset=$2 && shift ;;
+	-d) dir=$2 && shift ;;
+	esac
+	shift
+done
+mkdir "$dir" && tail -c +$((offset + 1)) "$1" | tar -xf - -C "$dir"
+SH
+chmod +x "$tmp/bin/unsquashfs"
+PATH=$tmp/bin:$PATH
+
+# header is the 64 bytes in front of an AppImage made here. Its ELF section
+# table is at byte 16 and has 6 entries of 8 bytes, so the file ends at byte 64
+# for whoever reads it as the real runtime.
+header() {
+	head -c 40 /dev/zero
+	printf '\020\0\0\0\0\0\0\0'
+	head -c 10 /dev/zero
+	printf '\010\0\006\0\0\0'
+}
+
+# appimage PLATFORM NAME [CHANGE] makes the AppImage that goes with the archive
+# for PLATFORM. CHANGE is run in its AppDir before it is packed.
+appimage() {
+	local appdir=$tmp/appdir
+	local doc=$appdir/usr/share/doc/patcc
+	rm -rf "$appdir"
+	mkdir -p "$appdir/usr/bin" "$doc"
+	tar -xzf "$dist/patcc-1.0-$(tr / - <<<"$1").tar.gz" -C "$doc" || exit 1
+	mv "$doc/patcc" "$appdir/usr/bin/patcc"
+	printf '\n## The AppImage runtime\n' >>"$doc/THIRD-PARTY.md"
+	echo x >"$doc/licenses/appimage-runtime.txt"
+	# What the real list has inside the runtime, as appdir.sh says it.
+	jq -r '.sources[] | select(.inside // [] | index("appimage-runtime")) | "\n### \(.name) \(.version)"' "$list" \
+		>>"$doc/THIRD-PARTY.md" || exit 1
+	echo x >"$doc/licenses/libfuse.txt"
+	(cd "$appdir" && eval "${3-}") || exit 1
+	{ header && tar -cf - -C "$appdir" .; } >"$dist/patcc-1.0-$2.AppImage" || exit 1
 }
 
 # has_xara PLATFORM succeeds when the real list has XARA for it.
@@ -89,6 +137,9 @@ pack() {
 			esac
 		done <"$platforms"
 	) || exit 1
+	while read -r platform name; do
+		appimage "$platform" "$name"
+	done <"$appimages"
 }
 
 run() { bash "$script" "$dist" "$tmp"/m/*.json >"$tmp/said" 2>&1; }
@@ -202,5 +253,54 @@ refused "a manifest that cannot be read fails" linux-arm.json
 fresh
 rm "$tmp"/m/*
 refused "no manifest at all fails" usage
+
+fresh
+rm "$dist/patcc-1.0-x86_64.AppImage"
+refused "a missing AppImage fails" "there is no patcc-1.0-x86_64.AppImage"
+fresh
+cp "$dist/patcc-1.0-aarch64.AppImage" "$dist/patcc-1.0-armhf.AppImage"
+refused "an AppImage for a platform that gets none fails" patcc-1.0-armhf.AppImage
+fresh
+cp "$dist/patcc-1.0-x86_64.AppImage" "$dist/patcc-0.9-x86_64.AppImage"
+refused "an AppImage of another version fails" patcc-0.9-x86_64.AppImage
+fresh
+appimage linux/arm64 aarch64 'echo x >usr/share/doc/patcc/THIRD-PARTY.md'
+refused "an AppImage whose notices leave the runtime out fails" \
+	"patcc-1.0-aarch64.AppImage does not say what the AppImage runtime is"
+fresh
+appimage linux/amd64 x86_64 'rm usr/share/doc/patcc/licenses/appimage-runtime.txt'
+refused "an AppImage without the runtime's licence text fails" \
+	"patcc-1.0-x86_64.AppImage lacks usr/share/doc/patcc/licenses/appimage-runtime.txt"
+fresh
+appimage linux/arm64 aarch64 'printf "\n## The AppImage runtime\n" >usr/share/doc/patcc/THIRD-PARTY.md'
+refused "an AppImage whose notices leave libfuse out fails" \
+	"patcc-1.0-aarch64.AppImage does not name libfuse, which is inside the AppImage runtime"
+fresh
+appimage linux/amd64 x86_64 'rm usr/share/doc/patcc/licenses/libfuse.txt'
+refused "an AppImage without the licence text of libfuse fails" \
+	"patcc-1.0-x86_64.AppImage lacks usr/share/doc/patcc/licenses/libfuse.txt"
+fresh
+appimage linux/arm64 aarch64 'rm usr/share/doc/patcc/licenses/example.org/m/v2.txt'
+refused "an AppImage that lacks a text of the archive fails" \
+	"patcc-1.0-aarch64.AppImage lacks usr/share/doc/patcc/licenses/example.org/m/v2.txt"
+fresh
+appimage linux/amd64 x86_64 'echo other >usr/bin/patcc'
+refused "an AppImage with another patcc than the archive's fails" \
+	"patcc-1.0-x86_64.AppImage does not hold the patcc of patcc-1.0-linux-amd64.tar.gz"
+fresh
+echo x >"$dist/patcc-1.0-x86_64.AppImage"
+refused "an AppImage without a runtime in front fails" "patcc-1.0-x86_64.AppImage cannot be read"
+fresh
+{ header && echo x; } >"$dist/patcc-1.0-aarch64.AppImage"
+refused "an AppImage that cannot be unpacked fails" "patcc-1.0-aarch64.AppImage cannot be read"
+fresh
+bash=$(command -v bash)
+if PATH=$tmp/empty "$bash" "$script" "$dist" "$tmp"/m/*.json >"$tmp/said" 2>&1; then
+	bad "without unsquashfs it fails and says so: it did not fail"
+elif grep -q '^check-release\.sh: .*unsquashfs' "$tmp/said"; then
+	ok "without unsquashfs it fails and says so"
+else
+	bad "without unsquashfs it fails and says so"
+fi
 
 exit "$failed"

@@ -390,6 +390,16 @@ jobs:
           else
             tar -czf "$archive.tar.gz" "$program" LICENSE THIRD-PARTY.md licenses man
           fi
+          cd ..
+
+          # A platform with a line in appimages.txt gets an AppImage of the
+          # same staging folder. The tool that makes it runs on this x86-64
+          # runner for every processor.
+          name=$(awk -v target="$GOOS/$GOARCH" '$1 == target { print $2 }' third_party/appimages.txt)
+          if [ -n "$name" ]; then
+            bash scripts/appdir.sh staging "$RUNNER_TEMP/AppDir"
+            bash scripts/appimage.sh "$RUNNER_TEMP/AppDir" "$GOOS/$GOARCH" "dist/patcc-$version-$name.AppImage"
+          fi
 
       - uses: actions/upload-artifact@v7
         with:
@@ -398,9 +408,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Runs the carried programs from the packed archive. On Linux that is on a
-  # system as old as the oldest they must start on. It has ALSA's library,
-  # libasound2, which an operator must have there for XARA, and nothing else;
+  # Runs the carried programs from the packed archive, and from the AppImage
+  # of a platform that has one. On Linux that is on a system as old as the
+  # oldest they must start on. It has ALSA's library, libasound2, which an
+  # operator must have there for XARA, and nothing else;
   # the 32-bit one for the Raspberry Pi has the same. No runner has the
   # processor of the first Raspberry Pi, so qemu plays the one that cpu names;
   # the runner is a fixed one because of its version of qemu.
@@ -520,6 +531,25 @@ jobs:
           inside carried-check
           inside components
           inside components --json > components.json
+
+      # The AppImage holds the same patcc, so it must say what the archive's
+      # said. A container has no FUSE to mount it with, so it unpacks itself.
+      # An artifact does not keep the mode of a file.
+      - name: Run the AppImage (Linux)
+        if: matrix.goos == 'linux' && !matrix.cpu
+        env:
+          SYSTEM: debian-to-run:11
+          TARGET: ${{ matrix.goos }}/${{ matrix.goarch }}
+        run: |
+          chmod +x dist/*.AppImage
+          appimage=$(cd dist && echo *.AppImage)
+          inside() {
+            docker run --rm --init --network none --platform "$TARGET" -v "$PWD/dist:/dist:ro" "$SYSTEM" "/dist/$appimage" --appimage-extract-and-run "$@"
+          }
+          inside version
+          inside carried-check
+          inside components --json > appimage-components.json
+          cmp appimage-components.json components.json
 
       # Rosetta is a part that macOS installs only when asked to.
       - name: Set up Rosetta
@@ -691,12 +721,18 @@ jobs:
           pattern: manifest-*
           path: manifests
 
+      # check-release.sh looks into the AppImages with its unsquashfs.
+      - name: Install squashfs-tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y squashfs-tools
+
       - name: Check that the archives and their licence texts are there
         run: bash scripts/carried/check-release.sh dist manifests/*/components.json
 
-  # Publishes the archives of the build job with the list of their sums, and
-  # nothing else: a release when VERSION was raised on main, a draft release
-  # when a run by hand asks for a trial.
+  # Publishes the archives and AppImages of the build job with the list of
+  # their sums, and nothing else: a release when VERSION was raised on main, a
+  # draft release when a run by hand asks for a trial.
   release:
     needs: [changes, test, build, check]
     if: needs.changes.outputs.mode == 'release' || (github.event_name == 'workflow_dispatch' && inputs.trial_release)
@@ -721,6 +757,12 @@ jobs:
           pattern: manifest-*
           path: manifests
 
+      # check-release.sh looks into the AppImages with its unsquashfs.
+      - name: Install squashfs-tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y squashfs-tools
+
       - name: Check that the archives and their licence texts are there
         run: bash scripts/carried/check-release.sh dist manifests/*/components.json
 
@@ -729,7 +771,7 @@ jobs:
       - name: List the checksums
         working-directory: dist
         shell: bash
-        run: sha256sum *.tar.* *.zip | LC_ALL=C sort -k 2 > SHA256SUMS
+        run: sha256sum *.tar.* *.zip *.AppImage | LC_ALL=C sort -k 2 > SHA256SUMS
 
       - name: Publish the release
         env:
@@ -751,7 +793,7 @@ jobs:
           previous=$(git describe --tags --abbrev=0 --match 'v*' 2> /dev/null || true)
           bash scripts/release-notes.sh "$version" "$previous" > notes.md
 
-          gh release create "$tag" dist/*.tar.* dist/*.zip dist/SHA256SUMS \
+          gh release create "$tag" dist/*.tar.* dist/*.zip dist/*.AppImage dist/SHA256SUMS \
             --target "$GITHUB_SHA" --title "patcc $version" --notes-file notes.md "${flags[@]}"
 
   # The one check that main requires. It runs whatever was skipped, so a

@@ -308,6 +308,25 @@ func TestInstallLinuxNoBootSaysHow(t *testing.T) {
 	}
 }
 
+func TestInstallLinuxAppImage(t *testing.T) {
+	stubUser(t)
+	p := params
+	p.AppImage = true
+	for _, boot := range []bool{false, true} {
+		r := &fakeRunner{}
+		messages, err := Install("linux", p, t.TempDir(), r, boot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all := strings.Join(messages, "\n")
+		if strings.Contains(all, "install --boot") || !strings.Contains(all, "patcc starts when you log in.") ||
+			strings.Contains(all, "Not offered for an AppImage") != boot {
+			t.Errorf("boot %v: messages %q", boot, messages)
+		}
+		equal(t, "calls", r.calls, []string{"systemctl --user daemon-reload", "systemctl --user enable --now patcc.service"})
+	}
+}
+
 // "enable --now" leaves a running service as it is.
 func TestInstallLinuxAgainSaysRestart(t *testing.T) {
 	stubUser(t)

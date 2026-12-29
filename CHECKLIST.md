@@ -440,3 +440,47 @@ release or of a draft build, on a machine with no `xara` installed. Note the mac
    patcc carries cannot be used, and why, with `libasound.so.2` in it. No binding can be added.
 6. Install the package, and press **Add a binding** again.
    **See:** the form lists the sound devices, and the line for XARA in the box under the bar gives its version.
+
+## 16. The AppImage
+
+The release build runs the AppImage only unpacked, in a container without a desktop, so a double-click has not been
+tried there. These steps need a person at a real Linux machine with a desktop. Use the AppImage of a release or of a
+draft build. `./APPIMAGE` below stands for that file. Note the system, the desktop and the processor.
+
+1. Download the file into your home folder or a folder in it, make it executable in its properties in the file
+   manager, and double-click it. Do this on GNOME, on KDE and on the Raspberry Pi desktop.
+   **See:** the page opens in the browser, with Pat running, and no terminal appears. If nothing happens, note what
+   the file manager did, and what `./APPIMAGE` says in a terminal.
+2. Double-click it again.
+   **See:** the page opens again, and no second patcc runs. Then choose **Stop patcc** in the **Action** menu: the
+   page no longer answers, and no patcc, `rigctld` or Pat that it started is left.
+3. On Raspberry Pi OS (desktop and Lite), Ubuntu, Debian and Fedora, as installed, run
+   `command -v fusermount3 fusermount`. Where it prints nothing, run `./APPIMAGE` in a terminal.
+   **See:** note which systems have `fusermount3`, and what a system without it says.
+4. Double-click the file in your home folder, open **Patcc Settings** and turn on **Start patcc with the computer**.
+   **See:** "Now: at login", and the box **Also with nobody logged in** is greyed, with its reason.
+5. Restart the computer and log in.
+   **See:** patcc runs: the systemd user unit mounted the AppImage and started it, `systemctl --user status patcc`
+   says so, and the page answers and shows "Now: at login".
+6. Choose **Stop patcc** in the **Action** menu. Then run `systemctl --user start patcc`, and run
+   `./APPIMAGE stop`.
+   **See:** each way ends patcc, it stays stopped, and no `rigctld`, Pat or `/tmp/.mount_*` of it is left.
+7. Put a newer AppImage beside the old one, make it executable, double-click it while patcc is stopped, and open
+   **Patcc Settings**.
+   **See:** the page lists the difference in the program, and **Set it up as it runs now** takes it away.
+8. Switch lingering on with `loginctl enable-linger`, and restart. Do not log in at the screen. After a few minutes
+   log in over SSH, and look at `systemctl --user status patcc` and at the times in `patcc.log`.
+   **See:** note whether patcc started before anyone logged in, and whether it works. On the page the level reads
+   "at boot". Take it back afterwards with `./APPIMAGE uninstall` and `loginctl disable-linger`.
+9. Turn **Start patcc with the computer** off if it is on, and stop patcc: systemd starts a patcc of its own again
+   when it is killed, which would hide what this step is to show. Double-click the file, and kill patcc with
+   `kill -9` and its process number while Pat runs.
+   **See:** note whether Pat goes on, and whether `ls -d /tmp/.mount_*` shows a folder that is left. Double-click
+   again and note what patcc then does with that Pat.
+10. If AppImageLauncher, Gear Lever or `appimaged` is installed, download the file and double-click it.
+    **See:** note whether it moves or renames the file or asks a question, and whether patcc still starts, also
+    after a restart where it was set up to start with the computer.
+11. With **Start patcc with the computer** off, double-click the file, and log out of the desktop while patcc and Pat
+    run. Log in again.
+    **See:** note whether patcc and Pat went on (`ps ax | grep -E 'patcc|pat http'`), whether the page answers, and
+    whether `ls -d /tmp/.mount_*` shows a folder that is left.

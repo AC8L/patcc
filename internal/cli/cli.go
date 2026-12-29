@@ -129,6 +129,13 @@ func init() {
 // Main runs one command line, without the program name, and returns the
 // exit status.
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	// Before anything is started. That the AppImage's file is gone is for the
+	// commands that need it to say.
+	if _, inside, _ := ownAppImage(); inside {
+		if err := keepOpenFiles(); err != nil {
+			fmt.Fprintf(stderr, "patcc: cannot keep the AppImage's open files from the programs that patcc starts: %v\n", err)
+		}
+	}
 	return dispatch(&Env{Stdin: stdin, Stdout: stdout, Stderr: stderr,
 		Getenv: os.Getenv, Carried: carried.Embedded}, args)
 }
@@ -136,6 +143,11 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // dispatch is Main in the surroundings that env gives.
 func dispatch(env *Env, args []string) int {
 	if len(args) == 0 {
+		// A double-click on an AppImage gives no words. That its file is gone
+		// does not keep patcc from serving.
+		if _, inside, _ := ownAppImage(); inside {
+			return runDesktop(env)
+		}
 		args = []string{"help"}
 	}
 	if run, ok := hidden[args[0]]; ok {
@@ -176,6 +188,8 @@ func runHelp(env *Env, args []string) int {
 		}
 		fmt.Fprint(env.Stdout, "\n\"patcc help COMMAND\" tells more about a command, and \"patcc COMMAND --help\" lists its options too.\n"+
 			"Commands that use the service take --addr ADDRESS (or PATCC_ADDR) and --json.\n"+
+			"An AppImage started without words, as by a double-click, serves with Pat and\n"+
+			"opens the page, or only opens the page of the patcc that already runs.\n"+
 			"The manual is in the folder man of the project, at github.com/AC8L/patcc: \"man ./man/patcc.1\".\n")
 	case 1:
 		if _, ok := commands[args[0]]; !ok {

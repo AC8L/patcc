@@ -74,6 +74,8 @@ service.
   archive of its own. The text of each [release](https://github.com/AC8L/patcc/releases) says which archive is for
   which system, and the oldest system it is made for.
 - Nothing else for radios and Pat: patcc carries Hamlib and Pat inside, and for Linux and macOS XARA too.
+- For the AppImage: Linux on x86-64 or 64-bit Arm with a desktop, glibc 2.31 or later, and `fusermount3` or
+  `fusermount` to mount it.
 - For the XARA modem only: macOS or Linux. On Linux the carried [XARA](XARA.md#what-patcc-carries) uses the system's
   ALSA library, libasound.
 - [Go](https://go.dev/) 1.26 or later, only to build patcc from source.
@@ -82,6 +84,22 @@ service.
 
 All in one: the archive of a release holds patcc with Hamlib and Pat inside it, and for Linux and macOS XARA too.
 Nothing else needs to be installed for them, except that XARA on Linux uses the system's libasound.
+
+On a Linux desktop the AppImage is less work. It is one file that holds the same patcc as the archive:
+
+1. Download `patcc-VERSION-x86_64.AppImage`, or `patcc-VERSION-aarch64.AppImage` for a 64-bit Arm computer, from
+   the [releases](https://github.com/AC8L/patcc/releases).
+2. Make it executable, in its properties in the file manager or with `chmod +x`, and double-click it. patcc
+   starts Pat too, unless one already runs, and opens its page. No window stays open. Once the page is there, another
+   double-click opens it again. While patcc is still starting, a second one opens nothing: it ends with the message
+   that patcc is already running.
+
+With words after its name the AppImage is the `patcc` command, as in `./patcc-VERSION-x86_64.AppImage status`. If
+a double-click does nothing, run the file in a terminal to read why. If the system cannot mount it, install the
+package `fuse3`, or take the archive. The release build runs the AppImage unpacked; a double-click has not been
+tried.
+
+With the archive, for a computer with no screen and for macOS and Windows:
 
 1. Download the archive for your system from the [releases](https://github.com/AC8L/patcc/releases) and unpack
    it.
@@ -102,7 +120,7 @@ inside. It takes several minutes the first time.
 leave programs out; without all three it is a plain `go build`.
 
 In the commands below, `patcc` stands for the program: type `./patcc` in its folder, or copy it to a folder on
-your PATH.
+your PATH. With the AppImage, type the file's name in its place.
 
 Leave `patcc http` running and open <http://127.0.0.1:8090/>. Press **Add a radio**, choose the serial port
 and the model, and press **Save and start**. When the radio answers, its frequency appears and the rig is
@@ -117,6 +135,10 @@ To look around without a radio, tick **Show test models** in the form and choose
 To have patcc start by itself when you log in, turn on **Start patcc with the computer** under **Patcc
 Settings** on the page, or run `patcc install`; `patcc uninstall` undoes that. On a Raspberry Pi where nobody
 logs in, also tick **Also with nobody logged in** there, or run `patcc install --boot`.
+
+An AppImage has two limits here. It can be set up to start at login only, not with nobody logged in; take the
+archive for that. And one that runs unpacked, because the system cannot mount it, cannot be set up at all. Keep the
+file in a lasting folder before you switch this on: what is set up names the file.
 
 ## Hamlib and Pat
 
@@ -210,6 +232,8 @@ on the page keeps the variables of the patcc that runs.
 
 ## Good to know
 
+- patcc started by a double-click on the AppImage has no window. Closing the browser's tab ends nothing:
+  **Stop patcc** in the page's **Action** menu does, and so does `patcc stop`.
 - **The page has no password.** At its usual address, on `127.0.0.1`, any user and any program on the same
   machine can use it, and through the setting for the `pat` program it can start a program. With
   `patcc http -a 0.0.0.0:8090` anyone who can reach the machine can do that and key radios, so do this only on
@@ -336,5 +360,14 @@ components`, **About patcc** and the archive's `THIRD-PARTY.md` name each compon
 built from, its licence and where its source is. The licence texts are in the archive's `licenses/`, and the source
 archives of both Hamlibs, libusb, libax25 and Pat are files of the release. A part of Hamlib is under the GPL version
 3 or later, so the carried Hamlib programs as a whole go out under the GPL version 3.
+
+The AppImage of a release holds one more program, at the front of the file: the
+[AppImage runtime](https://github.com/AppImage/type2-runtime) 20251108, which mounts the file and starts patcc. The
+AppImage project built it, not patcc's build. It holds **libfuse** 3.15.0 (`LGPL-2.1-only`), **squashfuse**
+(`BSD-2-Clause`), **zstd** (`BSD-3-Clause`), **zlib** (`Zlib`), **musl** (`MIT`) and **mimalloc** (`MIT`). libfuse is
+a component of its own in [`third_party/components.json`](third_party/components.json), with its source archive, and
+its licence text is [`third_party/licenses/libfuse.txt`](third_party/licenses/libfuse.txt). The runtime's source is at
+<https://github.com/AppImage/type2-runtime/tree/20251108>. To read the notices and licence texts, run the AppImage
+with `--appimage-extract`: they are then in `squashfs-root/usr/share/doc/patcc`.
 
 <p align="center"><br><b>73 de AC8L</b></p>

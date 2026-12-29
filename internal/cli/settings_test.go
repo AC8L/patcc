@@ -16,8 +16,8 @@ import (
 	"github.com/AC8L/patcc/internal/testkit"
 )
 
-// serve is startService for a service with options of the test's own.
-func serve(t *testing.T, change func(*service.Options)) (testService, *service.Service) {
+// serveWith is startService for a service with options of the test's own.
+func serveWith(t *testing.T, change func(*service.Options)) (testService, *service.Service) {
 	t.Helper()
 	h := testkit.NewHamlib(t, testkit.RigOK)
 	o := testkit.Options(t, h.Dir, testkit.NoPat)
@@ -48,7 +48,7 @@ func withoutEnv(names ...string) func(*service.Options) {
 // in force is shown, with the variable and the setting it hides.
 func TestSettingsShowVariables(t *testing.T) {
 	var o service.Options
-	s, _ := serve(t, func(p *service.Options) { o = *p })
+	s, _ := serveWith(t, func(p *service.Options) { o = *p })
 	const from = " (from %s in the service's environment; setting: %s)"
 	port := o.Env("PATCC_FIRST_PORT")
 	contains(t, s.ok("settings"),
@@ -77,7 +77,7 @@ func TestSettingsShowBlank(t *testing.T) {
 // The --with-pat option of "patcc http" goes before the setting and before the
 // variable.
 func TestSettingsShowWithPatOption(t *testing.T) {
-	s, _ := serve(t, func(o *service.Options) {
+	s, _ := serveWith(t, func(o *service.Options) {
 		o.WithPat = true
 		env := o.Env
 		o.Env = func(name string) string {
@@ -92,7 +92,7 @@ func TestSettingsShowWithPatOption(t *testing.T) {
 }
 
 func TestSettingsShowWithPatVariable(t *testing.T) {
-	s, _ := serve(t, func(o *service.Options) {
+	s, _ := serveWith(t, func(o *service.Options) {
 		env := o.Env
 		o.Env = func(name string) string {
 			if name == "PATCC_WITH_PAT" {
@@ -105,7 +105,7 @@ func TestSettingsShowWithPatVariable(t *testing.T) {
 }
 
 func TestSettings(t *testing.T) {
-	s, svc := serve(t, withoutEnv("PATCC_FIRST_PORT"))
+	s, svc := serveWith(t, withoutEnv("PATCC_FIRST_PORT"))
 	contains(t, s.ok("settings"), "Pat's address", "Pat program", "Hamlib's folder", "First port", "4532", "Start Pat with patcc", "no")
 	if got := svc.Settings(); got != (store.Settings{}) {
 		t.Errorf("printing them changed them: %+v", got)
@@ -142,7 +142,7 @@ func TestSettings(t *testing.T) {
 }
 
 func TestSettingsRefused(t *testing.T) {
-	s, svc := serve(t, nil)
+	s, svc := serveWith(t, nil)
 	for _, args := range [][]string{{"--first-port", "80"}, {"--pat-addr", "ftp://x"}} {
 		code, out, errOut := s.run(append([]string{"settings"}, args...)...)
 		if code != 1 || out != "" || errOut == "" {
@@ -198,7 +198,7 @@ func TestSettingsSendsOnlyGivenModemSettings(t *testing.T) {
 
 func TestHamlibRescan(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "none")
-	s, _ := serve(t, func(o *service.Options) {
+	s, _ := serveWith(t, func(o *service.Options) {
 		env := o.Env
 		o.Env = func(name string) string {
 			if name == "PATCC_HAMLIB_DIR" { // the setting is to count

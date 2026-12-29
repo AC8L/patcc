@@ -15,9 +15,16 @@ import (
 )
 
 // ownFile is the file that this patcc is: what a service file names and what a
-// person starts. Symlinks are resolved. It is the only caller of executable.
+// person starts. Inside an AppImage that is the .AppImage: its mount is another
+// one at every start. Symlinks are resolved. Whoever needs patcc's file asks
+// ownFile. Only it and ownAppImage, which tells whether there is an AppImage,
+// call executable.
 func ownFile() (string, error) {
-	exe, err := executable()
+	image, inside, err := ownAppImage()
+	exe := image.File
+	if !inside {
+		exe, err = executable()
+	}
 	if err == nil {
 		exe, err = filepath.EvalSymlinks(exe)
 	}
@@ -42,12 +49,25 @@ func lasting(exe, advice string) error {
 	return nil
 }
 
+// unpackedRefusal says why a patcc in this AppImage cannot be set up, or nil.
+// Unpacked, the AppImage's runtime is the service's main process and patcc its
+// child, and at a stop only the main process is signalled.
+func unpackedRefusal(image appImage) error {
+	if image.File == "" || image.Mounted {
+		return nil
+	}
+	return errors.New("This AppImage runs unpacked, because this system cannot mount it. patcc could not be stopped " +
+		"properly as a service. Install the package fuse3, or take the archive for Linux.")
+}
+
 // running is this patcc, for the service. It was started with this address, in
 // effect, and this option.
 func running(addr string, withPat bool) install.Running {
 	exe, exeErr := ownFile()
+	image, inside, _ := ownAppImage() // that its file is gone is in exeErr
 	environment := slices.Concat(environ(), dirs.Moved(os.Getenv))
 	run := install.Running{Params: runParams(exe, addr, withPat, environment, os.Getenv("PATH"))}
+	run.Params.AppImage = inside
 	if run.Refusal = install.Supported(goos); run.Refusal != nil {
 		return run
 	}
@@ -63,7 +83,9 @@ func running(addr string, withPat bool) install.Running {
 	case exeErr != nil:
 		run.Refusal = exeErr
 	default:
-		run.Refusal = pageRefusal(m, exe, addr)
+		if run.Refusal = unpackedRefusal(image); run.Refusal == nil {
+			run.Refusal = pageRefusal(m, exe, addr)
+		}
 	}
 	return run
 }

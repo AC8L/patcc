@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -43,6 +44,11 @@ const (
 	stateLockName  = "patcc.lock"
 	configLockName = "patcc-config.lock"
 )
+
+// addressFileName is the file in the state folder that holds the address of the
+// running patcc's page. One that a crash left over does no harm: whoever reads
+// it asks whether a patcc answers there.
+const addressFileName = "patcc.address"
 
 // errWindowsAddrInUse is Windows' WSAEADDRINUSE, which syscall.EADDRINUSE does
 // not match there.
@@ -159,7 +165,11 @@ func (c *cmdline) withoutWindow(args []string) int {
 	return exitDone
 }
 
-func runHTTP(env *Env, args []string) int {
+func runHTTP(env *Env, args []string) int { return serve(env, args, nil) }
+
+// serve is "patcc http" with these arguments. served, unless it is nil, is
+// called once the page is served, and must return at once.
+func serve(env *Env, args []string, served func(addr net.Addr)) int {
 	c := newCmdline(env, "http")
 	c.flags.StringVarP(&c.addr, "addr", "a", "", "address of the page (default "+defaultAddr+")")
 	withPat := c.flags.Bool("with-pat", false, "start Pat too")
@@ -211,11 +221,18 @@ func runHTTP(env *Env, args []string) int {
 	}
 	defer releaseConfig()
 	exe, err := ownFile()
+	image, inside, _ := ownAppImage()
 	if err != nil {
-		exe = os.Args[0]
+		// Of an AppImage that is gone, where it was: patcc's own name may be a
+		// path in the mount.
+		exe = cmp.Or(image.File, os.Args[0])
 	}
 	// Not the words as typed: what --env gave is among the variables.
-	again := startCommand(runtime.GOOS, exe, install.Params{Addr: c.addr, WithPat: *withPat}.Arguments(), environ())
+	words := install.Params{Addr: c.addr, WithPat: *withPat}.Arguments()
+	if inside && !image.Mounted { // it would not start here without
+		words = append([]string{"--appimage-extract-and-run"}, words...)
+	}
+	again := startCommand(runtime.GOOS, exe, words, environ())
 	svc, err := service.New(service.Options{
 		ConfigDir:    config,
 		StateDir:     state,
@@ -241,6 +258,14 @@ func runHTTP(env *Env, args []string) int {
 		return c.end(err)
 	}
 
+	// Written and removed while the state folder is locked, so it is always this
+	// patcc's own. Without the file patcc serves all the same.
+	addressFile := filepath.Join(state, addressFileName)
+	if err := os.WriteFile(addressFile, []byte(listener.Addr().String()+"\n"), 0o600); err != nil {
+		fmt.Fprintf(env.Stderr, "patcc cannot note the address of its page: %v\n", err)
+	}
+	defer os.Remove(addressFile)
+
 	// Every rigctld, and Pat, has a process group of its own: a Ctrl-C in the
 	// terminal reaches patcc alone, which must stop them. The channel stays
 	// registered to the end, so that further signals do nothing.
@@ -256,7 +281,7 @@ func runHTTP(env *Env, args []string) int {
 		fmt.Fprintln(env.Stderr, warning)
 	}
 	server := &http.Server{Handler: httpapi.New(svc, VersionText(Version, Build)), ReadHeaderTimeout: headerTimeout}
-	served := make(chan error, 1)
+	ended := make(chan error, 1)
 	// Starting may take long, and a signal is acted on meanwhile: Close cuts
 	// the start short.
 	started := make(chan struct{})
@@ -271,14 +296,17 @@ func runHTTP(env *Env, args []string) int {
 	case <-stop:
 		stopped = true
 	case <-started:
-		go func() { served <- server.Serve(listener) }()
+		go func() { ended <- server.Serve(listener) }()
 		fmt.Fprintf(env.Stdout, "patcc serves its page at http://%s/\n", listener.Addr())
+		if served != nil {
+			served(listener.Addr())
+		}
 		select {
 		case <-stop:
 			stopped = true
 		case <-svc.StopRequested(): // "Stop patcc" on the page, or "patcc stop"
 			stopped = true
-		case err := <-served:
+		case err := <-ended:
 			if !ordinaryEnd(err) {
 				code = c.end(fmt.Errorf("the page cannot be served: %w", err))
 			}

@@ -24,6 +24,7 @@ import (
 
 	"github.com/AC8L/patcc/internal/eventlog"
 	"github.com/AC8L/patcc/internal/httpapi"
+	"github.com/AC8L/patcc/internal/install"
 	"github.com/AC8L/patcc/internal/proc"
 	"github.com/AC8L/patcc/internal/service"
 	"github.com/AC8L/patcc/internal/store"
@@ -602,6 +603,38 @@ func TestServiceRefusals(t *testing.T) {
 		if code != 1 || errOut != "patcc does not answer to this name\n" {
 			t.Errorf("%s forbidden: code %d, err %q", command, code, errOut)
 		}
+	}
+}
+
+// An answer that is cut must not pass for a short one: what comes after the
+// bound here is only space, so the rest is good JSON.
+func TestOverlongAnswer(t *testing.T) {
+	length, status := 0, http.StatusOK
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		const answer = `{"pat_entries":[],"error":{"code":"x","msg":"a refusal"}}`
+		io.WriteString(w, answer)
+		w.Write(bytes.Repeat([]byte(" "), length-len(answer))) // fails when the reader has gone
+	}))
+	defer server.Close()
+	addr := strings.TrimPrefix(server.URL, "http://")
+	cl := newClient(addr, server.URL, answerTimeout)
+	var state struct{}
+
+	length = maxAnswer
+	if data, err := cl.get("/api/state", &state); err != nil || len(data) != maxAnswer {
+		t.Errorf("an answer as long as may be: %d bytes, %v", len(data), err)
+	}
+	length = maxAnswer + 1
+	for _, status = range []int{http.StatusOK, http.StatusForbidden} {
+		data, err := cl.get("/api/state", &state)
+		if err == nil || data != nil {
+			t.Fatalf("status %d, a byte more: %d bytes, %v", status, len(data), err)
+		}
+		contains(t, err.Error(), addr, "longer than any of patcc's", "is that patcc?")
+	}
+	if isPatcc(addr, server.URL+"/") {
+		t.Error("what gives an overlong answer counts as patcc")
 	}
 }
 
@@ -1242,6 +1275,61 @@ func TestStartCommand(t *testing.T) {
 	}
 	if got := startCommand("linux", "/bin/patcc", []string{"http"}, []string{"PATH=/bin"}); got != "/bin/patcc http" {
 		t.Errorf("without variables: %s", got)
+	}
+}
+
+// The mount is gone when patcc has stopped, so the line names the AppImage.
+func TestStartCommandFromAppImage(t *testing.T) {
+	for _, c := range []struct {
+		name, dir, words string
+		gone             bool
+	}{
+		{name: "mounted", dir: ".mount_patccAAAAAA", words: " http"},
+		{name: "unpacked", dir: "appimage_extracted_1", words: " --appimage-extract-and-run http"},
+		{name: "deleted before the start", dir: ".mount_patccAAAAAA", words: " http", gone: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := answering(t, "linux")
+			file := m.exe + ".AppImage"
+			m.inAppImage(t, file, c.dir)
+			if c.gone {
+				if err := os.Remove(file); err != nil {
+					t.Fatal(err)
+				}
+			}
+			addr := serveHere(t)
+			code, out, errOut := run("stop", "--yes", "--addr", addr)
+			if want := "\n  " + file + c.words + " -a " + addr + "\n"; code != 0 || !strings.HasSuffix(out, want) {
+				t.Errorf("code %d, err %q, out %q, want at its end %q", code, errOut, out, want)
+			}
+		})
+	}
+}
+
+// The page of an unpacked AppImage switches off what was set up before, and
+// nothing on.
+func TestUnpackedAppImageOnThePage(t *testing.T) {
+	m := answering(t, "linux")
+	if code, _, errOut := run("install", "--no-start"); code != 0 {
+		t.Fatal(errOut)
+	}
+	m.inAppImage(t, m.exe+".AppImage", "appimage_extracted_1")
+	addr := serveHere(t)
+	if v := startupView(t, addr, ""); v.Refusal != saysUnpacked || v.Level != install.Login {
+		t.Errorf("%+v", v)
+	}
+	unit := m.unit(t)
+	resp, err := http.Post("http://"+addr+"/api/startup", "application/json", strings.NewReader(`{"level":"login"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode == http.StatusOK || !strings.Contains(string(body), saysUnpacked) || m.unit(t) != unit {
+		t.Errorf("on: %s: %s", resp.Status, body)
+	}
+	if v := startupView(t, addr, install.Off); v.Level != install.Off {
+		t.Errorf("off: %+v", v)
 	}
 }
 
