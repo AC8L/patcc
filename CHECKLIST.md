@@ -162,9 +162,11 @@ keep the radio switched on.
    shows there is not known. Switch it on again in Login Items afterwards.
 6. With patcc started by its agent, after a login, turn the switch off and run `patcc install` in a terminal.
    **See:** the agent is replaced and patcc is started.
-7. Look at the box **Also with nobody logged in**.
+7. Restart the Mac and log in.
+   **See:** patcc runs, and the page shows "Now: at login".
+8. Look at the box **Also with nobody logged in**.
    **See:** it is greyed, with its reason.
-8. Set macOS to the dark appearance and open **Patcc Settings**.
+9. Set macOS to the dark appearance and open **Patcc Settings**.
    **See:** the block with the switch is readable. It was looked at in light colours only.
 
 **Linux**
@@ -191,7 +193,11 @@ keep the radio switched on.
 
 **The switch on the page, on macOS, Linux and Windows**
 
-Here patcc runs from a terminal, and nothing is set up to start it.
+Here patcc runs from a terminal, and nothing is set up to start it. The steps above leave it otherwise, so first
+run `patcc uninstall`, and stop a patcc that still runs. On Linux turn lingering off too, with
+`loginctl disable-linger`, or with `sudo loginctl disable-linger` and your user name if the system refuses that.
+`patcc install --show` must then say "Start with the computer: off", and nothing of lingering. Run `patcc http` in a
+terminal.
 
 1. Open **Patcc Settings** and turn on **Start patcc with the computer**.
    **See:** "Now: at login", and that it counts from the next login. No second patcc runs, and the log has the
@@ -272,26 +278,28 @@ Nothing of the Windows code for a start at login has run on a real Windows: thes
 7. Run `patcc.exe http`, turn on **Start patcc with the computer** on the page, stop patcc, and log out and in.
    **See:** patcc runs, and note whether a window stays open. Then choose **Stop patcc**: no `rigctld.exe` is left
    in the Task Manager.
-8. Look at what patcc has when started at login, with no `--env`: add a radio, or restart one, and start Pat.
+8. Restart the computer and log in.
+   **See:** patcc runs, and the page shows "Now: at login".
+9. Look at what patcc has when started at login, with no `--env`: add a radio, or restart one, and start Pat.
    **See:** Pat and Hamlib are still found, though the entry holds no `PATH`.
-9. Put patcc in a folder with a `%` in its name, such as `a%TEMP%b`, keep a value with a `%NAME%` with
-   `--env PATCC_TRY=%TEMP%`, switch on, and log out and in.
-   **See:** the program starts, and the value is what was given. Note whether Windows expands `%NAME%` in the
-   entry. In `cmd.exe` write the value so that the shell does not expand it itself.
-10. Make the command of the entry just under 260 characters, with a long folder name, and then longer.
+10. Put patcc in a folder with a `%` in its name, such as `a%TEMP%b`, keep a value with a `%NAME%` with
+    `--env PATCC_TRY=%TEMP%`, switch on, and log out and in.
+    **See:** the program starts, and the value is what was given. Note whether Windows expands `%NAME%` in the
+    entry. In `cmd.exe` write the value so that the shell does not expand it itself.
+11. Make the command of the entry just under 260 characters, with a long folder name, and then longer.
     **See:** the first works after a login. The second patcc refuses, with words that say why.
-11. With an account whose name has an accent, switch on, and log out and in.
+12. With an account whose name has an accent, switch on, and log out and in.
     **See:** patcc runs, and the page says "at login".
-12. Under **Startup apps** in Windows switch patcc off, and open **Patcc Settings**.
+13. Under **Startup apps** in Windows switch patcc off, and open **Patcc Settings**.
     **See:** "Now: off. Switched off in Windows, under Startup apps." Turning the switch on makes it "at login",
     and Startup apps shows it on again.
-13. As an administrator run `patcc.exe install --user NAME` for another account, once while NAME is logged in and
+14. As an administrator run `patcc.exe install --user NAME` for another account, once while NAME is logged in and
     once while not.
     **See:** note what happens each time, and what the page then says in that account.
-14. Open **Patcc Settings** several times, also right after a login.
+15. Open **Patcc Settings** several times, also right after a login.
     **See:** the block with the switch fills at once and the page goes on answering. The 20 seconds that patcc
     gives a system program do not cover its calls to the registry, so note anything slow.
-15. Look at the box **Also with nobody logged in**.
+16. Look at the box **Also with nobody logged in**.
     **See:** it is greyed, with its reason.
 
 ## 12. A patcc that carries Hamlib, Pat and XARA

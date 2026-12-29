@@ -300,7 +300,8 @@ off
 patcc does not start by itself.
 .TP
 at login
-It starts when you log in. This is the switch alone.
+It starts when you log in. This is the switch alone. On Linux, where lingering
+is on for your user already, the switch alone gives the start at boot.
 .TP
 at boot
 It starts with the computer, also with nobody logged in, as on a Raspberry Pi
@@ -312,7 +313,9 @@ at login.
 .PP
 What is set up is the patcc that runs: its program, the page's address, the
 option \fB\-\-with\-pat\fP, its PATCC_ variables, with relative folders and
-programs made full ones, and on macOS and Linux its PATH. The page reads the
+programs made full ones, and on macOS and Linux its PATH. Where
+XDG_CONFIG_HOME or XDG_STATE_HOME has moved a folder of patcc's, that folder is
+set up as PATCC_CONFIG_DIR or PATCC_STATE_DIR. The page reads the
 level from the system when the settings are opened; it does not remember what
 was pressed. When what is set up differs from the patcc that runs, as when
 another copy of patcc set it up, the page lists the differences, of a variable
@@ -333,7 +336,9 @@ A systemd user unit, ~/.config/systemd/user/patcc.service. A start at boot is
 lingering for your user, which holds for everything that runs as you. Switching
 off disables the unit and keeps its file: without it systemd would forget how
 to stop the patcc that runs, and at a logout could end rigctld before patcc has
-unkeyed the radio. \fBpatcc uninstall\fP removes the file.
+unkeyed the radio. \fBpatcc uninstall\fP stops the service first and then
+removes the file; with \fB\-\-no\-stop\fP it does what the switch does, and the
+file stays.
 .TP
 macOS
 A launchd agent, ~/Library/LaunchAgents/io.github.ac8l.patcc.plist; what patcc
@@ -357,7 +362,9 @@ back to at login is always a command, \fBpatcc install \-\-no\-start
 \-\-boot=false\fP with the options of the patcc that runs: turning lingering
 off ends everything of a user who is not logged in, the patcc that serves the
 page too. The page shows the change once a command is done. Switching off leaves
-lingering on, and the page says so, with the command that turns it off.
+lingering on, and the page says so, with the command that turns it off. That
+command ends what runs for you without a login, patcc too if it was started that
+way.
 .PP
 The log has a line for each change made on the page. \fBpatcc install\fP and
 \fBpatcc uninstall\fP add one to patcc.log, if that file is there. With
