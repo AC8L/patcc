@@ -205,9 +205,9 @@ keep the radio switched on.
    **See:** note whether a `rigctld.exe` is left.
 4. Start it once more.
    **See:** patcc stops a `rigctld.exe` left from before, `patcc log` says so, and the radio works.
-5. Run `patcc.exe install`.
-   **See:** it installs nothing and says how to make a shortcut in the Startup folder. Make it, log out and in:
-   patcc runs.
+5. Run `patcc.exe install`, then `patcc.exe install --show`.
+   **See:** the first says that patcc starts when you log in next, the second "at login". Log out and in: patcc
+   runs. After `patcc.exe uninstall` it goes on, and no longer starts at the next login.
 6. Stop patcc and run `patcc.exe http --no-window`. Then press **Stop patcc** in the page's **Action** menu.
    **See:** the command ends at once and no window stays open, the page answers, and the radio shows its frequency.
    `output.log` in the state folder has the line with the page's address. After the stop no `patcc.exe` and no

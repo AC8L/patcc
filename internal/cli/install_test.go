@@ -1,20 +1,29 @@
 package cli
 
 import (
+	"errors"
 	"os"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/AC8L/patcc/internal/eventlog"
+	"github.com/AC8L/patcc/internal/fakesystem"
 	"github.com/AC8L/patcc/internal/install"
 )
 
-// No test may reach the real runner: it would change this machine's services.
-// Nor may one start a patcc that goes on after the test.
+// No test may reach the real runner or registry: it would change this machine's
+// services. None may depend on this machine's users either, or start a patcc that
+// goes on after the test.
 func init() {
 	newRunner = func() install.Runner { panic("a test asked for the real runner") }
+	loginEntries = func() install.LoginEntries { panic("a test asked for the real registry") }
+	lookupUser = func(string) (*user.User, error) { panic("a test looked up a real user") }
+	currentUser = func() (*user.User, error) { panic("a test asked for the real user") }
+	isRoot = func() bool { panic("a test asked whether it is root") }
 	startWithoutWindow = func(string, []string, string) error { panic("a test started a patcc without a window") }
 }
 
@@ -29,10 +38,12 @@ func (r *recorder) Run(name string, args ...string) (string, error) {
 }
 
 // loginMachine is a pretend machine for install and uninstall: its home, its
-// temporary folder and where the running program is, all in folders of the test.
+// temporary folder, patcc's state folder and where the running program is, all
+// in folders of the test. Its one user is ham.
 type loginMachine struct {
-	home, temp, exe string
-	runner          *recorder
+	home, temp, state, exe string
+	runner                 *recorder
+	system                 *fakesystem.System // its registry, and with answering its commands too
 }
 
 // pretend replaces all that install and uninstall take from the machine.
@@ -46,17 +57,30 @@ func pretend(t *testing.T, system string, environment ...string) *loginMachine {
 		}
 		return dir
 	}
-	m := &loginMachine{home: folder(), temp: folder(), runner: &recorder{}}
+	m := &loginMachine{home: folder(), temp: folder(), state: folder(), runner: &recorder{},
+		system: fakesystem.New(system)}
 	m.exe = filepath.Join(folder(), "patcc")
 	if err := os.WriteFile(m.exe, nil, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	oldRunner, oldGOOS, oldExe := newRunner, goos, executable
 	oldHome, oldTemp, oldEnviron := homeDir, passingFolders, environ
+	oldEntries, oldLookup, oldCurrent, oldRoot := loginEntries, lookupUser, currentUser, isRoot
 	t.Cleanup(func() {
 		newRunner, goos, executable = oldRunner, oldGOOS, oldExe
 		homeDir, passingFolders, environ = oldHome, oldTemp, oldEnviron
+		loginEntries, lookupUser, currentUser, isRoot = oldEntries, oldLookup, oldCurrent, oldRoot
 	})
+	ham := &user.User{Username: "ham", Uid: hamID, Gid: "1000", HomeDir: m.home}
+	loginEntries = func() install.LoginEntries { return m.system }
+	currentUser = func() (*user.User, error) { return ham, nil }
+	lookupUser = func(name string) (*user.User, error) {
+		if name != ham.Username {
+			return nil, user.UnknownUserError(name)
+		}
+		return ham, nil
+	}
+	isRoot = func() bool { return false }
 	newRunner = func() install.Runner { return m.runner }
 	goos = system
 	executable = func() (string, error) { return m.exe, nil }
@@ -64,7 +88,58 @@ func pretend(t *testing.T, system string, environment ...string) *loginMachine {
 	passingFolders = func() []string { return []string{m.temp} }
 	environ = func() []string { return environment }
 	t.Setenv("PATH", "/opt/ham/bin:/usr/bin")
+	// Without it the log would be this machine's own.
+	t.Setenv("PATCC_STATE_DIR", m.state)
 	return m
+}
+
+const hamID = "1000"
+
+// answering is pretend with a system that does what its commands say.
+func answering(t *testing.T, system string, environment ...string) *loginMachine {
+	t.Helper()
+	if system == "linux" {
+		needsSlashes(t)
+	}
+	m := pretend(t, system, environment...)
+	newRunner = func() install.Runner { return m.system }
+	return m
+}
+
+// level is what the pretend system has set up.
+func (m *loginMachine) level(t *testing.T) install.Status {
+	t.Helper()
+	status, err := install.Machine{GOOS: goos, Home: m.home, User: install.User{Name: "ham", ID: hamID},
+		Runner: m.system, Entries: m.system}.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return status
+}
+
+// has checks the level that the pretend system has.
+func (m *loginMachine) has(t *testing.T, want install.Level) {
+	t.Helper()
+	if got := m.level(t); got.Level != want {
+		t.Errorf("the level is %q, want %q", got.Level, want)
+	}
+}
+
+// startLog makes patcc.log, as a patcc that ran before did.
+func (m *loginMachine) startLog(t *testing.T) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(m.state, eventlog.FileName), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (m *loginMachine) log(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(m.state, eventlog.FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 // needsSlashes skips on Windows: its paths hold backslashes, which a pretend
@@ -86,15 +161,19 @@ func (m *loginMachine) unit(t *testing.T) string {
 	return string(data)
 }
 
-// nothingDone checks that no file was written and no command run.
+// nothingDone checks that no file was written, no command run and no entry made.
 func (m *loginMachine) nothingDone(t *testing.T) {
 	t.Helper()
 	entries, err := os.ReadDir(m.home)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 0 || len(m.runner.calls) != 0 {
-		t.Errorf("something was done: %d entries in home, calls %q", len(entries), m.runner.calls)
+	calls := append(m.system.Calls(), m.runner.calls...)
+	if len(entries) != 0 || len(calls) != 0 {
+		t.Errorf("something was done: %d entries in home, calls %q", len(entries), calls)
+	}
+	if entry, _, _ := m.system.Entry(hamID); entry != "" {
+		t.Errorf("something was done: the entry %q", entry)
 	}
 }
 
@@ -202,12 +281,29 @@ func TestPassingFolders(t *testing.T) {
 }
 
 func TestInstallCommandWindows(t *testing.T) {
-	m := pretend(t, "windows")
-	c, out, errOut := run("install")
-	if c != 1 || !strings.Contains(out, "shell:startup") || !strings.Contains(errOut, "Windows") {
-		t.Errorf("code %d, out %q, err %q", c, out, errOut)
+	for _, option := range []string{"", "--no-start", "--boot=false"} {
+		m := answering(t, "windows")
+		args := []string{"install", "--with-pat"}
+		if option != "" {
+			args = append(args, option)
+		}
+		c, out, errOut := run(args...)
+		if c != 0 || errOut != "" ||
+			!strings.Contains(out, "patcc starts when you log in next. To start it now: patcc http\n") {
+			t.Errorf("%q: code %d, out %q, err %q", option, c, out, errOut)
+		}
+		entry, on, _ := m.system.Entry(hamID)
+		if want := `"` + m.exe + `" http --no-window --with-pat`; !on || !strings.HasPrefix(entry, `"`) ||
+			runtime.GOOS != "windows" && entry != want {
+			t.Errorf("%q: entry %q, want %q", option, entry, want)
+		}
+		m.has(t, install.Login)
+
+		if c, out, errOut := run("uninstall"); c != 0 || errOut != "" || !strings.Contains(out, "removed ") {
+			t.Errorf("uninstall: code %d, out %q, err %q", c, out, errOut)
+		}
+		m.nothingDone(t)
 	}
-	m.nothingDone(t)
 }
 
 func TestInstallCommandFailure(t *testing.T) {
@@ -222,6 +318,9 @@ func TestInstallCommandFailure(t *testing.T) {
 func TestInstallUsage(t *testing.T) {
 	for _, args := range [][]string{
 		{"install", "--nope"}, {"install", "extra"}, {"install", "-a", "nonsense"}, {"install", "--json"},
+		{"install", "--env", "PATCC_FIRST_PORT"}, {"install", "--env", "HOME=/x"}, {"install", "--user", ""},
+		{"install", "--show", "--boot"}, {"install", "--show", "--user", "ham"}, {"install", "--show", "extra"},
+		{"install", "--no-stop"}, {"uninstall", "--no-start"}, {"uninstall", "--user", ""},
 		{"uninstall", "--nope"}, {"uninstall", "extra"}, {"uninstall", "--addr", "127.0.0.1:1"},
 	} {
 		m := pretend(t, "linux")
@@ -258,6 +357,577 @@ func TestUninstallCommand(t *testing.T) {
 	}
 	if len(m.runner.calls) != 1 || !strings.HasPrefix(m.runner.calls[0], "launchctl bootout gui/") {
 		t.Errorf("calls %q", m.runner.calls)
+	}
+}
+
+func TestInstallNoStart(t *testing.T) {
+	for _, c := range []struct {
+		system string
+		option string
+		want   install.Level
+		says   string
+	}{
+		{"linux", "", install.Login, ""},
+		{"linux", "--boot", install.Boot, ""},
+		{"darwin", "", install.Login, ""},
+		{"darwin", "--boot", install.Login, "Not offered on macOS"},
+		{"darwin", "--boot=false", install.Login, ""},
+		{"windows", "--boot", install.Login, "Not offered on Windows"},
+	} {
+		m := answering(t, c.system)
+		args := []string{"install", "--no-start", "-a", "127.0.0.1:9000", "--with-pat"}
+		if c.option != "" {
+			args = append(args, c.option)
+		}
+		code, out, errOut := run(args...)
+		if code != 0 || errOut != "" || !strings.Contains(out, "wrote ") || !strings.Contains(out, c.says) {
+			t.Errorf("%s %s: code %d, out %q, err %q", c.system, c.option, code, out, errOut)
+		}
+		if c.says == "" && strings.Contains(out, "Not offered") {
+			t.Errorf("%s %s: out %q", c.system, c.option, out)
+		}
+		m.has(t, c.want)
+		if p := m.level(t).SetUp; p == nil || p.Addr != "127.0.0.1:9000" || !p.WithPat || p.Exe != m.exe {
+			t.Errorf("%s: set up %+v", c.system, p)
+		}
+		if m.system.Started() != 0 || m.system.Stopped() != 0 {
+			t.Errorf("%s %s: calls %q", c.system, c.option, m.system.Calls())
+		}
+	}
+}
+
+// Without --no-start, --boot on macOS installs as without it and says why.
+func TestInstallBootNotOffered(t *testing.T) {
+	m := answering(t, "darwin")
+	c, out, errOut := run("install", "--boot")
+	if c != 0 || errOut != "" || !strings.Contains(out, "Not offered on macOS") || strings.Contains(out, "for Linux") {
+		t.Errorf("code %d, out %q, err %q", c, out, errOut)
+	}
+	if m.system.Started() != 1 {
+		t.Errorf("calls %q", m.system.Calls())
+	}
+	m.has(t, install.Login)
+}
+
+// What the system does not let patcc do is said with the command for it, and is
+// no success: the level that was asked for is not reached.
+func TestInstallLingerRefused(t *testing.T) {
+	m := answering(t, "linux")
+	m.system.Fail("loginctl --no-ask-password", "Interactive authentication required.\n")
+	c, out, errOut := run("install", "--no-start", "--boot")
+	if c != 1 || !strings.Contains(out, "wrote ") ||
+		!strings.Contains(errOut, "sudo "+m.exe+" install --boot --user ham") ||
+		!strings.Contains(errOut, "Interactive authentication required.") {
+		t.Errorf("code %d, out %q, err %q", c, out, errOut)
+	}
+	m.has(t, install.Login)
+}
+
+func TestInstallRefusals(t *testing.T) {
+	for _, system := range []string{"linux", "darwin", "windows"} {
+		for _, option := range []string{"--with-pat", "--no-start"} {
+			m := answering(t, system)
+			c, out, errOut := run("install", option, "--env", "PATCC_PAT_BIN=se\x01cret")
+			if c != 1 || !strings.Contains(errOut, "PATCC_PAT_BIN") || strings.Contains(out+errOut, "cret") {
+				t.Errorf("%s %s: code %d, out %q, err %q", system, option, c, out, errOut)
+			}
+			m.nothingDone(t)
+
+			m = answering(t, system)
+			m.temp = filepath.Dir(m.exe)
+			c, out, errOut = run("install", option)
+			if c != 1 || out != "" || !strings.Contains(errOut, "lasting place") {
+				t.Errorf("%s %s: code %d, out %q, err %q", system, option, c, out, errOut)
+			}
+			m.nothingDone(t)
+		}
+	}
+}
+
+func TestInstallEnv(t *testing.T) {
+	for _, option := range []string{"--no-start", "--with-pat"} { // with and without the start
+		m := answering(t, "linux", "PATCC_PAT_ADDR=http://secret.example:1", "PATCC_FIRST_PORT=4700")
+		c, out, errOut := run("install", option, "--env", "PATCC_PAT_ADDR=http://old.example:2",
+			"--env", "PATCC_PAT_ADDR=http://secret.example:2", "--env", "PATH=/srv/secret/bin",
+			"--env", "PATCC_ADDR=127.0.0.1:9000")
+		if c != 0 || errOut != "" {
+			t.Fatalf("code %d, err %q", c, errOut)
+		}
+		for _, want := range []string{`Environment="PATCC_PAT_ADDR=http://secret.example:2"`,
+			`Environment="PATH=/srv/secret/bin"`, ` http -a 127.0.0.1:9000`} {
+			if !strings.Contains(m.unit(t), want) {
+				t.Errorf("the unit lacks %s:\n%s", want, m.unit(t))
+			}
+		}
+		if strings.Contains(m.unit(t), "old.example") {
+			t.Errorf("the last one does not count:\n%s", m.unit(t))
+		}
+		if strings.Contains(out, "secret") || strings.Contains(out, "4700") {
+			t.Errorf("a value is shown: %q", out)
+		}
+		if !strings.Contains(out, "variables set here: PATCC_FIRST_PORT.") {
+			t.Errorf("out %q", out)
+		}
+	}
+}
+
+// A usage error is no place for a value either.
+func TestInstallEnvUsage(t *testing.T) {
+	for _, v := range []string{"secret", "TOKEN=secret", "PATCC_ADDR=secret", "PATCC_ADDR=127.0.0.1:secret"} {
+		m := pretend(t, "linux")
+		c, out, errOut := run("install", "--env", v)
+		if c != 2 || out != "" || strings.Contains(errOut, "secret") {
+			t.Errorf("%q: code %d, out %q, err %q", v, c, out, errOut)
+		}
+		m.nothingDone(t)
+	}
+}
+
+func TestInstallEnvPathWindows(t *testing.T) {
+	answering(t, "windows")
+	c, out, _ := run("install", "--env", `PATH=C:\secret`)
+	if c != 0 || !strings.Contains(out, "PATH") || strings.Contains(out, "secret") {
+		t.Errorf("code %d, out %q", c, out)
+	}
+}
+
+func TestInstallBootFalse(t *testing.T) {
+	for _, noStart := range []bool{true, false} {
+		args := []string{"install", "--boot=false"}
+		started := 1
+		if noStart {
+			args, started = append(args, "--no-start"), 0
+		}
+		m := answering(t, "linux")
+		m.system.SetLinger(true)
+		if c, out, errOut := run(args...); c != 0 || errOut != "" ||
+			!strings.Contains(out, "ran: loginctl disable-linger ham\n") {
+			t.Errorf("%q: code %d, out %q, err %q", args, c, out, errOut)
+		}
+		m.has(t, install.Login)
+		if m.system.Started() != started {
+			t.Errorf("%q: started %d times", args, m.system.Started())
+		}
+
+		m = answering(t, "linux")
+		m.system.SetLinger(true)
+		m.system.Fail("loginctl disable-linger", "Access denied\n")
+		if c, _, errOut := run(args...); c != 1 || !strings.Contains(errOut, "Access denied") ||
+			!strings.Contains(errOut, "sudo loginctl disable-linger ham") {
+			t.Errorf("%q refused: code %d, err %q", args, c, errOut)
+		}
+		m.has(t, install.Boot)
+	}
+	// Without the option lingering stays as it is.
+	for _, option := range []string{"--no-start", "--with-pat"} {
+		m := answering(t, "linux")
+		m.system.SetLinger(true)
+		if c, _, errOut := run("install", option); c != 0 {
+			t.Errorf("%s: code %d, err %q", option, c, errOut)
+		}
+		m.has(t, install.Boot)
+	}
+}
+
+func TestInstallUserNeedsRoot(t *testing.T) {
+	for _, c := range []struct {
+		system string
+		args   []string
+		want   string // after the program
+	}{
+		{"linux", []string{"install", "--user", "ham", "--boot"}, "install --boot --user ham"},
+		{"linux", []string{"uninstall", "--user", "ham"}, "uninstall --user ham"},
+		{"darwin", []string{"uninstall", "--user", "ham", "--no-stop"}, "uninstall --no-stop --user ham"},
+		{"darwin", []string{"install", "--user", "ham", "--boot=false", "--env", "PATCC_PAT_BIN=secret", "-a", ":1"},
+			"install --addr :1 --boot=false --env PATCC_PAT_BIN=VALUE --user ham"},
+	} {
+		m := answering(t, c.system)
+		code, out, errOut := run(c.args...)
+		if code != 1 || out != "" || !strings.Contains(errOut, "sudo "+install.ShellWord(m.exe)+" "+c.want+"\n") {
+			t.Errorf("%s %q: code %d, out %q, err %q", c.system, c.args, code, out, errOut)
+		}
+		m.nothingDone(t)
+	}
+}
+
+func TestInstallUserLinuxOnlyBoot(t *testing.T) {
+	for _, args := range [][]string{
+		{}, {"--boot=false"}, {"--boot", "--no-start"}, {"--boot", "--with-pat"}, {"--boot", "-a", ":9000"},
+		{"--boot", "--env", "PATCC_FIRST_PORT=1"},
+	} {
+		m := answering(t, "linux")
+		isRoot = func() bool { return true }
+		c, out, errOut := run(append([]string{"install", "--user", "ham"}, args...)...)
+		if c != 2 || out != "" || !strings.Contains(errOut, "--boot alone") {
+			t.Errorf("%q: code %d, out %q, err %q", args, c, out, errOut)
+		}
+		m.nothingDone(t)
+	}
+}
+
+// An administrator reaches the user that is named, and nobody else.
+func TestUserOption(t *testing.T) {
+	m := answering(t, "windows")
+	currentUser = func() (*user.User, error) { return &user.User{Username: "admin", Uid: "500"}, nil }
+	m.startLog(t)
+	c, out, errOut := run("install", "--user", "ham")
+	if c != 0 || errOut != "" || !strings.Contains(out, "patcc starts when ham logs in next.") {
+		t.Errorf("code %d, out %q, err %q", c, out, errOut)
+	}
+	m.has(t, install.Login)
+	if entry, _, _ := m.system.Entry("500"); entry != "" {
+		t.Errorf("the administrator's entry: %q", entry)
+	}
+	if c, _, errOut := run("uninstall", "--user", "ham"); c != 0 {
+		t.Errorf("uninstall: code %d, err %q", c, errOut)
+	}
+	m.nothingDone(t)
+	if got := m.log(t); got != "" {
+		t.Errorf("an administrator's command wrote to the log: %q", got)
+	}
+
+	// The refusals of internal/install come through.
+	for _, args := range [][]string{{"install", "--user", "ham"}, {"uninstall", "--user", "ham"}} {
+		m := answering(t, "darwin")
+		isRoot = func() bool { return true }
+		c, _, errOut := run(args...)
+		if c != 1 || !strings.Contains(errOut, "an administrator cannot change this for the user ham") {
+			t.Errorf("%q: code %d, err %q", args, c, errOut)
+		}
+		m.nothingDone(t)
+	}
+}
+
+func TestUnknownUser(t *testing.T) {
+	for _, args := range [][]string{{"install", "--boot", "--user", "nobody"}, {"uninstall", "--user", "nobody"}} {
+		m := answering(t, "linux")
+		isRoot = func() bool { return true }
+		c, out, errOut := run(args...)
+		if c != 1 || out != "" || !strings.Contains(errOut, "nobody") {
+			t.Errorf("%q: code %d, out %q, err %q", args, c, out, errOut)
+		}
+		m.nothingDone(t)
+	}
+}
+
+// loginctl without a name acts for whoever calls it.
+func TestUserWithoutName(t *testing.T) {
+	for _, args := range [][]string{{"install", "--no-start"}, {"install", "--boot=false"}, {"install", "--show"},
+		{"uninstall", "--no-stop"}, {"install", "--boot", "--user", "ham"}} {
+		m := answering(t, "linux")
+		currentUser = func() (*user.User, error) { return &user.User{Uid: hamID, HomeDir: m.home}, nil }
+		lookupUser = func(string) (*user.User, error) { return currentUser() }
+		isRoot = func() bool { return true }
+		c, out, errOut := run(args...)
+		if c != 1 || out != "" || !strings.Contains(errOut, "name") {
+			t.Errorf("%q: code %d, out %q, err %q", args, c, out, errOut)
+		}
+		m.nothingDone(t)
+	}
+}
+
+func TestInstallShow(t *testing.T) {
+	for _, c := range []struct {
+		system  string
+		options []string // of install before it, or nil
+		linger  bool
+		want    []string
+	}{
+		{"linux", nil, false, []string{"Start with the computer: off"}},
+		{"linux", nil, true, []string{"Start with the computer: off", "Lingering is still on"}},
+		{"linux", []string{"-a", ":9000", "--with-pat", "--env", "PATCC_FIRST_PORT=4700"}, false,
+			[]string{"Start with the computer: at login", "Set up: page :9000, with Pat, with PATCC_FIRST_PORT"}},
+		{"linux", []string{"--boot"}, false, []string{"Start with the computer: at boot", "Set up: page 127.0.0.1:8090"}},
+		{"darwin", nil, false, []string{"Start with the computer: off", "Not offered on macOS"}},
+		{"darwin", []string{"--with-pat"}, false,
+			[]string{"Start with the computer: at login", "Set up: page 127.0.0.1:8090, with Pat", "Not offered on macOS"}},
+		{"windows", []string{"--with-pat"}, false,
+			[]string{"Start with the computer: at login", "Set up: page 127.0.0.1:8090, with Pat", "Not offered on Windows"}},
+	} {
+		m := answering(t, c.system, "PATCC_FIRST_PORT=1")
+		if c.options != nil {
+			if code, _, errOut := run(append([]string{"install", "--no-start"}, c.options...)...); code != 0 {
+				t.Fatalf("code %d, err %q", code, errOut)
+			}
+		}
+		if c.linger {
+			m.system.SetLinger(true)
+		}
+		m.startLog(t)
+		status, before := m.level(t), len(m.system.Calls())
+		code, out, errOut := run("install", "--show")
+		lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+		if code != 0 || errOut != "" || len(lines) != len(c.want) {
+			t.Fatalf("%s %q: code %d, out %q, err %q", c.system, c.options, code, out, errOut)
+		}
+		for i, want := range c.want {
+			if !strings.HasPrefix(lines[i], want) {
+				t.Errorf("%s %q: line %q, want %q", c.system, c.options, lines[i], want)
+			}
+		}
+		for _, call := range m.system.Calls()[before:] {
+			if !strings.Contains(call, "is-enabled") && !strings.Contains(call, "show-user") &&
+				!strings.Contains(call, "print-disabled") {
+				t.Errorf("%s: it ran %q", c.system, call)
+			}
+		}
+		if after := m.level(t); after.Level != status.Level || m.log(t) != "" {
+			t.Errorf("%s: level %q, was %q; log %q", c.system, after.Level, status.Level, m.log(t))
+		}
+	}
+}
+
+// Someone else's unit is started all the same, and is not patcc's to read.
+func TestInstallShowUnreadable(t *testing.T) {
+	m := answering(t, "linux")
+	if c, _, errOut := run("install", "--no-start"); c != 0 {
+		t.Fatal(errOut)
+	}
+	unit := filepath.Join(m.home, ".config", "systemd", "user", "patcc.service")
+	if err := os.WriteFile(unit, []byte("[Service]\nExecStart=/bin/other secret\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, out, _ := run("install", "--show")
+	if c != 0 || !strings.Contains(out, "at login\nSet up: ") || strings.Contains(out, "secret") {
+		t.Errorf("code %d, out %q", c, out)
+	}
+}
+
+func TestInstallShowFails(t *testing.T) {
+	m := answering(t, "windows")
+	m.system.FailNextEntry(errors.New("no registry today"))
+	if c, out, errOut := run("install", "--show"); c != 1 || out != "" || !strings.Contains(errOut, "no registry today") {
+		t.Errorf("code %d, out %q, err %q", c, out, errOut)
+	}
+}
+
+func TestUninstallNoStop(t *testing.T) {
+	for _, system := range []string{"linux", "darwin", "windows"} {
+		m := answering(t, system)
+		if c, _, errOut := run("install"); c != 0 {
+			t.Fatalf("%s: code %d, err %q", system, c, errOut)
+		}
+		c, out, errOut := run("uninstall", "--no-stop")
+		if c != 0 || errOut != "" || strings.Contains(out, "Lingering") {
+			t.Errorf("%s: code %d, out %q, err %q", system, c, out, errOut)
+		}
+		m.has(t, install.Off)
+		if m.system.Stopped() != 0 {
+			t.Errorf("%s: calls %q", system, m.system.Calls())
+		}
+	}
+	// Lingering stays on, and that is said.
+	m := answering(t, "linux")
+	run("install", "--no-start", "--boot")
+	c, out, _ := run("uninstall", "--no-stop")
+	if c != 0 || !strings.Contains(out, "Lingering is still on") || !m.system.Linger() {
+		t.Errorf("code %d, out %q, lingering %v", c, out, m.system.Linger())
+	}
+}
+
+func TestInstallWritesLog(t *testing.T) {
+	for _, c := range []struct {
+		system string
+		args   []string
+		want   []string
+	}{
+		{"linux", []string{"install"}, []string{"now at login", `by "patcc install"`, "wrote ",
+			"ran: systemctl --user enable --now patcc.service"}},
+		{"linux", []string{"install", "--boot"}, []string{"now at boot"}},
+		{"linux", []string{"install", "--no-start", "--boot"}, []string{"now at boot", "ran: systemctl --user enable patcc.service"}},
+		{"linux", []string{"install", "--no-start", "--env", "PATCC_PAT_BIN=secret"}, []string{"now at login"}},
+		{"linux", []string{"uninstall"}, []string{"now off", `by "patcc uninstall"`, "removed "}},
+		{"linux", []string{"uninstall", "--no-stop"}, []string{"now off", "ran: systemctl --user disable patcc.service"}},
+		{"darwin", []string{"install"}, []string{"now at login", "wrote ", "ran: launchctl bootstrap"}},
+		{"darwin", []string{"uninstall", "--no-stop"}, []string{"now off", "removed "}},
+		{"windows", []string{"install"}, []string{"now at login", "wrote the value patcc in the registry"}},
+		{"windows", []string{"uninstall"}, []string{"now off", "removed the value patcc in the registry"}},
+	} {
+		m := answering(t, c.system)
+		if c.args[0] == "uninstall" {
+			run("install", "--no-start")
+		}
+		m.startLog(t)
+		if code, _, errOut := run(c.args...); code != 0 || errOut != "" {
+			t.Errorf("%s %q: code %d, err %q", c.system, c.args, code, errOut)
+		}
+		got := m.log(t)
+		for _, want := range append(c.want, "start with the computer: now ") {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s %q: the log lacks %q: %q", c.system, c.args, want, got)
+			}
+		}
+		if strings.Count(got, "\n") != 1 || strings.Contains(got, "secret") {
+			t.Errorf("%s %q: the log is %q", c.system, c.args, got)
+		}
+	}
+}
+
+// Of a command that failed only the command is in the log: what the system
+// answered may be long, and may hold anything.
+func TestInstallLogsWhatWasDone(t *testing.T) {
+	m := answering(t, "linux")
+	m.startLog(t)
+	m.system.Fail("loginctl --no-ask-password", "no\n")
+	run("install", "--no-start", "--boot")
+	got := m.log(t)
+	if !strings.Contains(got, "now at login") || !strings.HasSuffix(got, "enable-linger ham (failed)\n") {
+		t.Errorf("the log is %q", got)
+	}
+}
+
+func TestInstallLogsNothingUnchanged(t *testing.T) {
+	for _, c := range []struct {
+		system string
+		args   []string
+	}{
+		{"darwin", []string{"uninstall"}}, {"darwin", []string{"uninstall", "--no-stop"}},
+		{"linux", []string{"uninstall", "--no-stop"}}, {"windows", []string{"uninstall"}},
+		{"linux", []string{"install", "--env", "PATCC_PAT_BIN=\x01"}},
+	} {
+		m := answering(t, c.system)
+		m.startLog(t)
+		run(c.args...)
+		if got := m.log(t); got != "" {
+			t.Errorf("%s %q: the log is %q", c.system, c.args, got)
+		}
+	}
+}
+
+func TestInstallMakesNoLog(t *testing.T) {
+	m := answering(t, "darwin")
+	missing := filepath.Join(m.state, "missing")
+	for _, state := range []string{m.state, missing} {
+		t.Setenv("PATCC_STATE_DIR", state)
+		for _, command := range []string{"install", "uninstall"} {
+			if c, _, errOut := run(command); c != 0 || errOut != "" {
+				t.Errorf("%s: code %d, err %q", command, c, errOut)
+			}
+		}
+	}
+	if files, err := os.ReadDir(m.state); err != nil || len(files) != 0 {
+		t.Errorf("in the state folder: %v, %v", files, err)
+	}
+	// Without a log, nothing is asked for its sake.
+	if calls := m.system.Calls(); slices.ContainsFunc(calls, func(s string) bool { return strings.Contains(s, "print-disabled") }) {
+		t.Errorf("calls %q", calls)
+	}
+}
+
+// The log is that of the patcc that is set up, and is never renamed: a new file
+// could then be made.
+func TestInstallLogFolder(t *testing.T) {
+	m := answering(t, "darwin")
+	other := t.TempDir()
+	log := filepath.Join(other, eventlog.FileName)
+	if err := os.WriteFile(log, make([]byte, 600*1024), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.startLog(t)
+	if c, _, errOut := run("install", "--no-start", "--env", "PATCC_STATE_DIR="+other); c != 0 {
+		t.Fatalf("code %d, err %q", c, errOut)
+	}
+	files, err := os.ReadDir(other)
+	if err != nil || len(files) != 1 {
+		t.Errorf("in the state folder: %v, %v", files, err)
+	}
+	if data, _ := os.ReadFile(log); !strings.Contains(string(data), "now at login") {
+		t.Error("the log lacks the line")
+	}
+	if got := m.log(t); got != "" {
+		t.Errorf("the other log is %q", got)
+	}
+}
+
+// shellSplit splits a line as a shell does, for the quotes that ShellWord makes.
+func shellSplit(t *testing.T, line string) []string {
+	t.Helper()
+	var words []string
+	var word strings.Builder
+	inWord, quoted := false, false
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case c == '\'':
+			quoted, inWord = !quoted, true
+		case quoted:
+			word.WriteByte(c)
+		case c == '\\':
+			i++
+			word.WriteByte(line[i])
+			inWord = true
+		case c == ' ':
+			if inWord {
+				words = append(words, word.String())
+				word.Reset()
+				inWord = false
+			}
+		default:
+			word.WriteByte(c)
+			inWord = true
+		}
+	}
+	if quoted {
+		t.Fatalf("a quote is not closed: %s", line)
+	}
+	if inWord {
+		words = append(words, word.String())
+	}
+	return words
+}
+
+// The commands that patcc tells an operator to type do what they are for.
+func TestCommandFromStepRuns(t *testing.T) {
+	m := answering(t, "linux")
+	spaced := filepath.Join(filepath.Dir(m.exe), "my apps")
+	if err := os.Mkdir(spaced, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m.exe = filepath.Join(spaced, "patcc")
+	if err := os.WriteFile(m.exe, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	typed := func(command string) {
+		t.Helper()
+		words := shellSplit(t, command)
+		if words[0] != m.exe {
+			t.Fatalf("%q does not start %s", words, m.exe)
+		}
+		if c, out, errOut := run(words[1:]...); c != 0 || errOut != "" {
+			t.Fatalf("%s: code %d, out %q, err %q", command, c, out, errOut)
+		}
+	}
+	machine, err := machine("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := install.Params{Exe: m.exe, WithPat: true, Addr: "127.0.0.1:9000", Path: "/opt/ham/bin:/usr/bin",
+		Env: []string{"PATCC_CONFIG_DIR=/srv/it's here", "PATCC_PAT_BIN=/a b/$pat"}}
+
+	// To boot, where the system refuses lingering.
+	m.system.Fail("loginctl --no-ask-password", "Access denied\n")
+	_, err = machine.Arm(p, install.Boot)
+	var byHand *install.ByHand
+	if !errors.As(err, &byHand) {
+		t.Fatalf("Arm: %v", err)
+	}
+	m.has(t, install.Login)
+	command, ok := strings.CutPrefix(byHand.Step.Command, "sudo ")
+	if !ok {
+		t.Fatalf("command %q", byHand.Step.Command)
+	}
+	isRoot = func() bool { return true }
+	typed(command)
+	m.has(t, install.Boot)
+	isRoot = func() bool { return false }
+
+	// And back to login, with the same patcc.
+	typed(machine.Step(p, install.Boot, install.Login).Command)
+	m.has(t, install.Login)
+	if got := m.level(t).SetUp; got == nil || len(p.Differences(*got)) != 0 || got.Path != p.Path {
+		t.Errorf("set up is %+v, want %+v", got, p)
+	}
+	if m.system.Started() != 0 || m.system.Stopped() != 0 {
+		t.Errorf("calls %q", m.system.Calls())
 	}
 }
 

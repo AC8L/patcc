@@ -352,7 +352,7 @@ func (d *done) armSystemd(m Machine, p Params, to Level) error {
 	}
 	if to == Login {
 		if m.EndLinger {
-			return d.run("loginctl", m.ofUser("disable-linger")...)
+			return d.endLinger(m)
 		}
 		if m.lingers() {
 			d.say("Lingering is on for your user, so patcc also starts with nobody logged in.")
@@ -380,6 +380,19 @@ func (d *done) askLinger(m Machine, p Params) error {
 		}}
 	}
 	d.say("ran: %s", line)
+	return nil
+}
+
+// endLinger turns lingering off. Where the system refuses it, the operator gets
+// the command.
+func (d *done) endLinger(m Machine) error {
+	args := m.ofUser("disable-linger")
+	if err := d.run("loginctl", args...); err != nil {
+		return &ByHand{Step{
+			Command: shellLine(append([]string{"sudo", "loginctl"}, args...)...),
+			Why:     "The system did not let patcc turn lingering off for your user: " + err.Error(),
+		}}
+	}
 	return nil
 }
 

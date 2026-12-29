@@ -303,7 +303,7 @@ func (d *done) installLaunchd(p Params, boot bool) error {
 		return err
 	}
 	if boot {
-		d.say("--boot is for Linux; on macOS patcc starts when you log in")
+		d.say("%s", Machine{GOOS: "darwin"}.BootRefusal())
 	}
 	file := plistFile(p.Home)
 	replacing := exists(file)

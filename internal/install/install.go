@@ -145,7 +145,8 @@ func unsupported(goos string) error {
 
 // Install writes the service file under home and has the system start it. With
 // boot, on Linux, it also starts when nobody is logged in. The messages say
-// what was done, also when there is an error.
+// what was done, also when there is an error. Windows has no service to start:
+// there only Machine sets patcc up.
 func Install(goos string, p Params, home string, r Runner, boot bool) (messages []string, err error) {
 	d := &done{runner: r}
 	p.Home = home
@@ -154,10 +155,6 @@ func Install(goos string, p Params, home string, r Runner, boot bool) (messages 
 		err = d.installLaunchd(p, boot)
 	case "linux":
 		err = d.installSystemd(p, boot)
-	case "windows":
-		d.say("Nothing was installed. To start patcc when you log in, press Win+R, enter shell:startup, "+
-			"and in the folder that opens make a shortcut with this target:\n  %s", windowsTarget(p))
-		err = unsupported("Windows")
 	default:
 		err = unsupported(goos)
 	}
@@ -176,16 +173,8 @@ func Uninstall(goos string, home string, r Runner) (messages []string, err error
 		// --boot may have turned it on, and others may rely on it.
 		d.say("If patcc was installed with --boot, lingering is still on for your user. " +
 			"If nothing else needs it: loginctl disable-linger")
-	case "windows":
-		d.say("Nothing was removed. If you added patcc to Startup, press Win+R, enter shell:startup, " +
-			"and delete the shortcut.")
-		err = unsupported("Windows")
 	default:
 		err = unsupported(goos)
 	}
 	return d.messages, err
-}
-
-func windowsTarget(p Params) string {
-	return strings.Join(append([]string{`"` + p.Exe + `"`}, p.Arguments()...), " ")
 }

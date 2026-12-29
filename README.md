@@ -167,8 +167,9 @@ a Mac, ALSA on Linux, and which `xara` program patcc uses.
 | `patcc modem RADIO [stop]` | Show a radio's modem, or stop it |
 | `patcc use hf\|fm RADIO\|none` | Choose the radio for Pat's VARA HF or VARA FM; Pat has no entry named XARA |
 | `patcc hamlib rescan` | Look for Hamlib again, as after installing it or changing its folder |
-| `patcc install [--with-pat] [--boot] [-a ADDRESS]` | Start the service at login |
-| `patcc uninstall` | No longer start the service at login |
+| `patcc install [--with-pat] [--boot[=false]] [-a ADDRESS] [--env NAME=VALUE] [--no-start] [--user NAME]` | Start the service at login |
+| `patcc install --show` | Show what is set up to start |
+| `patcc uninstall [--no-stop] [--user NAME]` | No longer start the service at login |
 | `patcc stop [--yes]` | Stop the service, with its radios, the modems that it runs and the Pat it started; the log then says how to start it again |
 | `patcc version` | Print the version |
 
@@ -187,7 +188,7 @@ runs. `bind` asks when it changes the binding of a modem that runs, and `modem R
 For Pat's address and program, Hamlib's folder, the first port, starting Pat and the four values of XARA, the
 page and `patcc settings` have settings too. A variable goes before the setting; `patcc settings` then shows the
 variable's value and names the variable. The variables that count are those of the running service: one started by
-`patcc install` does not see the variables of your terminal.
+`patcc install` does not see the variables of your terminal, only those given with `--env NAME=VALUE`.
 
 | Variable | Meaning | If not set |
 | --- | --- | --- |
@@ -272,7 +273,7 @@ variable's value and names the variable. The variables that count are those of t
   `XDG_STATE_HOME` says otherwise. `patcc log` and the page show only what happened since patcc started.
 - On Linux the user who runs patcc needs permission to use the serial port. On Raspberry Pi OS and Debian, that
   is being in the group `dialout`.
-- On Windows, starting at login is set up by hand. `patcc install` installs nothing there and tells you how.
+- On Windows, `patcc install` sets up the start at the next login and starts nothing now.
   `patcc.exe http --no-window` runs patcc without a console window; what it prints is then in `output.log` in the
   state folder.
 

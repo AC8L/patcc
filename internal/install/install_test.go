@@ -336,17 +336,15 @@ func empty(t *testing.T, folder string) bool {
 	return len(entries) == 0
 }
 
-func TestInstallWindowsOnlyExplains(t *testing.T) {
+// Windows is set up through Machine alone.
+func TestOtherSystems(t *testing.T) {
 	home, r := t.TempDir(), &fakeRunner{}
-	p := Params{Exe: `C:\ham radio\patcc.exe`, WithPat: true, Addr: "127.0.0.1:9000"}
-	messages, err := Install("windows", p, home, r, false)
-	if err == nil {
-		t.Error("no error")
-	}
-	all := strings.Join(messages, "\n")
-	for _, want := range []string{"shell:startup", `"C:\ham radio\patcc.exe" http -a 127.0.0.1:9000 --with-pat`} {
-		if !strings.Contains(all, want) {
-			t.Errorf("messages lack %q: %q", want, messages)
+	for _, goos := range []string{"plan9", "windows"} {
+		if messages, err := Install(goos, params, home, r, false); err == nil || len(messages) != 0 {
+			t.Errorf("install on %s: %q, %v", goos, messages, err)
+		}
+		if messages, err := Uninstall(goos, home, r); err == nil || len(messages) != 0 {
+			t.Errorf("uninstall on %s: %q, %v", goos, messages, err)
 		}
 	}
 	if !empty(t, home) || len(r.calls) != 0 {
@@ -354,20 +352,11 @@ func TestInstallWindowsOnlyExplains(t *testing.T) {
 	}
 }
 
-func TestOtherSystems(t *testing.T) {
-	home, r := t.TempDir(), &fakeRunner{}
-	if _, err := Install("plan9", params, home, r, false); err == nil {
-		t.Error("install: no error")
-	}
-	if _, err := Uninstall("plan9", home, r); err == nil {
-		t.Error("uninstall: no error")
-	}
-	if messages, err := Uninstall("windows", home, r); err == nil ||
-		!strings.Contains(strings.Join(messages, "\n"), "shell:startup") {
-		t.Errorf("uninstall on Windows: %q, %v", messages, err)
-	}
-	if !empty(t, home) || len(r.calls) != 0 {
-		t.Errorf("something was done: calls %q", r.calls)
+func TestInstallDarwinBoot(t *testing.T) {
+	stubUser(t)
+	messages, err := Install("darwin", params, t.TempDir(), &fakeRunner{}, true)
+	if err != nil || !slices.Contains(messages, Machine{GOOS: "darwin"}.BootRefusal()) {
+		t.Errorf("messages %q, %v", messages, err)
 	}
 }
 

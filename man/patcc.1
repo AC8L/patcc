@@ -151,13 +151,24 @@ VARA FM, and this command sets exactly that, the address of the entry to
 where patcc listens for XARA and its rig to the radio. With \fBnone\fP the
 entry gets no rig and keeps its address.
 .TP
-\fIinstall\fP [\-\-with\-pat] [\-\-boot] [\-a ADDRESS]
-Start the service at login: with launchd on macOS, with systemd on Linux.
-\fB\-\-boot\fP, on Linux, starts it when the machine starts. On Windows it
-only tells how to do it by hand.
+\fIinstall\fP [\-\-with\-pat] [\-\-boot[=false]] [\-a ADDRESS] [\-\-env NAME=VALUE]... [\-\-no\-start] [\-\-user NAME]
+Start the service at login: with launchd on macOS, with systemd on Linux, with
+an entry in the registry on Windows. On macOS and Linux it is started now too,
+unless \fB\-\-no\-start\fP is given. \fB\-\-boot\fP, on Linux, starts it when
+the machine starts, by turning lingering on for your user;
+\fB\-\-boot=false\fP turns lingering off. \fB\-\-env\fP gives the service a
+PATCC_ variable or PATH, and may be given more than once; on Windows PATH is
+not used. \fB\-\-user\fP is for an administrator who acts for another user:
+on Linux it goes with \fB\-\-boot\fP alone, and on macOS it is refused.
 .TP
-\fIuninstall\fP
-No longer start the service at login.
+\fIinstall \-\-show\fP
+Show whether the service starts at login, at boot or not at all, and how it is
+started. It changes nothing.
+.TP
+\fIuninstall\fP [\-\-no\-stop] [\-\-user NAME]
+No longer start the service at login. On macOS and Linux it is stopped now
+too, unless \fB\-\-no\-stop\fP is given. \fB\-\-user\fP is for an
+administrator who acts for another user, on Windows.
 .TP
 \fIstop\fP [\-\-yes]
 Stop the running service, with every rigctld and the Pat that it started. It
@@ -200,7 +211,7 @@ them, and downloads nothing while it runs.
 .SH ENVIRONMENT
 A variable that is set where the service runs goes before the setting of the
 same meaning. A service started by \fBpatcc install\fP does not see the
-variables of a terminal.
+variables of a terminal, only those given to it with \fB\-\-env\fP.
 .TP
 \fIPATCC_ADDR\fP
 Address of patcc's page, for the service and for the commands that talk to it.

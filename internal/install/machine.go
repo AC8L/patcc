@@ -34,7 +34,7 @@ type Machine struct {
 	Runner    Runner
 	Entries   LoginEntries // Windows only
 	Daemons   string       // "" is /Library/LaunchDaemons
-	EndLinger bool         // Linux: Arm(Login) turns lingering off; only --boot=false sets it
+	EndLinger bool         // Linux: Arm(Login) turns lingering off, or gives ByHand; only --boot=false sets it
 }
 
 // Status is what the system has set up.
@@ -90,6 +90,17 @@ func (m Machine) Arm(p Params, to Level) (messages []string, err error) {
 	default:
 		err = unsupported(m.GOOS)
 	}
+	return d.messages, err
+}
+
+// EndLingering turns lingering off for the operator, as an Arm with EndLinger
+// does, for a caller that has set up the rest in another way.
+func (m Machine) EndLingering() (messages []string, err error) {
+	d := &done{runner: m.Runner}
+	if m.GOOS != "linux" {
+		return nil, fmt.Errorf("there is no lingering on %s", m.GOOS)
+	}
+	err = d.endLinger(m)
 	return d.messages, err
 }
 

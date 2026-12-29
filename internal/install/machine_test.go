@@ -231,6 +231,26 @@ func TestLinuxBootToLoginIsACommand(t *testing.T) {
 	has(t, m, Login, &armed)
 }
 
+func TestLinuxEndLingeringRefused(t *testing.T) {
+	m, s := linux(t)
+	arm(t, m, armed, Boot)
+	s.Fail("loginctl disable-linger", "Access denied\n")
+	m.EndLinger = true
+	_, armErr := m.Arm(armed, Login)
+	messages, err := m.EndLingering()
+	for _, err := range []error{armErr, err} {
+		var byHand *ByHand
+		if !errors.As(err, &byHand) {
+			t.Fatalf("err %v", err)
+		}
+		if byHand.Step.Command != "sudo loginctl disable-linger ham" || !strings.Contains(byHand.Step.Why, "Access denied") {
+			t.Errorf("step %+v", byHand.Step)
+		}
+	}
+	equal(t, "messages", messages, []string{"ran: loginctl disable-linger ham (failed)"})
+	has(t, m, Boot, &armed)
+}
+
 // The level is what the system has: with lingering on, patcc starts at boot.
 func TestLinuxOnWithLingerLeftOn(t *testing.T) {
 	m, s := linux(t)

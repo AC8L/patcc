@@ -34,20 +34,37 @@ output.log in the state folder, which is written anew each time. Stop it with
 
 Only one patcc can run with the same config or state folder.`,
 
-	"install": `Makes "patcc http" start by itself when you log in: with launchd on macOS and
-with systemd on Linux. On Linux, --boot starts it when the machine starts,
-before anyone logs in, as on a Raspberry Pi with no screen. On Windows nothing
-is installed, and the command tells how to set it up by hand.
+	"install": `Makes "patcc http" start by itself when you log in: with launchd on macOS,
+with systemd on Linux, and with an entry in the registry on Windows. On macOS
+and Linux it also starts the service now. --no-start leaves that out, and a
+patcc that runs goes on as it is; on Windows it is always so.
+
+On Linux, --boot starts it when the machine starts, before anyone logs in, as
+on a Raspberry Pi with no screen: it turns lingering on for your user.
+--boot=false turns lingering off again, for everything that runs as you.
+Without either, lingering stays as it is. On macOS and Windows a start before
+the login is not offered.
 
 --with-pat and -a ADDRESS are for the service, as with "patcc http". The
 service does not see the PATCC_ variables of this terminal: use the settings
-instead.
+instead, or give each one with --env NAME=VALUE, which takes PATH too, except
+on Windows.
+
+--user NAME is for an administrator who acts for another user. On Linux it
+goes with --boot alone, and that user must have run "patcc install" before.
+On macOS it is refused.
+
+--show says what is set up, and changes nothing.
 
 Run it from where the program is to stay; a program in a temporary folder is
 refused. "patcc uninstall" undoes it.`,
 
-	"uninstall": `Undoes "patcc install": the service no longer starts by itself. The radios
-and the settings stay.`,
+	"uninstall": `Undoes "patcc install": the service no longer starts by itself. On macOS and
+Linux it is also stopped now. --no-stop leaves that out, and a patcc that runs
+goes on until it is stopped; on Windows it is always so. The radios and the
+settings stay, and on Linux so does lingering, if it is on.
+
+--user NAME is for an administrator who acts for another user, on Windows.`,
 
 	"stop": `Stops the running service, as Ctrl-C in its terminal does: it stops every
 rigctld that it started and the Pat that it started, and the page no longer
