@@ -325,9 +325,6 @@ func (m Machine) ofUser(args ...string) []string {
 
 // armSystemd is Machine.Arm on Linux.
 func (d *done) armSystemd(m Machine, p Params, to Level) error {
-	if text := m.BootRefusal(); to == Boot && text != "" {
-		return errors.New(text)
-	}
 	file := unitFile(m.Home)
 	if m.Admin {
 		// "systemctl --user" would reach the administrator's own services.

@@ -178,8 +178,6 @@ func (m Machine) AdminRefusal(to Level) string {
 	case m.GOOS == "linux" && to == Off:
 		return "On Linux an administrator can only turn lingering on for another user. " +
 			"To switch patcc off, that user runs: patcc uninstall"
-	case m.GOOS == "linux":
-		return m.BootRefusal() // lingering leads to no other level
 	}
 	return ""
 }

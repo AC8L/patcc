@@ -1402,8 +1402,9 @@ func TestInstallBootFromAppImage(t *testing.T) {
 		if !m.system.Linger() {
 			t.Errorf("%q: calls %q", args, m.system.Calls())
 		}
-		if _, out, _ := run("install", "--show"); strings.Contains(out, "Not offered") {
-			t.Errorf("--show: %q", out)
+		c, out, errOut = run("install", "--show")
+		if c != 0 || !strings.Contains(out, "Start with the computer: at boot\n") {
+			t.Errorf("--show: code %d, out %q, err %q", c, out, errOut)
 		}
 	}
 
@@ -1442,7 +1443,8 @@ func TestAppImageWithLingerOn(t *testing.T) {
 	const saysLinger = "Lingering is on for your user, so patcc also starts with nobody logged in."
 	m := answering(t, "linux")
 	m.system.SetLinger(true)
-	m.inAppImage(t, m.exe+".AppImage", ".mount_patccAAAAAA")
+	file := m.exe + ".AppImage"
+	m.inAppImage(t, file, ".mount_patccAAAAAA")
 	for _, args := range [][]string{{"install"}, {"install", "--boot"}, {"install", "--no-start"}, {"install", "--no-start", "--boot"}} {
 		c, out, errOut := run(args...)
 		// Only the one that is set up at login says that lingering is on.
@@ -1462,7 +1464,8 @@ func TestAppImageWithLingerOn(t *testing.T) {
 		if to != "" && len(v.Differs) != 0 {
 			t.Errorf("to %q: it differs: %q", to, v.Differs)
 		}
-		if step := v.Steps[install.Login]; !strings.Contains(step.Command, "--boot=false") {
+		if step := v.Steps[install.Login]; !strings.Contains(step.Command, "--boot=false") ||
+			!strings.HasPrefix(step.Command, install.ShellWord(file)+" ") || strings.Contains(step.Command, ".mount_") {
 			t.Errorf("to %q: the step to login: %+v", to, step)
 		}
 	}

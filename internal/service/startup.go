@@ -75,15 +75,10 @@ func (s *Service) SetStartup(to install.Level) (StartupView, error) {
 	if run.Refusal != nil && (to != install.Off || m.GOOS == "") {
 		return StartupView{}, refuse("invalid", "%v", run.Refusal)
 	}
-	before := s.readStartup(run, false)
 	if text := m.BootRefusal(); to == install.Boot && text != "" {
-		// Lingering may have what is set up start at boot all the same. To set
-		// that up anew takes no more than a start at login does.
-		if before.Level != install.Boot {
-			return StartupView{}, refuse("invalid", "%s", text)
-		}
-		to = install.Login
+		return StartupView{}, refuse("invalid", "%s", text)
 	}
+	before := s.readStartup(run, false)
 	if to != install.Off && before.Error != "" { // whether it takes a command is not known
 		return StartupView{}, errors.New(before.Error)
 	}

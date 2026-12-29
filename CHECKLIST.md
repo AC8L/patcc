@@ -468,7 +468,7 @@ draft build. `./APPIMAGE` below stands for that file. Note the system, the deskt
 7. Restart the computer and do not log in. After a few minutes log in over SSH from another computer, or at the
    screen, and look at `systemctl --user status patcc` and at the times in `patcc.log`.
    **See:** `systemctl --user status patcc` says that patcc started before the login, and the page answers. If the
-   AppImage could not be mounted, note what it says.
+   AppImage could not be mounted, note what `journalctl --user -u patcc` says.
 8. Untick **Also with nobody logged in**.
    **See:** nothing is changed yet, and the page shows the command that turns lingering off. Type it in a
    terminal: the page shows "Now: at login".

@@ -322,7 +322,10 @@ An AppImage has one limit here. One that runs unpacked, because the system
 cannot mount it, cannot be set up at all, as patcc could not be stopped properly
 as a service: install the package fuse3, or take the archive. The start of an
 AppImage with nobody logged in has not been tried on a real machine. What is set
-up names the .AppImage file itself, so keep it in a lasting folder.
+up names the .AppImage file itself, so keep it in a lasting folder. A newer
+AppImage is another file. Before you delete the old one, stop patcc, start the
+new file and press \fISet it up as it runs now\fP in Patcc Settings, or run the
+new file's \fBpatcc install\fP again.
 .PP
 What is set up is the patcc that runs: its program, the page's address, the
 option \fB\-\-with\-pat\fP, its PATCC_ variables, with relative folders and

@@ -137,9 +137,11 @@ Settings** on the page, or run `patcc install`; `patcc uninstall` undoes that. O
 logs in, also tick **Also with nobody logged in** there, or run `patcc install --boot`.
 
 An AppImage that runs unpacked, because the system cannot mount it, cannot be set up at all. Keep the file in a
-lasting folder before you switch this on: what is set up names the file. The start with nobody logged in can be set
-up from an AppImage as from the archive, but that has not been tried on a real machine yet. So on a computer with no
-screen the archive is the surer choice.
+lasting folder before you switch this on: what is set up names the file. A newer AppImage is another file. Before you
+delete the old one, stop patcc, start the new file and press **Set it up as it runs now** under **Patcc Settings**,
+or run the new file's `install` again. The start with nobody logged in can be set up from an AppImage as from the
+archive, but that has not been tried on a real machine yet. So on a computer with no screen the archive is the surer
+choice.
 
 ## Hamlib and Pat
 
