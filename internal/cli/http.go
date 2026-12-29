@@ -131,13 +131,45 @@ func setVariables(variables []string) error {
 	return nil
 }
 
+// withoutWindow starts this patcc again without a console window, for a start at
+// login on Windows, and ends. args are those of this one.
+func (c *cmdline) withoutWindow(args []string) int {
+	exe, err := ownFile()
+	if err != nil {
+		return c.end(err)
+	}
+	state, err := dirs.State(c.env.Getenv)
+	if err != nil {
+		return c.end(err)
+	}
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		return c.end(err)
+	}
+	again := []string{"http"}
+	for _, arg := range args {
+		if name, _, _ := strings.Cut(arg, "="); name != "--no-window" {
+			again = append(again, arg)
+		}
+	}
+	output := filepath.Join(state, "output.log")
+	if err := startWithoutWindow(exe, again, output); err != nil {
+		return c.end(fmt.Errorf("patcc cannot start itself without a window: %w", err))
+	}
+	fmt.Fprintf(c.env.Stdout, "patcc was started without a window. What it prints is in %s\n", output)
+	return exitDone
+}
+
 func runHTTP(env *Env, args []string) int {
 	c := newCmdline(env, "http")
 	c.flags.StringVarP(&c.addr, "addr", "a", "", "address of the page (default "+defaultAddr+")")
 	withPat := c.flags.Bool("with-pat", false, "start Pat too")
 	variables := c.flags.StringArray("env", nil, "set a PATCC_ variable, as NAME=VALUE")
+	noWindow := c.flags.Bool("no-window", false, "Windows: run without a console window")
 	if _, code, ok := c.parse(args, 0, 0); !ok {
 		return code
+	}
+	if *noWindow && goos != "windows" {
+		return c.usage("--no-window is for Windows")
 	}
 	// Before anything reads a variable: these count as the terminal's own do.
 	if err := setVariables(*variables); err != nil {
@@ -146,6 +178,10 @@ func runHTTP(env *Env, args []string) int {
 	addr := address(c.addr, env.Getenv)
 	if _, _, err := net.SplitHostPort(addr); err != nil {
 		return c.usage("the address %q is not HOST:PORT", addr)
+	}
+	// Before any lock: the patcc that this one starts takes them.
+	if *noWindow {
+		return c.withoutWindow(args)
 	}
 
 	set, err := env.Carried()

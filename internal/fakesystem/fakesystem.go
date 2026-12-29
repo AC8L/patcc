@@ -1,6 +1,7 @@
 // Package fakesystem is a pretend system that starts patcc with the computer,
 // for tests and trial runs. It answers the commands that patcc gives the real
-// one, runs none of them, and reads and writes no file.
+// one, runs none of them, and reads and writes no file. It is also a pretend
+// registry of Windows, for the programs that start at login.
 package fakesystem
 
 import (
@@ -30,13 +31,18 @@ type System struct {
 	loaded           bool              // the launchd agent
 	disabled         map[string]string // what print-disabled says of a launchd service
 	started, stopped int
+	entries          map[string]string // the programs that Windows starts at login, by SID
+	switchedOff      map[string]bool   // Windows' own mark for them
+	entryError       error             // of the next call about an entry
 }
 
 type failure struct{ prefix, output string }
 
 // New is a system on which nothing is set up. goos is named as in
 // runtime.GOOS.
-func New(goos string) *System { return &System{goos: goos} }
+func New(goos string) *System {
+	return &System{goos: goos, entries: map[string]string{}, switchedOff: map[string]bool{}}
+}
 
 var errExit = errors.New("exit status 1")
 
@@ -248,4 +254,62 @@ func (s *System) Linger() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.linger
+}
+
+// Entry is the command that Windows starts when the user with this SID logs in,
+// or "". on is false for one that was switched off in Windows. This and the two
+// below run no command, so Calls does not have them.
+func (s *System) Entry(sid string) (command string, on bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.takeEntryError(); err != nil {
+		return "", false, err
+	}
+	command = s.entries[sid]
+	return command, command != "" && !s.switchedOff[sid], nil
+}
+
+// SetEntry sets the user's entry, and takes Windows' own "off" mark away.
+func (s *System) SetEntry(sid, command string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.takeEntryError(); err != nil {
+		return err
+	}
+	s.entries[sid] = command
+	delete(s.switchedOff, sid)
+	return nil
+}
+
+// DeleteEntry deletes the user's entry. As in Windows, a mark stays.
+func (s *System) DeleteEntry(sid string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.takeEntryError(); err != nil {
+		return err
+	}
+	delete(s.entries, sid)
+	return nil
+}
+
+// SetSwitchedOff says whether the user switched the entry off in Windows, under
+// "Startup apps".
+func (s *System) SetSwitchedOff(sid string, off bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.switchedOff[sid] = off
+}
+
+// FailNextEntry makes the next call of Entry, SetEntry or DeleteEntry fail with
+// err, and do nothing.
+func (s *System) FailNextEntry(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.entryError = err
+}
+
+func (s *System) takeEntryError() error {
+	err := s.entryError
+	s.entryError = nil
+	return err
 }

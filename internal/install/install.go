@@ -1,5 +1,5 @@
 // Package install makes "patcc http" start at login: a launchd agent on macOS,
-// a systemd user unit on Linux.
+// a systemd user unit on Linux, an entry in the registry on Windows.
 package install
 
 import (

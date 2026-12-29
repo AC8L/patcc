@@ -146,7 +146,7 @@ a Mac, ALSA on Linux, and which `xara` program patcc uses.
 
 | Command | What it does |
 | --- | --- |
-| `patcc http [-a ADDRESS] [--with-pat] [--env NAME=VALUE]` | Run the service: the web page and each radio's `rigctld` |
+| `patcc http [-a ADDRESS] [--with-pat] [--env NAME=VALUE] [--no-window]` | Run the service: the web page and each radio's `rigctld` |
 | `patcc status` | Show the radios, Hamlib and Pat |
 | `patcc models [TEXT]` | List Hamlib's radio models, or those matching the text |
 | `patcc ports` | List the serial ports |
@@ -273,6 +273,8 @@ variable's value and names the variable. The variables that count are those of t
 - On Linux the user who runs patcc needs permission to use the serial port. On Raspberry Pi OS and Debian, that
   is being in the group `dialout`.
 - On Windows, starting at login is set up by hand. `patcc install` installs nothing there and tells you how.
+  `patcc.exe http --no-window` runs patcc without a console window; what it prints is then in `output.log` in the
+  state folder.
 
 ## Not in the first version
 

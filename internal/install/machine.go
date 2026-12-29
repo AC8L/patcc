@@ -65,6 +65,8 @@ func (m Machine) Read() (Status, error) {
 		return m.readSystemd()
 	case "darwin":
 		return m.readLaunchd()
+	case "windows":
+		return m.readWindows()
 	}
 	return Status{}, unsupported(m.GOOS)
 }
@@ -83,6 +85,8 @@ func (m Machine) Arm(p Params, to Level) (messages []string, err error) {
 		err = d.armSystemd(m, p, to)
 	case "darwin":
 		err = d.armLaunchd(m, p, to)
+	case "windows":
+		err = d.armWindows(m, p, to)
 	default:
 		err = unsupported(m.GOOS)
 	}
@@ -98,6 +102,8 @@ func (m Machine) Disarm() (messages []string, err error) {
 		err = d.disarmSystemd(m)
 	case "darwin":
 		err = d.disarmLaunchd(m)
+	case "windows":
+		err = d.disarmWindows(m)
 	default:
 		err = unsupported(m.GOOS)
 	}

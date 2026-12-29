@@ -1,6 +1,7 @@
 package fakesystem
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -153,5 +154,47 @@ func TestFakeLaunchd(t *testing.T) {
 	for _, line := range []string{"launchctl list", "launchctl print gui/501/other", "launchctl bootstrap gui/501",
 		"launchctl", "systemctl --user daemon-reload"} {
 		run(t, s, line, false)
+	}
+}
+
+func TestFakeLoginEntries(t *testing.T) {
+	s := New("windows")
+	is := func(sid, command string, on bool) {
+		t.Helper()
+		if gotCommand, gotOn, err := s.Entry(sid); err != nil || gotCommand != command || gotOn != on {
+			t.Errorf("%s: %q, %v, %v; want %q, %v", sid, gotCommand, gotOn, err, command, on)
+		}
+	}
+	set := func(command string) {
+		t.Helper()
+		if err := s.SetEntry("S-1", command); err != nil {
+			t.Fatal(err)
+		}
+	}
+	is("S-1", "", false)
+	if err := s.DeleteEntry("S-1"); err != nil {
+		t.Errorf("deleting none: %v", err)
+	}
+	set("a")
+	is("S-1", "a", true)
+	is("S-2", "", false)
+	s.SetSwitchedOff("S-1", true)
+	is("S-1", "a", false)
+	set("b")
+	is("S-1", "b", true)
+
+	broken := errors.New("broken")
+	s.FailNextEntry(broken)
+	if err := s.DeleteEntry("S-1"); err != broken {
+		t.Errorf("err %v", err)
+	}
+	is("S-1", "b", true)
+
+	if err := s.DeleteEntry("S-1"); err != nil {
+		t.Fatal(err)
+	}
+	is("S-1", "", false)
+	if len(s.Calls()) != 0 {
+		t.Errorf("calls %q", s.Calls())
 	}
 }

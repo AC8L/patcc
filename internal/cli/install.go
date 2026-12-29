@@ -22,7 +22,7 @@ func (execRunner) Run(name string, args ...string) (string, error) {
 	return string(out), err
 }
 
-// What install and uninstall take from the machine. Tests replace all of it, so
+// What install, uninstall and http --no-window take from the machine. Tests replace all of it, so
 // that they cannot change this machine's services.
 var (
 	newRunner      = func() install.Runner { return execRunner{} }

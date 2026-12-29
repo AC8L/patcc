@@ -2,7 +2,7 @@
 .SH NAME
 patcc http \- runs the patcc service and serves its page
 .SH SYNOPSIS
-\fBpatcc http\fP [\-a ADDRESS] [\-\-with\-pat] [\-\-env NAME=VALUE]...
+\fBpatcc http\fP [\-a ADDRESS] [\-\-with\-pat] [\-\-env NAME=VALUE]... [\-\-no\-window]
 .SH DESCRIPTION
 Runs the service until it is stopped: with Ctrl\-C in its terminal, with
 \fBpatcc stop\fP, or with \fIStop patcc\fP in the page's Action menu. The page
@@ -23,6 +23,13 @@ Start Pat too, for this run.
 Set a variable whose name begins with PATCC_, for this run. It may be given
 more than once. It counts as if it were set where patcc runs, and is for where
 there is no other way to give one.
+.TP
+\-\-no\-window
+For Windows, for a start at login: patcc starts itself again without a console
+window, and the first one ends. The window of the first one shows for a moment.
+What patcc then prints goes to output.log in the state folder, which is written
+anew each time. Stop it with \fBpatcc stop\fP or on the page. On other systems
+this option is refused.
 .SS What decides whether Pat is started
 The first of these that is given counts: the option \fB\-\-with\-pat\fP; the
 variable PATCC_WITH_PAT, set to true or false where patcc runs; the setting

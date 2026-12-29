@@ -12,8 +12,10 @@ import (
 )
 
 // No test may reach the real runner: it would change this machine's services.
+// Nor may one start a patcc that goes on after the test.
 func init() {
 	newRunner = func() install.Runner { panic("a test asked for the real runner") }
+	startWithoutWindow = func(string, []string, string) error { panic("a test started a patcc without a window") }
 }
 
 type recorder struct {
@@ -256,5 +258,80 @@ func TestUninstallCommand(t *testing.T) {
 	}
 	if len(m.runner.calls) != 1 || !strings.HasPrefix(m.runner.calls[0], "launchctl bootout gui/") {
 		t.Errorf("calls %q", m.runner.calls)
+	}
+}
+
+// noWindow is a pretend system on which patcc http --no-window would start what
+// it returns. The folders are the test's, and nothing may appear in them.
+func noWindow(t *testing.T, system string) (m *loginMachine, state string, started *[]string) {
+	t.Helper()
+	m = pretend(t, system)
+	config := t.TempDir()
+	state = filepath.Join(t.TempDir(), "state")
+	t.Setenv("PATCC_CONFIG_DIR", config)
+	t.Setenv("PATCC_STATE_DIR", state)
+	started = new([]string)
+	old := startWithoutWindow
+	t.Cleanup(func() {
+		startWithoutWindow = old
+		if files, err := os.ReadDir(config); err != nil || len(files) != 0 {
+			t.Errorf("in the config folder: %v, %v", files, err)
+		}
+	})
+	startWithoutWindow = func(exe string, args []string, output string) error {
+		*started = append([]string{exe, output}, args...)
+		return nil
+	}
+	return m, state, started
+}
+
+func TestNoWindow(t *testing.T) {
+	m, state, started := noWindow(t, "windows")
+	// Setenv has the variable put back that --env sets in this process.
+	t.Setenv("PATCC_FIRST_PORT", "")
+	c, out, errOut := run("http", "--env", "PATCC_FIRST_PORT=4600", "--no-window", "-a", "127.0.0.1:0", "--with-pat")
+	output := filepath.Join(state, "output.log")
+	if c != 0 || errOut != "" || !strings.Contains(out, output) {
+		t.Errorf("code %d, out %q, err %q", c, out, errOut)
+	}
+	want := []string{m.exe, output, "http", "--env", "PATCC_FIRST_PORT=4600", "-a", "127.0.0.1:0", "--with-pat"}
+	if !slices.Equal(*started, want) {
+		t.Errorf("started\n got %q\nwant %q", *started, want)
+	}
+	// The folder is made for output.log, and no lock is taken in it.
+	if files, err := os.ReadDir(state); err != nil || len(files) != 0 {
+		t.Errorf("in the state folder: %v, %v", files, err)
+	}
+
+	*started = nil
+	other := filepath.Join(t.TempDir(), "other")
+	if c, _, errOut := run("http", "--no-window=true", "--env", "PATCC_STATE_DIR="+other); c != 0 {
+		t.Fatalf("code %d, err %q", c, errOut)
+	}
+	want = []string{m.exe, filepath.Join(other, "output.log"), "http", "--env", "PATCC_STATE_DIR=" + other}
+	if !slices.Equal(*started, want) {
+		t.Errorf("started\n got %q\nwant %q", *started, want)
+	}
+}
+
+func TestNoWindowFails(t *testing.T) {
+	noWindow(t, "windows")
+	startWithoutWindow = func(string, []string, string) error { return os.ErrPermission }
+	c, out, errOut := run("http", "--no-window")
+	if c != 1 || out != "" || !strings.Contains(errOut, os.ErrPermission.Error()) {
+		t.Errorf("code %d, out %q, err %q", c, out, errOut)
+	}
+}
+
+func TestNoWindowElsewhere(t *testing.T) {
+	for _, system := range []string{"linux", "darwin"} {
+		_, state, started := noWindow(t, system)
+		c, out, errOut := run("http", "--no-window")
+		if c != 2 || out != "" || !strings.Contains(errOut, "--no-window is for Windows") {
+			t.Errorf("%s: code %d, out %q, err %q", system, c, out, errOut)
+		}
+		if _, err := os.Stat(state); err == nil || *started != nil {
+			t.Errorf("%s: something was done: %q", system, *started)
+		}
 	}
 }

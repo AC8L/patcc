@@ -248,9 +248,9 @@ are HTTP clients of it. Under `internal/`:
 - `vara`: follows VARA's command lines, to tell a session, listening and the last activity
 - `xara`: what is XARA's own: its command line, the drive rules, its device list and what a program file can do
 - `patapi`: the client of Pat's HTTP API, and changes to Pat's config
-- `install`: starting at login, with launchd or systemd
+- `install`: starting at login, with launchd, systemd or the registry of Windows
 - `fakepat`: a pretend Pat for tests and trial runs
-- `fakesystem`: a pretend systemd for tests and trial runs
+- `fakesystem`: a pretend systemd, launchd and Windows registry for tests and trial runs
 - `testkit`: stand-ins shared by the tests of several packages
 - `testport`: the TCP ports that tests use by number. A test never asks the system for a free port to use a moment
   later, and never picks a number of its own: the system may give such a port to any outgoing connection.

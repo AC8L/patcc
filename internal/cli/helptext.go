@@ -27,6 +27,11 @@ started.
 --env NAME=VALUE sets a PATCC_ variable for this run, and may be given more
 than once. It is for where there is no other way to give one.
 
+--no-window is for Windows, for a start at login: patcc starts itself again
+without a console window, and the first one ends. What it then prints goes to
+output.log in the state folder, which is written anew each time. Stop it with
+"patcc stop" or on the page.
+
 Only one patcc can run with the same config or state folder.`,
 
 	"install": `Makes "patcc http" start by itself when you log in: with launchd on macOS and
