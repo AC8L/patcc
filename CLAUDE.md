@@ -16,7 +16,7 @@ setting changes, change them, the README, `HAMLIB_AND_PAT.md`, `XARA.md` and the
 (`internal/cli/helptext.go`) with it. `mandoc -T lint man/*.1` must print nothing.
 
 `scripts/release-notes.md` is the text that every release shows above its files: what the files are, the oldest
-system of each archive, what was not tried, and how to check a download. Its table has a row for every file of a
+system of each file, what was not tried, and how to check a download. Its table has a row for every file of a
 release, and the column "Best for" says which computer and system that file is the right one for, and which file
 to take instead where two could serve. `scripts/release-notes.sh` puts it after the list of changes. Change it
 when a platform, a file, an oldest system or the contents of an archive change. Links in it need full addresses.
@@ -94,7 +94,7 @@ and how it fails:
 | `needs.sh` | Fails if a program needs more than the oldest system it is for has, or if one for Windows lacks a protection |
 | `check-armv6.sh` | Shows that the 32-bit Raspberry Pi programs ran on the first Pi's processor |
 | `notices.sh` | Writes `THIRD-PARTY.md` and `licenses/` of an archive, from the manifest and what `modules.sh` found in patcc |
-| `check-release.sh` | Fails if a release lacks a platform of `third_party/platforms.txt` or an archive's licence texts, or if a manifest lacks a program that the list has for its platform or has one that it does not |
+| `check-release.sh` | Fails if a release lacks a platform of `third_party/platforms.txt` or an archive's licence texts, or if a manifest lacks a program that the list has for its platform or has one that it does not. It fails too if an AppImage of `third_party/appimages.txt` is missing, cannot be read, holds another patcc than its archive, or lacks a licence text, and if there is one that the list does not ask for. It looks into an AppImage with `unsquashfs`, of squashfs-tools, and does not run it |
 
 **WiNRADiO receivers.** The carried Hamlibs lack some models that Hamlib has. On Linux WR-1000, WR-1500, WR-1550,
 WR-3100, WR-3150, WR-3500, WR-3700 and WR-G313 are left out, because the licence of a file for their Linux driver
@@ -119,6 +119,9 @@ workflow's.
 - the release page of go-legacy-win7, for the sum of that toolchain, which has no signature
 - rust-lang.org, for the sums in `scripts/carried/rust.json`: the Rust that builds XARA, whose standard library
   becomes a part of it
+- the release pages of `AppImage/appimagetool` and `AppImage/type2-runtime`, for the three sums of the tool that
+  makes the AppImages and of the runtime for each processor. The runtime is the first thing in a release's file
+  that patcc's build did not build: it is the program at the front of each AppImage
 
 **To raise a version in the list:**
 
@@ -149,6 +152,11 @@ workflow's.
    downloaded archive: all three must agree.
 8. A push to a working branch builds none of this. Run the workflow by hand on the branch before it is merged, with
    `trial_release` ticked to see the release's files too.
+9. appimagetool and the AppImage runtime have the entries `appimagetool` and `appimage-runtime` in the list; the
+   runtime for 64-bit Arm is under its `with`. Change `version`, `archive` and `sha256`, for the runtime both
+   processors' at once. Bring `third_party/licenses/appimagetool.txt` and `appimage-runtime.txt` up to date by
+   hand: nothing compares them with the sources. `scripts/appdir.sh` names by hand what is linked into the runtime,
+   with the versions of libfuse and squashfuse, and the address of libfuse's source; change those too.
 
 ## Builds and releases
 
@@ -169,11 +177,13 @@ The full build has these jobs. `carried`, `build` and `check` run once for each 
 - `carried`: builds the third-party programs, or takes them from the cache while the list, the licence texts and
   `scripts/carried/` are unchanged. When it builds XARA it runs XARA's own tests, on the systems whose build machine
   can run the program: Linux x86-64, Raspberry Pi 64-bit and macOS on Apple silicon
-- `build`: places the carried programs inside patcc, and packs the archive with `THIRD-PARTY.md` and `licenses/`
+- `build`: places the carried programs inside patcc, and packs the archive with `THIRD-PARTY.md` and `licenses/`.
+  For a platform of `third_party/appimages.txt` it then makes the AppImage from the same folder
 - `check`: runs the carried programs from the packed archive with `patcc carried-check`, and `needs.sh` on each. On
   Linux the system has libasound2, which XARA needs, and nothing else: it is a Debian 11, and for the 32-bit
-  Raspberry Pi a Raspberry Pi OS 11, which has libgcc-s1 too
-- `release-check`: runs `check-release.sh` on all archives, as `release` does
+  Raspberry Pi a Raspberry Pi OS 11, which has libgcc-s1 too. It runs each AppImage there too, unpacked and without
+  network, and compares what it says it carries with what the archive's patcc said; a double-click is not tried
+- `release-check`: installs squashfs-tools and runs `check-release.sh` on all files, as `release` does
 - `make`: runs `./make.bash` on Linux and on macOS, as a person who builds from source does, and on Linux with
   each option (`--without-pat`, `--without-hamlib`, `--without-xara`) and with all three too
 
@@ -190,7 +200,8 @@ runs.
 not a change: the first release is the first change of `VERSION` after the file exists on `main`. The build does not
 check that the new number is higher. The tag is `v<VERSION>` and must not exist yet; if it does, the release fails and
 the tag is not moved. A version that holds `alpha`, `beta` or `rc` is marked as a pre-release. A release holds
-eight files: the seven archives and `SHA256SUMS`, which lists them; `check-release.sh` must pass before it is made.
+the archives of the platforms of `third_party/platforms.txt`, the AppImages of `third_party/appimages.txt`, and
+`SHA256SUMS`, which lists them; `check-release.sh` must pass before it is made.
 It holds only patcc's own files, by the owner's word: no source archives of Hamlib, Pat, XARA or the libraries in them.
 `THIRD-PARTY.md` in each archive gives the address of each source instead. To try the release step, run the
 workflow by hand with `trial_release` ticked: it makes a draft release with the tag `trial-<run number>`.
@@ -223,6 +234,15 @@ The scripts of these rules, each with its test (those of `scripts/carried/` are 
 | `scripts/release-tag.sh` | Gives a release's tag, and fails if it exists | `scripts/release-tag_test.sh` |
 | `scripts/release-notes.sh` | Writes a release's notes | `scripts/release-notes_test.sh` |
 
+**The AppImages** are made by two scripts, of which the comment at the top says how each is used and how it fails.
+They are not in `scripts/carried/`, as a change there builds all carried programs anew. `third_party/appimages.txt`
+says which platforms get an AppImage, and what the processor is called in its file name.
+
+| Script | What it does | Test |
+| --- | --- | --- |
+| `scripts/appdir.sh` | Lays out the folder that an AppImage is made of, from the folder that the archive is packed from, and adds the AppImage runtime to its `THIRD-PARTY.md` | `scripts/appdir_test.sh` |
+| `scripts/appimage.sh` | Fetches appimagetool and the runtime as pinned in the list, and makes the AppImage | `scripts/appimage_test.sh` |
+
 Run a test with `bash`, as `bash scripts/ci-mode_test.sh`. The quick check and the Linux and macOS tests of the
 full build run all of them, those in `scripts/carried/` too.
 
@@ -231,7 +251,7 @@ full build run all of them, those in `scripts/carried/` too.
 `main.go` only calls `internal/cli`. `patcc http` runs the service; the commands that work with radios and Pat
 are HTTP clients of it. Under `internal/`:
 
-- `cli`: the commands and their options; the client of the service
+- `cli`: the commands and their options; the client of the service; the start without words in an AppImage
 - `service`: the rules: radios, port conflicts, rigs in Pat, starting and stopping Pat
 - `httpapi`: the JSON API over the service, and which host names it answers to
 - `web`: the page, embedded in the program: plain HTML and JavaScript, and a copy of Pat's stylesheet

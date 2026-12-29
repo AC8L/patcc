@@ -188,6 +188,8 @@ func runHelp(env *Env, args []string) int {
 		}
 		fmt.Fprint(env.Stdout, "\n\"patcc help COMMAND\" tells more about a command, and \"patcc COMMAND --help\" lists its options too.\n"+
 			"Commands that use the service take --addr ADDRESS (or PATCC_ADDR) and --json.\n"+
+			"An AppImage started without words, as by a double-click, serves with Pat and\n"+
+			"opens the page, or only opens the page of the patcc that already runs.\n"+
 			"The manual is in the folder man of the project, at github.com/AC8L/patcc: \"man ./man/patcc.1\".\n")
 	case 1:
 		if _, ok := commands[args[0]]; !ok {

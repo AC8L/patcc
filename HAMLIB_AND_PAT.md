@@ -134,8 +134,8 @@ The first build takes several minutes: it fetches and builds libusb, two Hamlibs
 is quick. At its end `make.bash` has the new patcc run what it carries, and fails if a program does not start or
 is not the version it should be.
 
-`make.bash` makes the program only. The file of notices and the licence texts that an archive of a release has
-beside the program are not made; `patcc components` names each part with its licence and its source.
+`make.bash` makes the program only, and no AppImage. The file of notices and the licence texts that an archive of
+a release has beside the program are not made; `patcc components` names each part with its licence and its source.
 
 **A patcc that carries no Hamlib or no Pat** needs that one installed:
 
