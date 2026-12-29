@@ -1201,7 +1201,13 @@ func TestStopCommand(t *testing.T) {
 	}
 
 	out := s.ok("stop", "--yes")
-	want := []string{"PATCC_STATE_DIR=" + p.state, "PATCC_HAMLIB_DIR=" + h.Dir, p.cmd.Path, " http -a 127.0.0.1:0 --with-pat"}
+	// patcc names its program with links followed, which on Windows also
+	// writes out a folder's short name (RUNNER~1) in full.
+	exe, err := filepath.EvalSymlinks(p.cmd.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"PATCC_STATE_DIR=" + p.state, "PATCC_HAMLIB_DIR=" + h.Dir, exe, " http -a 127.0.0.1:0 --with-pat"}
 	contains(t, out, append([]string{"patcc is stopping", "To start it again:"}, want...)...)
 	p.ends(pids)
 	// launchd relies on this: it starts patcc again only when it ends with

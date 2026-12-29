@@ -54,14 +54,16 @@ func TestUnitRoundTrip(t *testing.T) {
 }
 
 func TestPlistRoundTrip(t *testing.T) {
+	// A plist is written on macOS only. Elsewhere the test's home folder has
+	// that system's separators, as the path of the log in the plist then has.
 	for name, p := range roundTrips {
-		p.Home = "/home/a b&c"
+		p.Home = filepath.FromSlash("/home/a b&c")
 		got, err := ParsePlist(Plist(p))
 		if err != nil || !reflect.DeepEqual(got, p) {
 			t.Errorf("%s: %v\n got %+v\nwant %+v\n%s", name, err, got, p, Plist(p))
 		}
 	}
-	p := Params{Exe: "/opt/patcc", Home: "/home/ham", Env: []string{"PATCC_RETURN=a\r\nb"}}
+	p := Params{Exe: "/opt/patcc", Home: filepath.FromSlash("/home/ham"), Env: []string{"PATCC_RETURN=a\r\nb"}}
 	if got, err := ParsePlist(Plist(p)); err != nil || !reflect.DeepEqual(got, p) {
 		t.Errorf("a carriage return: %v, %+v", err, got)
 	}
