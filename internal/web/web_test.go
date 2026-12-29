@@ -244,12 +244,20 @@ func TestPageHasStartup(t *testing.T) {
 	}
 }
 
-// The level is read from the system each time that the settings are opened.
+// The level is read from the system each time that the settings are opened, also
+// when an earlier answer is there.
 func TestSettingsReadTheLevelWhenOpened(t *testing.T) {
-	_, handler, found := strings.Cut(read(t, "app.js"), "$('settings').addEventListener('toggle', () => {")
-	handler, _, closed := strings.Cut(handler, "\n  });")
-	if !found || !closed || !strings.Contains(handler, "openStartup();") {
-		t.Errorf("opening the settings does not ask for the level: %q", handler)
+	script := read(t, "app.js")
+	for _, c := range []struct{ start, end, want string }{
+		{"$('settings').addEventListener('toggle', () => {", "\n  });", "\n    openStartup();"},
+		{"\nfunction openStartup() {", "\n}\n", "\n  askStartup();"},
+	} {
+		_, body, found := strings.Cut(script, c.start)
+		body, _, closed := strings.Cut(body, c.end)
+		// As a line of its own, it is under no condition.
+		if !found || !closed || !strings.Contains(body+"\n", c.want+"\n") {
+			t.Errorf("%s lacks the line %q: %q", strings.TrimSpace(c.start), c.want, body)
+		}
 	}
 }
 
