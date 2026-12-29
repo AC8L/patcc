@@ -30,7 +30,8 @@ const (
 	showLinger = "loginctl show-user ham --property=Linger"
 	askLinger  = "loginctl --no-ask-password enable-linger ham"
 
-	lingerNote = "Lingering is still on for your user. If nothing else needs it: loginctl disable-linger"
+	lingerNote = "Lingering is on for your user. This turns it off: loginctl disable-linger. " +
+		"That ends what runs for you without a login, patcc too if it was started that way."
 	lingerSays = "Lingering is on for your user, so patcc also starts with nobody logged in."
 )
 

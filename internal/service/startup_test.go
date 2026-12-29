@@ -262,7 +262,7 @@ func TestStartupRefusedStillOff(t *testing.T) {
 			t.Errorf("to %s: %q", level, msg)
 		}
 	}
-	if v = st.set(install.Off, install.Off); !strings.Contains(v.Note, "Lingering is still on") {
+	if v = st.set(install.Off, install.Off); !strings.Contains(v.Note, "That ends what runs for you without a login, patcc too") {
 		t.Errorf("note %q", v.Note)
 	}
 }
@@ -293,6 +293,24 @@ func TestStartupLingerByHand(t *testing.T) {
 	st.system.SetLinger(false)
 	if v = st.Startup(); v.Level != install.Login || v.Steps[install.Boot] != (install.Step{}) {
 		t.Errorf("the command came back: %+v", v)
+	}
+}
+
+// The command names the program, so it goes once a moved one is set up.
+func TestStartupLingerByHandAfterMove(t *testing.T) {
+	st := newStartupTest(t, "linux")
+	st.system.Fail("loginctl --no-ask-password enable-linger", "Access denied")
+	st.set(install.Boot, install.Login)
+	st.run.Params.Exe = "/srv/patcc"
+	if v := st.Startup(); len(v.Differs) != 1 {
+		t.Fatalf("differs %q", v.Differs)
+	}
+	if v := st.set(install.Login, install.Login); len(v.Differs) != 0 || v.Steps[install.Boot] != (install.Step{}) {
+		t.Errorf("set up as it runs now: %+v", v)
+	}
+	want := "sudo /srv/patcc install --boot --user ham"
+	if v := st.set(install.Boot, install.Login); v.Steps[install.Boot].Command != want {
+		t.Errorf("the step to boot: %+v, want %q", v.Steps[install.Boot], want)
 	}
 }
 

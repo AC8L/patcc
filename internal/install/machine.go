@@ -26,7 +26,11 @@ type LoginEntries interface {
 }
 
 // Machine is a system as one operator's patcc sees it. Its functions set up or
-// take back the next start only: they start no patcc and stop none.
+// take back the next start only, and start no patcc and stop none, with two
+// exceptions on Linux, both through lingering. Turning it off, as Arm with
+// EndLinger and EndLingering do, ends the patcc of an operator who is not logged
+// in. Turning it on as an administrator, as Arm with Admin does, starts the
+// patcc of a user who is not logged in.
 type Machine struct {
 	GOOS      string
 	Home      string // the operator's

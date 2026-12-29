@@ -203,6 +203,9 @@ func runInstall(env *Env, args []string) int {
 	if c.flags.Changed("show") && c.flags.NFlag() > 1 {
 		return c.usage("--show goes alone")
 	}
+	if c.flags.Changed("show") && !*show { // it would install
+		return c.usage("--show cannot be false; leave it out to install")
+	}
 	if *show {
 		if isRoot() {
 			return c.end(errAsRoot)

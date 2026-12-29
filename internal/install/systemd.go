@@ -271,7 +271,9 @@ func (m Machine) readSystemd() (Status, error) {
 		if status.Level == Login {
 			status.Level = Boot
 		} else {
-			status.Note = "Lingering is still on for your user. If nothing else needs it: loginctl disable-linger"
+			// Who turned it on is not known, and to end it may end the patcc that runs.
+			status.Note = "Lingering is on for your user. This turns it off: loginctl disable-linger. " +
+				"That ends what runs for you without a login, patcc too if it was started that way."
 		}
 	}
 	return status, nil

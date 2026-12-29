@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/AC8L/patcc/internal/dirs"
 	"github.com/AC8L/patcc/internal/install"
 )
 
@@ -45,7 +46,8 @@ func lasting(exe, advice string) error {
 // effect, and this option.
 func running(addr string, withPat bool) install.Running {
 	exe, exeErr := ownFile()
-	run := install.Running{Params: runParams(exe, addr, withPat, environ(), os.Getenv("PATH"))}
+	environment := slices.Concat(environ(), dirs.Moved(os.Getenv))
+	run := install.Running{Params: runParams(exe, addr, withPat, environment, os.Getenv("PATH"))}
 	if run.Refusal = install.Supported(goos); run.Refusal != nil {
 		return run
 	}

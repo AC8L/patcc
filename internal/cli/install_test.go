@@ -99,6 +99,9 @@ func pretend(t *testing.T, system string, environment ...string) *loginMachine {
 	t.Setenv("PATH", "/opt/ham/bin:/usr/bin")
 	// Without it the log would be this machine's own.
 	t.Setenv("PATCC_STATE_DIR", m.state)
+	// Of this machine too, and running looks at them.
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("XDG_STATE_HOME", "")
 	return m
 }
 
@@ -330,6 +333,7 @@ func TestInstallUsage(t *testing.T) {
 		{"install", "--nope"}, {"install", "extra"}, {"install", "-a", "nonsense"}, {"install", "--json"},
 		{"install", "--env", "PATCC_FIRST_PORT"}, {"install", "--env", "HOME=/x"}, {"install", "--user", ""},
 		{"install", "--show", "--boot"}, {"install", "--show", "--user", "ham"}, {"install", "--show", "extra"},
+		{"install", "--show=false"},
 		{"install", "--no-stop"}, {"uninstall", "--no-start"}, {"uninstall", "--user", ""},
 		{"uninstall", "--nope"}, {"uninstall", "extra"}, {"uninstall", "--addr", "127.0.0.1:1"},
 	} {
@@ -720,7 +724,7 @@ func TestInstallShow(t *testing.T) {
 		want    []string
 	}{
 		{"linux", nil, false, []string{"Start with the computer: off"}},
-		{"linux", nil, true, []string{"Start with the computer: off", "Lingering is still on"}},
+		{"linux", nil, true, []string{"Start with the computer: off", "Lingering is on"}},
 		{"linux", []string{"-a", ":9000", "--with-pat", "--env", "PATCC_FIRST_PORT=4700"}, false,
 			[]string{"Start with the computer: at login", "Set up: page :9000, with Pat, with PATCC_FIRST_PORT"}},
 		{"linux", []string{"--boot"}, false, []string{"Start with the computer: at boot", "Set up: page 127.0.0.1:8090"}},
@@ -806,7 +810,7 @@ func TestUninstallNoStop(t *testing.T) {
 	m := answering(t, "linux")
 	run("install", "--no-start", "--boot")
 	c, out, _ := run("uninstall", "--no-stop")
-	if c != 0 || !strings.Contains(out, "Lingering is still on") || !m.system.Linger() {
+	if c != 0 || !strings.Contains(out, "Lingering is on") || !m.system.Linger() {
 		t.Errorf("code %d, out %q, lingering %v", c, out, m.system.Linger())
 	}
 }

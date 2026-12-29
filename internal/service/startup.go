@@ -94,6 +94,8 @@ func (s *Service) SetStartup(to install.Level) (StartupView, error) {
 		}
 	} else {
 		messages, err = m.Arm(run.Params, to)
+		// An earlier command may name a program that has been moved since.
+		s.startup.byHand = install.Step{}
 	}
 	var byHand *install.ByHand
 	if errors.As(err, &byHand) {
