@@ -526,8 +526,11 @@ func TestRustIsPinned(t *testing.T) {
 }
 
 // appimages.txt says which platforms get an AppImage, and what the processor is
-// called in its file name. Each needs a pinned runtime under that name.
+// called in its file name. Each needs a pinned runtime under that name. The
+// check of a release takes what it expects from that file, so a name with the
+// wrong platform would be found nowhere else.
 func TestAppImages(t *testing.T) {
+	processors := map[string]string{"linux/amd64": "x86_64", "linux/arm64": "aarch64"}
 	data, err := os.ReadFile("appimages.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -564,6 +567,9 @@ func TestAppImages(t *testing.T) {
 			t.Errorf("appimages.txt: %s is there twice", platform)
 		}
 		seen[platform] = true
+		if want := processors[platform]; name != want {
+			t.Errorf("appimages.txt: the processor of %s is %q, want %q", platform, name, want)
+		}
 		if !slices.ContainsFunc(archives, func(a string) bool { return strings.HasSuffix(a, "/runtime-"+name) }) {
 			t.Errorf("appimages.txt: the list has no runtime for %q", name)
 		}
