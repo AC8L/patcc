@@ -47,6 +47,7 @@ go test ./...
 scripts/dev-run.sh    # a trial run with a pretend Pat, its own folders and its own ports; Ctrl-C ends it
 scripts/dev-run.sh --carried    # the same with a patcc that carries stand-ins for two Hamlibs and a Pat
 ./make.bash           # builds ./patcc with the real Hamlibs, Pat and XARA inside; minutes the first time
+go run ./internal/testkit/cmd/startuppage    # the page over a pretend system, for starting with the computer
 ```
 
 Run the first three before every commit. The tests use the installed Hamlib if there is one.
@@ -248,9 +249,11 @@ are HTTP clients of it. Under `internal/`:
 - `vara`: follows VARA's command lines, to tell a session, listening and the last activity
 - `xara`: what is XARA's own: its command line, the drive rules, its device list and what a program file can do
 - `patapi`: the client of Pat's HTTP API, and changes to Pat's config
-- `install`: starting at login, with launchd, systemd or the registry of Windows
+- `install`: starting at login or at boot, with launchd, systemd or the registry of Windows: reads what is set
+  up, and arms or disarms the next start
 - `fakepat`: a pretend Pat for tests and trial runs
-- `fakesystem`: a pretend systemd, launchd and Windows registry for tests and trial runs
+- `fakesystem`: a pretend system (`systemctl`, `loginctl`, `launchctl` and the Windows login entries) for tests
+  and trial runs
 - `testkit`: stand-ins shared by the tests of several packages
 - `testport`: the TCP ports that tests use by number. A test never asks the system for a free port to use a moment
   later, and never picks a number of its own: the system may give such a port to any outgoing connection.
@@ -272,6 +275,9 @@ the copies.
 - **Trial runs name their own VARA addresses**, and never use port 8300, where a default Pat looks for its
   modems, 8400 or 8500, patcc's usual addresses, where a station's own programs may be at work, or 8320, the
   first port of a running modem.
+- **Tests and trial runs never reach the real launchd, systemd, registry or Task Scheduler**: they go through
+  stand-ins and temporary folders. To look at the page's switch use `startuppage`, not a patcc that can set up a
+  real service.
 
 ## Checking web UI changes
 

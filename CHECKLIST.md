@@ -156,6 +156,16 @@ keep the radio switched on.
    service again.
 4. Run `patcc uninstall`.
    **See:** patcc and its `rigctld` are gone, also after the next login.
+5. Switch patcc on on the page. Then switch it off under System Settings > General > Login Items, and open
+   **Patcc Settings** again.
+   **See:** note what the page says. It reads `launchctl print-disabled`, and whether a switch in Login Items
+   shows there is not known. Switch it on again in Login Items afterwards.
+6. With patcc started by its agent, after a login, turn the switch off and run `patcc install` in a terminal.
+   **See:** the agent is replaced and patcc is started.
+7. Look at the box **Also with nobody logged in**.
+   **See:** it is greyed, with its reason.
+8. Set macOS to the dark appearance and open **Patcc Settings**.
+   **See:** the block with the switch is readable. It was looked at in light colours only.
 
 **Linux**
 
@@ -169,6 +179,33 @@ keep the radio switched on.
    `systemctl --user start patcc`.
 4. Log out and in again, and later run `patcc uninstall`.
    **See:** it runs after the login, and is gone after the uninstall.
+5. Start `patcc http --env 'PATCC_TRY=a "b" 100% $HOME'` in a terminal, switch on on the page, and run
+   `systemctl --user show -p Environment patcc.service`.
+   **See:** the value of `PATCC_TRY` is unchanged.
+6. On a system where polkit does not let a user turn lingering on, tick **Also with nobody logged in**.
+   **See:** the page shows a command with `sudo`. After running it the page shows "at boot" by itself.
+7. As another user NAME run `./patcc install --no-start -a 127.0.0.1:8091`, log that user out, and run
+   `sudo ./patcc install --boot --user NAME`.
+   **See:** patcc starts at once for NAME. Take it back afterwards: `patcc uninstall` as NAME, and
+   `sudo loginctl disable-linger NAME`.
+
+**The switch on the page, on macOS, Linux and Windows**
+
+Here patcc runs from a terminal, and nothing is set up to start it.
+
+1. Open **Patcc Settings** and turn on **Start patcc with the computer**.
+   **See:** "Now: at login", and that it counts from the next login. No second patcc runs, and the log has the
+   line "start with the computer: now at login, by the page".
+2. Log out and in.
+   **See:** patcc runs, the page answers and the radio shows its frequency.
+3. Turn the switch off.
+   **See:** "Now: off.", and patcc goes on.
+4. Choose **Stop patcc** in the **Action** menu, and wait a minute.
+   **See:** patcc stays away.
+5. Log out and in again.
+   **See:** no patcc runs.
+6. Start patcc again, and work the switch and the box with the keyboard alone.
+   **See:** both can be reached and pressed, and the keyboard is not lost after a press.
 
 ## 10. On a Raspberry Pi with no screen
 
@@ -193,6 +230,23 @@ keep the radio switched on.
    three links open Pat's pages from the other device.
 7. Leave it running for a day with the radio on.
    **See:** the page still answers quickly, and `patcc log` shows no restarts that you cannot explain.
+8. Start again with nothing set up: `patcc uninstall` and `loginctl disable-linger`. Run
+   `patcc http -a 0.0.0.0:8090`, open the page from the other device, turn on **Start patcc with the computer**
+   and tick **Also with nobody logged in**.
+   **See:** "Now: at boot, with nobody logged in", or a command with `sudo`. Run that on the Pi: the page shows
+   "at boot" by itself.
+9. If the page showed a command, press **Copy** beside it. The page was opened over plain http from another
+   computer.
+   **See:** "Copied.", or the command is left selected with "Selected; copy it with the keyboard." Where no
+   command was shown, do this at step 11.
+10. Restart the Pi and do not log in. Open the page from the other device, and connect from Pat over a modem.
+    **See:** the page answers, the radio shows its frequency, and the modem finds its sound device.
+11. Untick **Also with nobody logged in**.
+    **See:** nothing is changed yet, and the page shows a command with `--boot=false`. Run it in a terminal on
+    the Pi: the page shows "Now: at login".
+12. Turn the switch off and restart the Pi.
+    **See:** "Now: off." before the restart, with the command that turns lingering off if it is still on. After
+    the restart no patcc runs.
 
 ## 11. On Windows, if a machine is at hand
 
@@ -212,6 +266,33 @@ keep the radio switched on.
    **See:** the command ends at once and no window stays open, the page answers, and the radio shows its frequency.
    `output.log` in the state folder has the line with the page's address. After the stop no `patcc.exe` and no
    `rigctld.exe` is left in the Task Manager.
+
+Nothing of the Windows code for a start at login has run on a real Windows: these are first runs.
+
+7. Run `patcc.exe http`, turn on **Start patcc with the computer** on the page, stop patcc, and log out and in.
+   **See:** patcc runs, and note whether a window stays open. Then choose **Stop patcc**: no `rigctld.exe` is left
+   in the Task Manager.
+8. Look at what patcc has when started at login, with no `--env`: add a radio, or restart one, and start Pat.
+   **See:** Pat and Hamlib are still found, though the entry holds no `PATH`.
+9. Put patcc in a folder with a `%` in its name, such as `a%TEMP%b`, keep a value with a `%NAME%` with
+   `--env PATCC_TRY=%TEMP%`, switch on, and log out and in.
+   **See:** the program starts, and the value is what was given. Note whether Windows expands `%NAME%` in the
+   entry. In `cmd.exe` write the value so that the shell does not expand it itself.
+10. Make the command of the entry just under 260 characters, with a long folder name, and then longer.
+    **See:** the first works after a login. The second patcc refuses, with words that say why.
+11. With an account whose name has an accent, switch on, and log out and in.
+    **See:** patcc runs, and the page says "at login".
+12. Under **Startup apps** in Windows switch patcc off, and open **Patcc Settings**.
+    **See:** "Now: off. Switched off in Windows, under Startup apps." Turning the switch on makes it "at login",
+    and Startup apps shows it on again.
+13. As an administrator run `patcc.exe install --user NAME` for another account, once while NAME is logged in and
+    once while not.
+    **See:** note what happens each time, and what the page then says in that account.
+14. Open **Patcc Settings** several times, also right after a login.
+    **See:** the block with the switch fills at once and the page goes on answering. The 20 seconds that patcc
+    gives a system program do not cover its calls to the registry, so note anything slow.
+15. Look at the box **Also with nobody logged in**.
+    **See:** it is greyed, with its reason.
 
 ## 12. A patcc that carries Hamlib, Pat and XARA
 

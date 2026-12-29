@@ -43,7 +43,8 @@ On Linux, --boot starts it when the machine starts, before anyone logs in, as
 on a Raspberry Pi with no screen: it turns lingering on for your user.
 --boot=false turns lingering off again, for everything that runs as you.
 Without either, lingering stays as it is. On macOS and Windows a start before
-the login is not offered.
+the login is not offered: there --boot says so, and sets up the start at
+login.
 
 --with-pat and -a ADDRESS are for the service, as with "patcc http". The
 service does not see the PATCC_ variables of this terminal: use the settings
@@ -52,7 +53,9 @@ on Windows.
 
 --user NAME is for an administrator who acts for another user. On Linux it
 goes with --boot alone, and that user must have run "patcc install" before.
-On macOS it is not offered.
+Lingering starts a user's services, so "sudo patcc install --boot --user NAME"
+for a user who is not logged in starts patcc for that user at once. On Windows
+that user has to be logged in. On macOS it is not offered.
 
 --show says what is set up, and changes nothing.
 
@@ -78,8 +81,9 @@ stopped too, and the question names it and the session it is in.
 
 Before it stops, the service writes to its log how to start it again: the
 program with its arguments and the PATCC_ variables it was started with. This
-command prints the same line. A service that "patcc install" set up stays
-stopped until the next login, or until it is started by hand.`,
+command prints the same line. A patcc that is set up to start with the
+computer stays stopped until the next login, with a start at boot until the
+computer starts again, or until it is started by hand.`,
 
 	"status": `Shows which Hamlib is in use, or each carried one while those are in use,
 where Pat is and whether it answers, and a line for each radio: its model, its
