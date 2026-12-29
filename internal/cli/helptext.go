@@ -24,22 +24,55 @@ it is set, to true or false, and after that the setting "Start Pat with
 patcc". A Pat that already answers is left as it is, and no second one is
 started.
 
+--env NAME=VALUE sets a PATCC_ variable for this run, and may be given more
+than once. It is for where there is no other way to give one.
+
+--no-window is for Windows, for a start at login: patcc starts itself again
+without a console window, and the first one ends. What it then prints goes to
+output.log in the state folder, which is written anew each time. Stop it with
+"patcc stop" or on the page.
+
 Only one patcc can run with the same config or state folder.`,
 
-	"install": `Makes "patcc http" start by itself when you log in: with launchd on macOS and
-with systemd on Linux. On Linux, --boot starts it when the machine starts,
-before anyone logs in, as on a Raspberry Pi with no screen. On Windows nothing
-is installed, and the command tells how to set it up by hand.
+	"install": `Makes "patcc http" start by itself when you log in: with launchd on macOS,
+with systemd on Linux, and with an entry in the registry on Windows. On macOS
+and Linux it also starts the service now. --no-start leaves that out, and a
+patcc that runs goes on as it is; on Windows it is always so.
+
+On Linux, --boot starts it when the machine starts, before anyone logs in, as
+on a Raspberry Pi with no screen: it turns lingering on for your user.
+--boot=false turns lingering off again, for everything that runs as you.
+Without either, lingering stays as it is. On macOS and Windows a start before
+the login is not offered: there --boot says so, and sets up the start at
+login.
 
 --with-pat and -a ADDRESS are for the service, as with "patcc http". The
 service does not see the PATCC_ variables of this terminal: use the settings
-instead.
+instead, or give each one with --env NAME=VALUE, which takes PATH too, except
+on Windows.
+
+--user NAME is for an administrator who acts for another user. On Linux it
+goes with --boot alone, and that user must have run "patcc install" before.
+Lingering starts a user's services, so "sudo patcc install --boot --user NAME"
+for a user who is not logged in starts patcc for that user at once. On Windows
+that user has to be logged in. On macOS it is not offered.
+
+--show says what is set up, and changes nothing.
+
+Run --no-start, --boot=false and --show as yourself, without sudo: they are
+for the user who runs them, and are refused to root.
 
 Run it from where the program is to stay; a program in a temporary folder is
 refused. "patcc uninstall" undoes it.`,
 
-	"uninstall": `Undoes "patcc install": the service no longer starts by itself. The radios
-and the settings stay.`,
+	"uninstall": `Undoes "patcc install": the service no longer starts by itself. On macOS and
+Linux it is also stopped now. --no-stop leaves that out, and a patcc that runs
+goes on until it is stopped; on Windows it is always so. Run it as yourself,
+without sudo: root is refused --no-stop. The radios and the settings stay, and
+on Linux so does lingering, if it is on.
+
+--user NAME is for an administrator who acts for another user, on Windows. On
+Linux that user runs "patcc uninstall"; on macOS it is not offered.`,
 
 	"stop": `Stops the running service, as Ctrl-C in its terminal does: it stops every
 rigctld that it started and the Pat that it started, and the page no longer
@@ -48,8 +81,9 @@ stopped too, and the question names it and the session it is in.
 
 Before it stops, the service writes to its log how to start it again: the
 program with its arguments and the PATCC_ variables it was started with. This
-command prints the same line. A service that "patcc install" set up stays
-stopped until the next login, or until it is started by hand.`,
+command prints the same line. A patcc that is set up to start with the
+computer stays stopped until the next login, with a start at boot until the
+computer starts again, or until it is started by hand.`,
 
 	"status": `Shows which Hamlib is in use, or each carried one while those are in use,
 where Pat is and whether it answers, and a line for each radio: its model, its

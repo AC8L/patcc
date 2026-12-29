@@ -194,6 +194,83 @@ func TestPageHasBindingsSection(t *testing.T) {
 	}
 }
 
+// Starting with the computer acts at once, so it is not a part of the form that
+// "Save settings" sends.
+func TestPageHasStartup(t *testing.T) {
+	index, script := read(t, "index.html"), read(t, "app.js")
+	for _, id := range []string{"startup", "startup-switch", "startup-boot", "startup-now", "startup-differs",
+		"startup-again", "startup-refusal", "startup-boot-note", "startup-command", "startup-why", "startup-copy",
+		"startup-busy", "startup-error", "startup-unread", "startup-off"} {
+		if strings.Count(index, `id="`+id+`"`) != 1 {
+			t.Errorf("index.html does not have the id %s once", id)
+		}
+	}
+	form := strings.Index(index, `<form id="settings-form"`)
+	block := strings.Index(index, `id="startup"`)
+	if form < 0 || block < form {
+		t.Fatalf("the form is at %d, the block at %d", form, block)
+	}
+	between := index[form:block]
+	if !strings.Contains(between, "</form>") || strings.Contains(between, "</details>") {
+		t.Error("the block is not after the form and in the same section")
+	}
+	button := regexp.MustCompile(`<button id="startup-switch"[^>]*>`).FindString(index)
+	if !strings.Contains(button, `role="switch"`) || !strings.Contains(button, `class="switch"`) {
+		t.Errorf("the switch is %s", button)
+	}
+	// A switch is on or off to a screen reader, so that the level is not known
+	// has to be said with it.
+	box := regexp.MustCompile(`<input id="startup-boot"[^>]*>`).FindString(index)
+	for _, control := range []string{button, box} {
+		if !regexp.MustCompile(`aria-describedby="[^"]*\bstartup-unread\b`).MatchString(control) {
+			t.Errorf("not described by startup-unread: %s", control)
+		}
+	}
+	for _, want := range []string{"Start patcc with the computer</label>",
+		"Also with nobody logged in (a computer with no screen)</label>",
+		"What is set up is not the patcc that runs now:", ">Set it up as it runs now</button>",
+		"Run this on the computer that patcc runs on:", "This page shows the change once that is done."} {
+		if !strings.Contains(index, want) {
+			t.Errorf("index.html lacks %s", want)
+		}
+	}
+	for _, want := range []string{"Now: off.",
+		"This patcc goes on until it is stopped, and does not start by itself again.",
+		"; this patcc goes on as it is.", "What is set up could not be read: ", "at boot, with nobody logged in", "next start of the computer",
+		"Selected; copy it with the keyboard."} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js lacks %s", want)
+		}
+	}
+}
+
+// The level is read from the system each time that the settings are opened, also
+// when an earlier answer is there.
+func TestSettingsReadTheLevelWhenOpened(t *testing.T) {
+	script := read(t, "app.js")
+	for _, c := range []struct{ start, end, want string }{
+		{"$('settings').addEventListener('toggle', () => {", "\n  });", "\n    openStartup();"},
+		{"\nfunction openStartup() {", "\n}\n", "\n  askStartup();"},
+	} {
+		_, body, found := strings.Cut(script, c.start)
+		body, _, closed := strings.Cut(body, c.end)
+		// As a line of its own, it is under no condition.
+		if !found || !closed || !strings.Contains(body+"\n", c.want+"\n") {
+			t.Errorf("%s lacks the line %q: %q", strings.TrimSpace(c.start), c.want, body)
+		}
+	}
+	// Until the answer is there, an earlier level is not shown and takes no press.
+	_, body, _ := strings.Cut(script, "\nfunction openStartup() {")
+	body, _, _ = strings.Cut(body, "\n  askStartup();")
+	if !strings.Contains(body, "view: null") {
+		t.Errorf("openStartup keeps the level of an earlier visit: %q", body)
+	}
+	// A question that got no answer is asked again.
+	if unsettled := regexp.MustCompile(`const unsettled = .*`).FindString(script); !strings.Contains(unsettled, "startup.unanswered") {
+		t.Errorf("not asked again without an answer: %q", unsettled)
+	}
+}
+
 // Without a binding it is no fault that there is no xara, so the reason is red
 // only once the script finds a binding.
 func TestNoXaraIsRedOnlyWithABinding(t *testing.T) {
