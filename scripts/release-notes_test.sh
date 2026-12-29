@@ -35,6 +35,8 @@ ok() {
 
 holds() { [[ $out == *"$1"* ]]; }
 lacks() { holds 'Third change' && [[ $out != *"$1"* ]]; }
+# says is holds for a phrase that the text may wrap onto two lines.
+says() { [[ ${out//$'\n'/ } == *"$1"* ]]; }
 
 out=$(bash "$script" 0.2.0 v0.1.0 2>&1)
 ok 'since a tag: the script succeeds' [ $? -eq 0 ]
@@ -50,7 +52,8 @@ ok 'what each archive is best for' holds '| Archive name ends in | Best for | Ol
 ok 'what an archive holds' holds 'THIRD-PARTY.md'
 ok 'what was changed in Hamlib for Windows on Arm' holds 'The Hamlib 4.7.2 of the Windows on Arm archive has one line of Hamlib'\''s later commit 2b5608a0a038 added to that source.'
 ok 'what was not tried' holds 'nobody has done that'
-ok 'what was not run on Arm' holds 'Windows 10 on Arm'
+ok 'where the Arm programs were run' says 'those for Windows on Arm on Windows 11 on Arm'
+ok 'what was not run on Arm' says 'Windows 10, Windows 10 on Arm or Windows 7'
 ok 'no link that only works inside the repository' lacks '](../'
 ok 'the checklist by its full address' holds '](https://github.com/AC8L/patcc/blob/main/CHECKLIST.md)'
 ok 'the text says how to check only once' [ "$(grep -c 'Get-FileHash' <<<"$out")" -eq 1 ]

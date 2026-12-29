@@ -90,11 +90,12 @@ if [ "$(note hamlib)" = null ]; then ok "$what"; else bad "$what"; fi
 what="the note of the source itself stays as it is"
 if [ "$(note hamlib-tx500mp)" = "its own" ]; then ok "$what"; else bad "$what"; fi
 
-# refused WHAT expects that the patch stops the build, and leaves no OUT.
+# refused WHAT [REASON] expects that the patch stops the build with REASON, or
+# without one as not fitting, and leaves no OUT.
 refused() {
 	if run windows/arm64; then
 		bad "$1: it did not fail"
-	elif ! grep '^build\.sh: ' "$tmp/said" | grep -qF "h.patch does not fit"; then
+	elif ! grep '^build\.sh: ' "$tmp/said" | grep -qF "h.patch ${2:-does not fit}"; then
 		bad "$1: the message does not say so"
 	elif [ -e "$tmp/out" ]; then
 		bad "$1: something is in OUT"
@@ -109,7 +110,6 @@ good
 sed 's/one.ntwo/one\\ntwo\\nadded/' "$scripts/fetch.sh" >"$tmp/newer" && mv "$tmp/newer" "$scripts/fetch.sh"
 refused "a source that has the change already stops the build"
 rm "$third/patches/h.patch"
-what="a patch that is not there stops the build"
-if run windows/arm64; then bad "$what"; else ok "$what"; fi
+refused "a patch that is not there stops the build" "is not there"
 
 exit "$failed"

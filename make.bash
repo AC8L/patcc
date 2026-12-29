@@ -100,7 +100,13 @@ sum() {
 key=$(
 	{
 		echo "$target $options $system"
-		find third_party/components.json third_party/licenses third_party/patches scripts/carried -type f | LC_ALL=C sort |
+		# Git keeps no empty folder, so third_party/patches is gone once no
+		# patch is left.
+		folders="third_party/licenses scripts/carried"
+		[ ! -d third_party/patches ] || folders="third_party/patches $folders"
+		# $folders is several words.
+		# shellcheck disable=SC2086
+		find third_party/components.json $folders -type f | LC_ALL=C sort |
 			while IFS= read -r file; do
 				echo "$file"
 				cat "$file"

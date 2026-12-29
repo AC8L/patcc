@@ -168,6 +168,7 @@ for id in $hamlibs; do
 		.sources[] | select(.id == $id) | .patches[]? | select(.platforms | index($target)) | .file' "$list" |
 		tr -d '\r' >"$work/patches"
 	while IFS= read -r file; do
+		[ -f "$here/../../$file" ] || die "$file is not there"
 		# -N: a change that is there already is an error and not a question.
 		# -F 0: the lines around a change must be the source's own. GNU patch
 		# would otherwise put a change in beside lines that differ.

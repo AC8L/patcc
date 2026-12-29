@@ -59,8 +59,8 @@ darwin/*)
 	;;
 windows/*)
 	exe=.exe
-	# No guards here: the compiler's library for them, libssp, would be one more
-	# part inside each program.
+	# No guards here: the stack protector for the Hamlibs for Windows is left for
+	# later, for all three Windows targets alike.
 	tools=$host-
 	# The oldest Windows that the program is for, Windows 10 for a 64-bit one
 	# and Windows 7 for a 32-bit one. Debian 11's MinGW-w64 would take that of

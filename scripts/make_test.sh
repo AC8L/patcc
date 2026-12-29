@@ -163,6 +163,12 @@ if make linux/arm64 docker && logged docker; then
 	ok "a changed patch builds the programs again"
 else bad "a changed patch"; fi
 
+# Git keeps no empty folder, so the folder is gone once no patch is left.
+rm -r "$tmp/top/third_party/patches"
+if make linux/arm64 docker && logged docker && make linux/arm64 docker && ! logged docker && said "built already"; then
+	ok "without a folder of patches it builds, and keeps what it built"
+else bad "without a folder of patches"; fi
+
 if make linux/arm64 docker --without-pat && logged " make.bash linux/arm64 --without-pat" &&
 	logged "$built-without-pat:/out" && said "carries Hamlib and XARA, and uses the Pat that is installed"; then
 	ok "--without-pat goes to the container, into a folder of its own"

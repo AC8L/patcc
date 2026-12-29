@@ -369,7 +369,7 @@ func TestLLVMMinGWIsForWindowsOnArm(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		parts := regexp.MustCompile(`(?m)^==== .*$`).FindAllString(string(text), -1)
+		parts := regexp.MustCompile(`(?m)^==== [^\r\n]*`).FindAllString(string(text), -1)
 		wantParts := []string{
 			"==== From aarch64-w64-mingw32/share/mingw32/COPYING.MinGW-w64-runtime.txt ====",
 			"==== From aarch64-w64-mingw32/share/mingw32/COPYING.winpthreads.txt ====",
