@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,7 +52,7 @@ func answeringPage(env *Env) string {
 	addresses := []string{address("", env.Getenv)}
 	if state, err := dirs.State(env.Getenv); err == nil {
 		if data, err := os.ReadFile(filepath.Join(state, addressFileName)); err == nil {
-			addresses = append(addresses, strings.TrimSpace(string(data)))
+			addresses = append(addresses, notedAddress(data))
 		}
 	}
 	asked := ""
@@ -66,6 +67,17 @@ func answeringPage(env *Env) string {
 		}
 	}
 	return ""
+}
+
+// notedAddress is the address in patcc.address, or "" if it is not one that
+// patcc writes: an IP address with a port. A name could lead to any computer.
+func notedAddress(data []byte) string {
+	addr := strings.TrimSpace(string(data))
+	// Unlike net.ParseIP this knows the zone of an address, as in fe80::1%eth0.
+	if at, err := netip.ParseAddrPort(addr); err != nil || at.Port() == 0 {
+		return ""
+	}
+	return addr
 }
 
 // isPatcc says whether a patcc answers at url, the page of addr. Another program

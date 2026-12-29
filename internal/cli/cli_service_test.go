@@ -606,6 +606,38 @@ func TestServiceRefusals(t *testing.T) {
 	}
 }
 
+// An answer that is cut must not pass for a short one: what comes after the
+// bound here is only space, so the rest is good JSON.
+func TestOverlongAnswer(t *testing.T) {
+	length, status := 0, http.StatusOK
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		const answer = `{"pat_entries":[],"error":{"code":"x","msg":"a refusal"}}`
+		io.WriteString(w, answer)
+		w.Write(bytes.Repeat([]byte(" "), length-len(answer))) // fails when the reader has gone
+	}))
+	defer server.Close()
+	addr := strings.TrimPrefix(server.URL, "http://")
+	cl := newClient(addr, server.URL, answerTimeout)
+	var state struct{}
+
+	length = maxAnswer
+	if data, err := cl.get("/api/state", &state); err != nil || len(data) != maxAnswer {
+		t.Errorf("an answer as long as may be: %d bytes, %v", len(data), err)
+	}
+	length = maxAnswer + 1
+	for _, status = range []int{http.StatusOK, http.StatusForbidden} {
+		data, err := cl.get("/api/state", &state)
+		if err == nil || data != nil {
+			t.Fatalf("status %d, a byte more: %d bytes, %v", status, len(data), err)
+		}
+		contains(t, err.Error(), addr, "longer than any of patcc's", "is that patcc?")
+	}
+	if isPatcc(addr, server.URL+"/") {
+		t.Error("what gives an overlong answer counts as patcc")
+	}
+}
+
 func TestLogCommand(t *testing.T) {
 	s := startService(t, "{}")
 	s.ok("add", "A", "--port", device(t), "--model", "2057")

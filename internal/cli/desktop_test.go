@@ -406,6 +406,63 @@ func TestDesktopServesWithPat(t *testing.T) {
 	}
 }
 
+// patcc writes an IP address with a port, and one newline after it. Nothing else
+// in the file is asked, even where a patcc would answer.
+func TestDesktopAsksOnlyWhatPatccWrites(t *testing.T) {
+	asked := make(chan string, 100)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- r.Host + r.URL.Path
+		io.WriteString(w, `{"pat_entries":[]}`)
+	}))
+	defer server.Close()
+	addr := strings.TrimPrefix(server.URL, "http://")
+	_, port, _ := strings.Cut(addr, ":")
+	for name, content := range map[string]string{
+		"a host name":            "localhost:" + port,
+		"no host":                ":" + port,
+		"a path after it":        addr + "/page",
+		"text after it":          addr + " and more",
+		"another line":           addr + "\n" + addr,
+		"a name before it":       "user@" + addr,
+		"a port by its name":     "127.0.0.1:http",
+		"a port out of range":    "127.0.0.1:65536",
+		"the port 0":             "127.0.0.1:0",
+		"an address of no kind":  "127.0.0.1.1:" + port,
+		"an address and no port": "127.0.0.1",
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDesktop(t, testkit.BrowserOpens)
+			if err := os.MkdirAll(d.state, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(d.addressFile(), []byte(content+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATCC_ADDR", nowhere)
+			if got := answeringPage(&Env{Getenv: os.Getenv}); got != "" {
+				t.Errorf("%q: found %s", content, got)
+			}
+			select {
+			case url := <-asked:
+				t.Errorf("%q: %s was asked", content, url)
+			default:
+			}
+		})
+	}
+
+	for text, want := range map[string]string{
+		"127.0.0.1:8090\n":    "127.0.0.1:8090",
+		"127.0.0.1:8090":      "127.0.0.1:8090",
+		"[::]:8090\n":         "[::]:8090",
+		"[fe80::1%en0]:81\n":  "[fe80::1%en0]:81",
+		"192.168.1.5:65535\n": "192.168.1.5:65535",
+	} {
+		if got := notedAddress([]byte(text)); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}
+
 // What answers there with other JSON is not patcc.
 func TestDesktopAnotherProgramAnswers(t *testing.T) {
 	d := newDesktop(t, testkit.BrowserOpens)
