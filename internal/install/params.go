@@ -95,11 +95,13 @@ func (p Params) Differences(q Params) []string {
 	if p.page() != q.page() {
 		all = append(all, fmt.Sprintf("the page's address: %s is set up, %s runs", p.page(), q.page()))
 	}
+	// Only the option is known here: PATCC_WITH_PAT or the saved setting may
+	// start Pat without it.
 	if p.WithPat && !q.WithPat {
-		all = append(all, "Pat is started: by what is set up, but not by what runs")
+		all = append(all, "Pat is started: with --with-pat in what is set up, not in what runs")
 	}
 	if !p.WithPat && q.WithPat {
-		all = append(all, "Pat is started: not by what is set up, but by what runs")
+		all = append(all, "Pat is started: with --with-pat in what runs, not in what is set up")
 	}
 	// An entry that only one of them has is a variable that differs.
 	var names []string
@@ -118,13 +120,12 @@ func (p Params) Differences(q Params) []string {
 }
 
 // Words says in one line how patcc is started. Of a variable only the name is
-// said.
+// said, and nothing of Pat without the option, since PATCC_WITH_PAT or the saved
+// setting may start it all the same.
 func (p Params) Words() string {
 	s := "page " + p.page()
 	if p.WithPat {
 		s += ", with Pat"
-	} else {
-		s += ", without Pat"
 	}
 	var names []string
 	for _, v := range p.Env {

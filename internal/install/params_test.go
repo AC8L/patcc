@@ -342,7 +342,7 @@ func TestDifferences(t *testing.T) {
 		"address": {func(p *Params) { p.Addr = "0.0.0.0:8090" },
 			[]string{"the page's address: 127.0.0.1:8090 is set up, 0.0.0.0:8090 runs"}},
 		"Pat": {func(p *Params) { p.WithPat = true },
-			[]string{"Pat is started: not by what is set up, but by what runs"}},
+			[]string{"Pat is started: with --with-pat in what runs, not in what is set up"}},
 		"another value": {func(p *Params) { p.Env = []string{"PATCC_PAT_ADDR=SECRET1", "PATCC_STATE_DIR=SECRET3"} },
 			[]string{"PATCC_STATE_DIR"}},
 		"one less": {func(p *Params) { p.Env = p.Env[:1] }, []string{"PATCC_STATE_DIR"}},
@@ -355,13 +355,13 @@ func TestDifferences(t *testing.T) {
 	with, without := base, base
 	with.WithPat = true
 	equal(t, "Pat no more", with.Differences(without),
-		[]string{"Pat is started: by what is set up, but not by what runs"})
+		[]string{"Pat is started: with --with-pat in what is set up, not in what runs"})
 }
 
 func TestWords(t *testing.T) {
 	for want, p := range map[string]Params{
-		"page 127.0.0.1:8090, without Pat": {Exe: "/opt/patcc"},
-		"page 0.0.0.0:8090, with Pat":      {Addr: "0.0.0.0:8090", WithPat: true},
+		"page 127.0.0.1:8090":         {Exe: "/opt/patcc"},
+		"page 0.0.0.0:8090, with Pat": {Addr: "0.0.0.0:8090", WithPat: true},
 		"page 0.0.0.0:8090, with Pat, with PATCC_PAT_ADDR and PATCC_STATE_DIR": {Addr: "0.0.0.0:8090", WithPat: true,
 			Env: []string{"PATCC_PAT_ADDR=SECRET", "PATCC_STATE_DIR=SECRET"}},
 		"page 127.0.0.1:8090, with Pat, with PATCC_A":                      {WithPat: true, Env: []string{"PATCC_A=1"}},
