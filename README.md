@@ -333,41 +333,13 @@ Copyright © 2026 Sardar Azari. Licensed under the [MIT License](LICENSE).
 
 ### Third-Party Components
 
-The page uses a copy of the stylesheet of **[Pat](https://github.com/la5nta/pat)** (`MIT`), which contains
-**Bootstrap 3** (`MIT`), **bootstrap-select** (`MIT`) and **bootstrap-tokenfield** (`MIT`), and Bootstrap's
-Glyphicons font (`MIT`). Pat's notice is in
-[`internal/web/static/PAT-LICENSE`](internal/web/static/PAT-LICENSE), and those of the libraries are in
-[`internal/web/static/PAT-WEB-LICENSES.md`](internal/web/static/PAT-WEB-LICENSES.md), Pat's file for its whole web
-page. The program also contains the standard library of **[Go](https://go.dev/)** (`BSD-3-Clause`),
-**[pflag](https://github.com/spf13/pflag)** (`BSD-3-Clause`), and on Windows
-**[golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys)** (`BSD-3-Clause`). In the 32-bit program for Windows of a
-release the library is that of **[go-legacy-win7](https://github.com/thongtech/go-legacy-win7)** (`BSD-3-Clause`).
-An archive of a release holds all these notices, in `licenses/patcc/`.
-
-patcc itself is under the MIT License. The programs it runs, **Hamlib** (`GPLv2+` / `LGPLv2.1+`), **Pat**,
-**XARA** (`MIT`) and what they use, are other projects' work under their own licences, and patcc runs them as separate
-programs. One that carries none, as one built with `go build`, uses those you install. patcc has no button that
-updates them, and downloads nothing while it runs.
-
-The archives of a release carry them, those for Windows without XARA, built by patcc's build service and not by those
-projects. Hamlib and Pat are built as they are, except that the Hamlib 4.7.2 of the archive for Windows on Arm has one
-line of Hamlib's own later commit 2b5608a0a038, which is the file in [`third_party/patches/`](third_party/patches).
-XARA, which is XaraNext 1.3.0, has one change, Link705's, which adds the option `--drive-max-db`; see
-[XARA](XARA.md#what-patcc-carries). The Rust crates in it and Rust's standard library are named in the archive's
-`THIRD-PARTY.md`. [`third_party/components.json`](third_party/components.json) lists the sources they are built from,
-each with its exact version, and the scripts in [`scripts/carried/`](scripts/carried) build them. The command `patcc
-components`, **About patcc** and the archive's `THIRD-PARTY.md` name each component with its version, what it was
-built from, its licence and where its source is. The licence texts are in the archive's `licenses/`, and the source
-archives of both Hamlibs, libusb, libax25 and Pat are files of the release. A part of Hamlib is under the GPL version
-3 or later, so the carried Hamlib programs as a whole go out under the GPL version 3.
-
-The AppImage of a release holds one more program, at the front of the file: the
-[AppImage runtime](https://github.com/AppImage/type2-runtime) 20251108, which mounts the file and starts patcc. The
-AppImage project built it, not patcc's build. It holds **libfuse** 3.15.0 (`LGPL-2.1-only`), **squashfuse**
-(`BSD-2-Clause`), **zstd** (`BSD-3-Clause`), **zlib** (`Zlib`), **musl** (`MIT`) and **mimalloc** (`MIT`). libfuse is
-a component of its own in [`third_party/components.json`](third_party/components.json), with its source archive, and
-its licence text is [`third_party/licenses/libfuse.txt`](third_party/licenses/libfuse.txt). The runtime's source is at
-<https://github.com/AppImage/type2-runtime/tree/20251108>. To read the notices and licence texts, run the AppImage
-with `--appimage-extract`: they are then in `squashfs-root/usr/share/doc/patcc`.
+patcc itself contains a copy of the stylesheet of **Pat** (`MIT`), with **Bootstrap 3** (`MIT`) in it, and the
+standard library of **Go** and **pflag** (both `BSD-3-Clause`). The archives of a release carry **Hamlib** (`GPLv2+` /
+`LGPLv2.1+`, as a whole under the GPL version 3; one added line for Windows on Arm), a second Hamlib for the Lab599
+TX-500MP, **Pat** (`MIT`) and, except for Windows, **XARA** (`MIT`, with one change). patcc runs them as separate
+programs. An AppImage also has the **AppImage runtime** at its front, with **libfuse** (`LGPL-2.1-only`) in it. A
+patcc built with `go build` carries none of these programs and uses those you install. See
+[Third-party components](docs/third-party.md) for each component, its licence, and where its notices and its
+source are.
 
 <p align="center"><br><b>73 de AC8L</b></p>
