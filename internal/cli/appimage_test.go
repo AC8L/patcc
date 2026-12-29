@@ -15,7 +15,12 @@ func TestOwnAppImage(t *testing.T) {
 	oldGOOS, oldExe, oldEnviron := goos, executable, environ
 	t.Cleanup(func() { goos, executable, environ = oldGOOS, oldExe, oldEnviron })
 
-	root := t.TempDir()
+	// The rows with relative paths are from this folder.
+	t.Chdir(t.TempDir())
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
 	file := func(parts ...string) string {
 		path := filepath.Join(append([]string{root}, parts...)...)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -79,6 +84,17 @@ func TestOwnAppImage(t *testing.T) {
 			environ: vars(image, filepath.Join(rootLink, "appimage_extracted_gone")), want: appImage{File: image}, inside: true},
 		{name: "the AppImage gone", exe: mounted, environ: vars(filepath.Join(root, "gone.AppImage"), mount),
 			want: appImage{File: filepath.Join(root, "gone.AppImage"), Mounted: true}, inside: true, fails: true},
+		{name: "relative APPDIR", exe: mounted, environ: vars(image, ".mount_patccAbC"),
+			want: appImage{File: image, Mounted: true}, inside: true},
+		{name: "relative APPDIR, unpacked", exe: extracted, environ: vars(image, "./appimage_extracted_123"),
+			want: appImage{File: image}, inside: true},
+		{name: "relative APPDIR of another AppImage", exe: plain, environ: vars(image, ".mount_patccAbC")},
+		{name: "relative APPIMAGE", exe: mounted, environ: vars("patcc-x86_64.AppImage", mount),
+			want: appImage{File: image, Mounted: true}, inside: true},
+		{name: "relative APPIMAGE gone", exe: mounted, environ: vars("gone.AppImage", mount),
+			want: appImage{File: filepath.Join(root, "gone.AppImage"), Mounted: true}, inside: true, fails: true},
+		{name: "APPIMAGE names a folder", exe: mounted, environ: vars(filepath.Join(root, "bin"), mount),
+			want: appImage{File: filepath.Join(root, "bin"), Mounted: true}, inside: true, fails: true},
 		{name: "not Linux", system: "darwin", exe: mounted, environ: vars(image, mount)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -97,6 +113,59 @@ func TestOwnAppImage(t *testing.T) {
 					got, inside, err, c.want, c.inside, c.fails)
 			}
 		})
+	}
+}
+
+// Without the working folder a relative path leads nowhere. Then patcc cannot
+// tell where it is, and another AppImage's variables still do not count.
+func TestOwnAppImageWithoutWorkingFolder(t *testing.T) {
+	m := pretend(t, "linux")
+	m.inAppImage(t, m.exe+".AppImage", ".mount_patccAAAAAA")
+	mount, plain := filepath.Join(m.temp, ".mount_patccAAAAAA"), filepath.Join(m.home, "patcc")
+	folder := filepath.Join(t.TempDir(), "gone")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(folder)
+	if err := os.Remove(folder); err != nil {
+		t.Skipf("the working folder cannot be removed here: %v", err)
+	}
+	if _, err := os.Getwd(); err == nil {
+		t.Skip("the working folder is still known here")
+	}
+	for _, c := range []struct {
+		exe, file, dir string
+		inside         bool
+	}{
+		{m.exe, m.exe + ".AppImage", ".mount_patccAAAAAA", true},
+		{m.exe, "patcc.AppImage", mount, true},
+		{plain, "other.AppImage", mount, false},
+	} {
+		executable = func() (string, error) { return c.exe, nil }
+		environ = func() []string { return []string{"APPIMAGE=" + c.file, "APPDIR=" + c.dir} }
+		image, inside, err := ownAppImage()
+		if image != (appImage{}) || inside != c.inside || (err != nil) != c.inside {
+			t.Errorf("%+v: got %+v, %v, %v", c, image, inside, err)
+		}
+		if exe, err := ownFile(); c.inside && (exe != "" || err == nil || strings.Contains(err.Error(), ".mount_")) {
+			t.Errorf("%+v: ownFile gives %q, %v", c, exe, err)
+		}
+	}
+}
+
+// Of a relative path whose first folder is not there, all of it stays.
+func TestResolvedPathOfNothing(t *testing.T) {
+	t.Chdir(t.TempDir())
+	here, err := os.Getwd()
+	if err == nil {
+		here, err = filepath.EvalSymlinks(here)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := resolvedPath(filepath.Join("nofoo", "bar"))
+	if want := filepath.Join(here, "nofoo", "bar"); err != nil || got != want {
+		t.Errorf("got %s, %v, want %s", got, err, want)
 	}
 }
 

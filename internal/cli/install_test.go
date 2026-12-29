@@ -1319,6 +1319,31 @@ func TestInstallFromAppImage(t *testing.T) {
 	}
 }
 
+// With a relative TMPDIR the runtime gives a relative APPDIR. A service starts in
+// another folder, so its file holds full paths all the same.
+func TestInstallFromAppImageByRelativePath(t *testing.T) {
+	for _, option := range []string{"--with-pat", "--no-start"} {
+		m := answering(t, "linux")
+		file := filepath.Join(m.home, "patcc-0.3.0-x86_64.AppImage")
+		m.inAppImage(t, file, ".mount_patccAAAAAA")
+		t.Chdir(m.home)
+		dir, err := filepath.Rel(m.home, filepath.Join(m.temp, ".mount_patccAAAAAA"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		environ = func() []string { return []string{"APPIMAGE=" + filepath.Base(file), "APPDIR=" + dir} }
+		if c, out, errOut := run("install", option); c != 0 || errOut != "" {
+			t.Fatalf("%s: code %d, out %q, err %q", option, c, out, errOut)
+		}
+		if unit := m.unit(t); !strings.Contains(unit, `ExecStart="`+file+`" http`) || strings.Contains(unit, ".mount_") {
+			t.Errorf("%s: the unit is\n%s", option, unit)
+		}
+		if p := running("127.0.0.1:8090", false).Params; p.Exe != file {
+			t.Errorf("%s: %s runs, want %s", option, p.Exe, file)
+		}
+	}
+}
+
 // What counts is where the AppImage is: its mount always is in the folder for
 // temporary files.
 func TestAppImageInPassingPlace(t *testing.T) {
