@@ -218,11 +218,11 @@
         </form>
         <div id="startup" class="panel-body">
           <div class="startup-line">
-            <button id="startup-switch" type="button" class="switch" role="switch" aria-checked="false" aria-describedby="startup-now" disabled></button>
+            <button id="startup-switch" type="button" class="switch" role="switch" aria-checked="false" aria-describedby="startup-now startup-unread" disabled></button>
             <label for="startup-switch">Start patcc with the computer</label>
           </div>
           <div class="checkbox">
-            <label><input id="startup-boot" type="checkbox" aria-describedby="startup-boot-note" disabled> Also with nobody logged in (a computer with no screen)</label>
+            <label><input id="startup-boot" type="checkbox" aria-describedby="startup-boot-note startup-unread" disabled> Also with nobody logged in (a computer with no screen)</label>
             <small id="startup-boot-note" class="form-text text-muted" hidden></small>
           </div>
           <p id="startup-now" role="status" hidden></p>
@@ -243,6 +243,10 @@
             <p class="text-muted">This page shows the change once that is done.</p>
           </div>
           <p id="startup-busy" class="text-muted" role="status" hidden></p>
+          <div id="startup-unknown" hidden>
+            <p id="startup-unread" class="text-danger" role="alert"></p>
+            <button id="startup-off" type="button" class="btn btn-default btn-sm">Switch it off</button>
+          </div>
           <p id="startup-error" class="text-danger" role="alert" hidden></p>
         </div>
       </details>

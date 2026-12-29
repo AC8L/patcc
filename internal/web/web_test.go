@@ -200,7 +200,7 @@ func TestPageHasStartup(t *testing.T) {
 	index, script := read(t, "index.html"), read(t, "app.js")
 	for _, id := range []string{"startup", "startup-switch", "startup-boot", "startup-now", "startup-differs",
 		"startup-again", "startup-refusal", "startup-boot-note", "startup-command", "startup-why", "startup-copy",
-		"startup-busy", "startup-error"} {
+		"startup-busy", "startup-error", "startup-unread", "startup-off"} {
 		if strings.Count(index, `id="`+id+`"`) != 1 {
 			t.Errorf("index.html does not have the id %s once", id)
 		}
@@ -218,6 +218,14 @@ func TestPageHasStartup(t *testing.T) {
 	if !strings.Contains(button, `role="switch"`) || !strings.Contains(button, `class="switch"`) {
 		t.Errorf("the switch is %s", button)
 	}
+	// A switch is on or off to a screen reader, so that the level is not known
+	// has to be said with it.
+	box := regexp.MustCompile(`<input id="startup-boot"[^>]*>`).FindString(index)
+	for _, control := range []string{button, box} {
+		if !regexp.MustCompile(`aria-describedby="[^"]*\bstartup-unread\b`).MatchString(control) {
+			t.Errorf("not described by startup-unread: %s", control)
+		}
+	}
 	for _, want := range []string{"Start patcc with the computer</label>",
 		"Also with nobody logged in (a computer with no screen)</label>",
 		"What is set up is not the patcc that runs now:", ">Set it up as it runs now</button>",
@@ -228,7 +236,7 @@ func TestPageHasStartup(t *testing.T) {
 	}
 	for _, want := range []string{"Now: off.",
 		"This patcc goes on until it is stopped, and does not start by itself again.",
-		"; this patcc goes on as it is.", "at boot, with nobody logged in", "next start of the computer",
+		"; this patcc goes on as it is.", "What is set up could not be read: ", "at boot, with nobody logged in", "next start of the computer",
 		"Selected; copy it with the keyboard."} {
 		if !strings.Contains(script, want) {
 			t.Errorf("app.js lacks %s", want)

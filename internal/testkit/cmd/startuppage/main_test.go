@@ -109,9 +109,23 @@ func TestLinesElsewhere(t *testing.T) {
 	}
 }
 
+// The reading fails for a while, and what is set up stays.
+func TestUnreadable(t *testing.T) {
+	p := newTrialPage(t, options{system: "linux"})
+	p.ask(install.Login)
+	p.line("unreadable")
+	if v := p.ask(""); v.Error == "" {
+		t.Errorf("it was read: %+v", v)
+	}
+	p.line("readable")
+	if v := p.ask(""); v.Error != "" || v.Level != install.Login {
+		t.Errorf("readable again: %+v", v)
+	}
+}
+
 func TestUnknownLine(t *testing.T) {
 	p := newTrialPage(t, options{system: "linux"})
-	if done := p.line("reboot"); len(done) != 1 || !strings.Contains(done[0], "off, login or boot") {
+	if done := p.line("reboot"); len(done) != 1 || !strings.Contains(done[0], "off, login, boot, ") {
 		t.Errorf("said %q", done)
 	}
 	if done := p.line(""); len(done) != 0 {

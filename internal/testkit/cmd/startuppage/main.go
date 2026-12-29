@@ -6,7 +6,8 @@
 // Nothing of the real system is read or changed: a stand-in answers patcc's
 // commands, and the home folder is a temporary one. There is no Pat and no
 // Hamlib. The commands that the page shows are not for a terminal here. A line
-// on the standard input does what they would: off, login or boot.
+// on the standard input does what they would: off, login or boot. On Linux the
+// line unreadable makes the reading of the level fail, until the line readable.
 package main
 
 import (
@@ -23,7 +24,9 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/AC8L/patcc/internal/fakesystem"
@@ -40,9 +43,24 @@ type options struct {
 	temp         bool   // the program is in a temporary folder
 }
 
+// runner is the pretend system, which cannot be asked for the level while
+// unreadable is set.
+type runner struct {
+	*fakesystem.System
+	unreadable atomic.Bool
+}
+
+func (r *runner) Run(name string, args ...string) (string, error) {
+	if r.unreadable.Load() && name == "systemctl" && slices.Contains(args, "is-enabled") {
+		return "Failed to connect to bus: No medium found", errors.New("exit status 1")
+	}
+	return r.System.Run(name, args...)
+}
+
 // trial is a patcc on a pretend system.
 type trial struct {
 	svc     *service.Service
+	runner  *runner
 	machine install.Machine // as the operator has it
 	params  install.Params  // of the patcc that runs
 }
@@ -62,9 +80,11 @@ func newTrial(o options, home string, out io.Writer) (*trial, error) {
 		// Only what patcc runs for the page has this option.
 		system.Fail("loginctl --no-ask-password", "Could not enable linger: Access denied")
 	}
+	r := &runner{System: system}
 	t := &trial{
+		runner: r,
 		machine: install.Machine{GOOS: o.system, Home: home, User: install.User{Name: "ham", ID: "1000"},
-			Runner: system, Entries: system},
+			Runner: r, Entries: system},
 		params: install.Params{Exe: exe, Addr: o.page, Path: "/usr/bin:/bin"},
 	}
 	if o.differs {
@@ -130,8 +150,14 @@ func (t *trial) line(text string) []string {
 		}
 		m.Admin = true // as under sudo
 		done, err = m.Arm(t.params, to)
+	case "unreadable", "readable":
+		if m.GOOS != "linux" {
+			return []string{"only on Linux"}
+		}
+		t.runner.unreadable.Store(to == "unreadable")
+		return []string{fmt.Sprintf("the level is %s now", to)}
 	default:
-		return []string{fmt.Sprintf("a line is off, login or boot, not %q", to)}
+		return []string{fmt.Sprintf("a line is off, login, boot, unreadable or readable, not %q", to)}
 	}
 	if err != nil {
 		done = append(done, "failed: "+err.Error())

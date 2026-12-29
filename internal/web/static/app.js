@@ -170,7 +170,7 @@ const startup = Object.assign(scope(), {
   view: null, // the last answer of /api/startup
   asked: 0, // counts the questions and changes, so that an old answer is not shown
   asking: false,
-  unread: '', // why there was no answer
+  unanswered: '', // why there was no answer
   wanted: '', // the level whose command is shown
   switched: '', // the level that was just set from this page
 });
@@ -256,9 +256,11 @@ async function ask() {
   state = answer;
   render();
   askDetails();
-  // The command that is shown may have been run by now. Otherwise the level is
-  // not asked for here, since that runs programs of the system.
-  if ($('settings').open && startup.wanted && !startup.busy && !startup.asking) askStartup();
+  // The command that is shown may have been run by now, and a level that could
+  // not be read may be readable. Otherwise the level is not asked for here, since
+  // that runs programs of the system.
+  const unsettled = startup.wanted || (startup.view && startup.view.error);
+  if ($('settings').open && unsettled && !startup.busy && !startup.asking) askStartup();
   return true;
 }
 
@@ -1152,13 +1154,14 @@ function startupNow(v) {
   return v.note ? `${text} ${v.note}` : text;
 }
 
-// renderStartup shows the level that the system has, whatever was pressed.
+// renderStartup shows the level that the system has, whatever was pressed. The
+// service calls a level that it cannot read "off", which may be untrue: then the
+// switch takes no press, and the page says that it does not know.
 function renderStartup() {
   const v = startup.view;
   const free = v !== null && startup.busy === '';
   const on = v !== null && v.level !== 'off';
-  // A level that cannot be read may be on, and can be switched off.
-  $('startup-switch').disabled = !free || (v.refusal !== '' && !on && !v.error);
+  $('startup-switch').disabled = !free || v.error !== '' || (v.refusal !== '' && !on);
   setAttr($('startup-switch'), 'aria-checked', String(on));
   const box = $('startup-boot');
   box.disabled = !free || !on || v.refusal !== '' || v.boot_refusal !== '';
@@ -1181,7 +1184,11 @@ function renderStartup() {
   setText($('startup-line'), step.command);
 
   note($('startup-busy'), startup.busy || (v === null && startup.asking ? 'Reading…' : ''));
-  note($('startup-error'), startup.error || startup.unread || (v && v.error));
+  // The switch and the box are described by this text, so it goes when it is hidden.
+  setText($('startup-unread'), v && v.error ? `What is set up could not be read: ${v.error}` : '');
+  show($('startup-unknown'), v !== null && v.error !== '');
+  $('startup-off').disabled = !free;
+  note($('startup-error'), startup.error || startup.unanswered);
 }
 
 // takeStartup keeps what the service says. A command is shown until there is
@@ -1200,11 +1207,11 @@ async function askStartup() {
   try {
     const v = await request('GET', '/api/startup', undefined, ACTION_PATIENCE);
     if (asked !== startup.asked) return;
-    startup.unread = '';
+    startup.unanswered = '';
     takeStartup(v);
   } catch (error) {
     if (asked !== startup.asked) return;
-    startup.unread = error.message;
+    startup.unanswered = error.message;
   }
   startup.asking = false;
   render();
@@ -1245,8 +1252,9 @@ async function setStartup(level) {
     });
   }
   await askStartup();
-  // What is disabled for the time of the action loses the keyboard.
-  if (document.activeElement !== document.body) return;
+  // What is disabled for the time of the action loses the keyboard. Safari still
+  // names a button that was just hidden.
+  if (![document.body, focused].includes(document.activeElement)) return;
   (focused.disabled || focused.closest('[hidden]') ? $('startup-switch') : focused).focus();
 }
 
@@ -1271,12 +1279,10 @@ async function copyStartup() {
 }
 
 function startStartup() {
-  $('startup-switch').addEventListener('click', () => {
-    const { level, error } = startup.view;
-    setStartup(level === 'off' && !error ? 'login' : 'off');
-  });
+  $('startup-switch').addEventListener('click', () => setStartup(startup.view.level === 'off' ? 'login' : 'off'));
   $('startup-boot').addEventListener('change', (event) => setStartup(event.target.checked ? 'boot' : 'login'));
   $('startup-again').addEventListener('click', () => setStartup(startup.view.level));
+  $('startup-off').addEventListener('click', () => setStartup('off'));
   $('startup-copy').addEventListener('click', copyStartup);
 }
 
