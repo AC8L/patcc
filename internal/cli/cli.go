@@ -71,11 +71,11 @@ func init() {
 		Run:   runVersion,
 	}
 	for name, cmd := range map[string]command{
-		"http": {"patcc http [-a ADDRESS] [--with-pat]",
+		"http": {"patcc http [-a ADDRESS] [--with-pat] [--env NAME=VALUE]... [--no-window]",
 			"Run the service: the web page and each radio's rigctld", runHTTP},
-		"install": {"patcc install [--with-pat] [--boot] [-a ADDRESS]",
+		"install": {"patcc install [--with-pat] [--boot[=false]] [-a ADDRESS] [--env NAME=VALUE]... [--no-start] [--user NAME]\n       patcc install --show",
 			"Start the service at login", runInstall},
-		"uninstall": {"patcc uninstall",
+		"uninstall": {"patcc uninstall [--no-stop] [--user NAME]",
 			"No longer start the service at login", runUninstall},
 		"stop": {"patcc stop [--yes]",
 			"Stop the service, with its radios and the Pat it started", runStop},
@@ -107,10 +107,20 @@ func init() {
 			"Show what patcc did, and when", runLog},
 		"pat": {"patcc pat [start | stop [--yes] | add NAME | apply]",
 			"Show Pat's state, start or stop Pat, or give it a radio", runPat},
-		"settings": {"patcc settings [--pat-addr URL] [--pat-bin PATH] [--hamlib-dir DIR] [--first-port N] [--with-pat[=false]]",
+		"settings": {"patcc settings [--pat-addr URL] [--pat-bin PATH] [--hamlib-dir DIR] [--first-port N] [--with-pat[=false]] [--xara-bin PATH] [--xara-hf-addr HOST:PORT] [--xara-fm-addr HOST:PORT] [--first-modem-port N]",
 			"Show patcc's settings, or change those that are given", runSettings},
 		"hamlib": {"patcc hamlib rescan",
 			"Look for Hamlib again, as after installing it or changing its folder", runHamlib},
+		"audio": {"patcc audio",
+			"List the sound devices that a modem can use", runAudio},
+		"bind": {"patcc bind RADIO --mode hf|fm [--capture ID] [--playback ID] [--drive D] [--fm-width narrow|wide] [--registered[=false]] [--extra \"ARGS\"] [--yes]",
+			"Bind XARA to a radio, or change the binding", runBind},
+		"unbind": {"patcc unbind RADIO --mode hf|fm [--yes]",
+			"Remove a radio's binding of XARA", runUnbind},
+		"modem": {"patcc modem RADIO [stop [--yes]]",
+			"Show a radio's modem, or stop it", runModem},
+		"use": {"patcc use hf|fm RADIO|none [--modem xara]",
+			"Choose the radio for Pat's VARA HF or VARA FM", runUse},
 	} {
 		commands[name] = cmd
 	}
@@ -119,6 +129,13 @@ func init() {
 // Main runs one command line, without the program name, and returns the
 // exit status.
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	// Before anything is started. That the AppImage's file is gone is for the
+	// commands that need it to say.
+	if _, inside, _ := ownAppImage(); inside {
+		if err := keepOpenFiles(); err != nil {
+			fmt.Fprintf(stderr, "patcc: cannot keep the AppImage's open files from the programs that patcc starts: %v\n", err)
+		}
+	}
 	return dispatch(&Env{Stdin: stdin, Stdout: stdout, Stderr: stderr,
 		Getenv: os.Getenv, Carried: carried.Embedded}, args)
 }
@@ -126,6 +143,11 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // dispatch is Main in the surroundings that env gives.
 func dispatch(env *Env, args []string) int {
 	if len(args) == 0 {
+		// A double-click on an AppImage gives no words. That its file is gone
+		// does not keep patcc from serving.
+		if _, inside, _ := ownAppImage(); inside {
+			return runDesktop(env)
+		}
 		args = []string{"help"}
 	}
 	if run, ok := hidden[args[0]]; ok {
@@ -166,6 +188,8 @@ func runHelp(env *Env, args []string) int {
 		}
 		fmt.Fprint(env.Stdout, "\n\"patcc help COMMAND\" tells more about a command, and \"patcc COMMAND --help\" lists its options too.\n"+
 			"Commands that use the service take --addr ADDRESS (or PATCC_ADDR) and --json.\n"+
+			"An AppImage started without words, as by a double-click, serves with Pat and\n"+
+			"opens the page, or only opens the page of the patcc that already runs.\n"+
 			"The manual is in the folder man of the project, at github.com/AC8L/patcc: \"man ./man/patcc.1\".\n")
 	case 1:
 		if _, ok := commands[args[0]]; !ok {
@@ -182,7 +206,7 @@ func runHelp(env *Env, args []string) int {
 }
 
 // withoutOptions are the commands that take no option.
-var withoutOptions = []string{"help", "version", "uninstall"}
+var withoutOptions = []string{"help", "version"}
 
 // printHelp prints how to use a command and what it does.
 func printHelp(env *Env, name string) {

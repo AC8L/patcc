@@ -7,7 +7,15 @@
       "licence": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later AND MIT AND BSD-1-Clause AND LicenseRef-AESStringCrypt-freeware",
       "home": "https://github.com/Hamlib/Hamlib",
       "archive": "https://github.com/Hamlib/Hamlib/releases/download/4.7.2/hamlib-4.7.2.tar.gz",
-      "sha256": "ae1fcf2dbc80ea0786ea8f047b09399c3f7737d1930442f61a031708ed33e88f"
+      "sha256": "ae1fcf2dbc80ea0786ea8f047b09399c3f7737d1930442f61a031708ed33e88f",
+      "patches": [
+        {
+          "file": "third_party/patches/hamlib-4.7.2-precise-time-assert.patch",
+          "platforms": ["windows/arm64"],
+          "commit": "2b5608a0a038dee3049206f40b1e4d30c6023680",
+          "note": "with Hamlib's later commit 2b5608a0a038, see third_party/patches in patcc's source"
+        }
+      ]
     },
     {
       "id": "hamlib-tx500mp",
@@ -30,6 +38,29 @@
       "git": "https://github.com/la5nta/pat",
       "ref": "v1.1.0",
       "commit": "83966f5d19f38f71440b499b8bf8c5fb9c9a73bb"
+    },
+    {
+      "id": "xara",
+      "name": "XARA",
+      "version": "1.3.0",
+      "licence": "MIT",
+      "home": "https://github.com/CowboyPilot/xara",
+      "archive": "https://raw.githubusercontent.com/AC8L/Link705/ff600e4fe8da1a9debefa78a020262657ab0570c/third_party/xara/xara-1.3.0.tar.gz",
+      "sha256": "c5ff4c1113886455222aef2f31da9d2db4c74646401ec336719facf91be4a860",
+      "with": [
+        {
+          "id": "xara-vendor",
+          "archive": "https://raw.githubusercontent.com/AC8L/Link705/ff600e4fe8da1a9debefa78a020262657ab0570c/third_party/xara/xara-1.3.0-vendor.tar.xz",
+          "sha256": "04c6252a3f4eb43d0ae438ec384d732fa026614463c3003d0f5ae2f21b868b2d"
+        },
+        {
+          "id": "xara-patch",
+          "archive": "https://raw.githubusercontent.com/AC8L/Link705/ff600e4fe8da1a9debefa78a020262657ab0570c/third_party/xara/patches/xara-1.3.0-drive-max.patch",
+          "sha256": "98300ab05909939d817a7f0a740dbebb95bf25eec5f52a658f5b5ebd7486604d"
+        }
+      ],
+      "platforms": ["linux/amd64", "linux/arm64", "linux/arm", "darwin/arm64", "darwin/amd64"],
+      "note": "XaraNext 1.3.0 with Link705's drive change, which adds --drive-max-db; built from the files of AC8L/Link705 at commit ff600e4fe8"
     },
     {
       "id": "libusb",
@@ -64,6 +95,57 @@
       "platforms": ["windows/386"],
       "toolchain": true,
       "note": "the Go toolchain that built the 32-bit Windows programs"
+    },
+    {
+      "id": "appimagetool",
+      "name": "appimagetool",
+      "version": "1.9.1",
+      "licence": "MIT",
+      "home": "https://github.com/AppImage/appimagetool",
+      "archive": "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage",
+      "sha256": "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
+    },
+    {
+      "id": "appimage-runtime",
+      "name": "AppImage runtime",
+      "version": "20251108",
+      "licence": "MIT AND BSD-2-Clause AND BSD-3-Clause AND Zlib",
+      "home": "https://github.com/AppImage/type2-runtime",
+      "archive": "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64",
+      "sha256": "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d",
+      "with": [
+        {
+          "id": "appimage-runtime-aarch64",
+          "archive": "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-aarch64",
+          "sha256": "00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444"
+        }
+      ]
+    },
+    {
+      "id": "libfuse",
+      "name": "libfuse",
+      "version": "3.15.0",
+      "licence": "LGPL-2.1-only",
+      "home": "https://github.com/libfuse/libfuse",
+      "archive": "https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz",
+      "sha256": "70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0",
+      "inside": ["appimage-runtime"],
+      "built_by": "the AppImage project",
+      "note": "the library of libfuse, which is its folders lib and include; the AppImage project linked it into the runtime, with the one change patches/libfuse/mount.c.diff of the runtime's source; the archive and its sum are those that the runtime's build names"
+    },
+    {
+      "id": "llvm-mingw",
+      "name": "llvm-mingw",
+      "version": "20261215",
+      "licence": "ZPL-2.1 AND MIT AND BSD-3-Clause AND BSD-2-Clause AND ISC AND LicenseRef-Lucent AND LicenseRef-David-Gay AND Apache-2.0 WITH LLVM-exception",
+      "home": "https://github.com/mstorsjo/llvm-mingw",
+      "archive": "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz",
+      "sha256": "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be",
+      "inside": ["hamlib", "hamlib-tx500mp"],
+      "platforms": ["windows/arm64"],
+      "toolchain": true,
+      "built_by": "the llvm-mingw project",
+      "note": "the C compiler that built the Hamlib programs for Windows on Arm; MinGW-w64's start code, C functions and thread library and LLVM's helper library are in them, as they came in its archive; the licence line names the main licences only"
     }
   ]
 }

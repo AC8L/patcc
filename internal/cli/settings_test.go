@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
@@ -15,8 +16,8 @@ import (
 	"github.com/AC8L/patcc/internal/testkit"
 )
 
-// serve is startService for a service with options of the test's own.
-func serve(t *testing.T, change func(*service.Options)) (testService, *service.Service) {
+// serveWith is startService for a service with options of the test's own.
+func serveWith(t *testing.T, change func(*service.Options)) (testService, *service.Service) {
 	t.Helper()
 	h := testkit.NewHamlib(t, testkit.RigOK)
 	o := testkit.Options(t, h.Dir, testkit.NoPat)
@@ -47,7 +48,7 @@ func withoutEnv(names ...string) func(*service.Options) {
 // in force is shown, with the variable and the setting it hides.
 func TestSettingsShowVariables(t *testing.T) {
 	var o service.Options
-	s, _ := serve(t, func(p *service.Options) { o = *p })
+	s, _ := serveWith(t, func(p *service.Options) { o = *p })
 	const from = " (from %s in the service's environment; setting: %s)"
 	port := o.Env("PATCC_FIRST_PORT")
 	contains(t, s.ok("settings"),
@@ -76,7 +77,7 @@ func TestSettingsShowBlank(t *testing.T) {
 // The --with-pat option of "patcc http" goes before the setting and before the
 // variable.
 func TestSettingsShowWithPatOption(t *testing.T) {
-	s, _ := serve(t, func(o *service.Options) {
+	s, _ := serveWith(t, func(o *service.Options) {
 		o.WithPat = true
 		env := o.Env
 		o.Env = func(name string) string {
@@ -91,7 +92,7 @@ func TestSettingsShowWithPatOption(t *testing.T) {
 }
 
 func TestSettingsShowWithPatVariable(t *testing.T) {
-	s, _ := serve(t, func(o *service.Options) {
+	s, _ := serveWith(t, func(o *service.Options) {
 		env := o.Env
 		o.Env = func(name string) string {
 			if name == "PATCC_WITH_PAT" {
@@ -104,7 +105,7 @@ func TestSettingsShowWithPatVariable(t *testing.T) {
 }
 
 func TestSettings(t *testing.T) {
-	s, svc := serve(t, withoutEnv("PATCC_FIRST_PORT"))
+	s, svc := serveWith(t, withoutEnv("PATCC_FIRST_PORT"))
 	contains(t, s.ok("settings"), "Pat's address", "Pat program", "Hamlib's folder", "First port", "4532", "Start Pat with patcc", "no")
 	if got := svc.Settings(); got != (store.Settings{}) {
 		t.Errorf("printing them changed them: %+v", got)
@@ -141,7 +142,7 @@ func TestSettings(t *testing.T) {
 }
 
 func TestSettingsRefused(t *testing.T) {
-	s, svc := serve(t, nil)
+	s, svc := serveWith(t, nil)
 	for _, args := range [][]string{{"--first-port", "80"}, {"--pat-addr", "ftp://x"}} {
 		code, out, errOut := s.run(append([]string{"settings"}, args...)...)
 		if code != 1 || out != "" || errOut == "" {
@@ -153,9 +154,51 @@ func TestSettingsRefused(t *testing.T) {
 	}
 }
 
+// A setting that is not given is not sent: it may have been changed since it was
+// read, and an older patcc refuses a setting that it does not know.
+func TestSettingsSendsOnlyGivenModemSettings(t *testing.T) {
+	var sent map[string]json.RawMessage
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			sent = nil
+			if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+				t.Error(err)
+			}
+		}
+		w.Write([]byte(`{"xara_bin":"/x","xara_hf_addr":"h:1","xara_fm_addr":"f:3","first_modem_port":9000}`))
+	}))
+	t.Cleanup(server.Close)
+	modems := []string{"xara_bin", "xara_hf_addr", "xara_fm_addr", "first_modem_port"}
+	for _, c := range []struct {
+		args        []string
+		name, value string // the one setting of the modems that is sent
+	}{
+		{[]string{"--first-port", "5000"}, "", ""},
+		{[]string{"--xara-bin", ""}, "xara_bin", `""`},
+		{[]string{"--xara-hf-addr", "h:5"}, "xara_hf_addr", `"h:5"`},
+		{[]string{"--xara-fm-addr", ""}, "xara_fm_addr", `""`},
+		{[]string{"--first-modem-port", "0"}, "first_modem_port", `0`},
+	} {
+		sent = nil
+		args := append([]string{"settings", "--addr", strings.TrimPrefix(server.URL, "http://")}, c.args...)
+		if code, _, errOut := run(args...); code != 0 || sent == nil {
+			t.Fatalf("%v: code %d, err %q, sent %v", c.args, code, errOut, sent)
+		}
+		for _, name := range modems {
+			want := ""
+			if name == c.name {
+				want = c.value
+			}
+			if got := string(sent[name]); got != want {
+				t.Errorf("%v: %s is sent as %q, want %q", c.args, name, got, want)
+			}
+		}
+	}
+}
+
 func TestHamlibRescan(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "none")
-	s, _ := serve(t, func(o *service.Options) {
+	s, _ := serveWith(t, func(o *service.Options) {
 		env := o.Env
 		o.Env = func(name string) string {
 			if name == "PATCC_HAMLIB_DIR" { // the setting is to count

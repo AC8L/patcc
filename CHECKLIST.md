@@ -156,6 +156,18 @@ keep the radio switched on.
    service again.
 4. Run `patcc uninstall`.
    **See:** patcc and its `rigctld` are gone, also after the next login.
+5. Switch patcc on on the page. Then switch it off under System Settings > General > Login Items, and open
+   **Patcc Settings** again.
+   **See:** note what the page says. It reads `launchctl print-disabled`, and whether a switch in Login Items
+   shows there is not known. Switch it on again in Login Items afterwards.
+6. With patcc started by its agent, after a login, turn the switch off and run `patcc install` in a terminal.
+   **See:** the agent is replaced and patcc is started.
+7. Restart the Mac and log in.
+   **See:** patcc runs, and the page shows "Now: at login".
+8. Look at the box **Also with nobody logged in**.
+   **See:** it is greyed, with its reason.
+9. Set macOS to the dark appearance and open **Patcc Settings**.
+   **See:** the block with the switch is readable. It was looked at in light colours only.
 
 **Linux**
 
@@ -169,6 +181,37 @@ keep the radio switched on.
    `systemctl --user start patcc`.
 4. Log out and in again, and later run `patcc uninstall`.
    **See:** it runs after the login, and is gone after the uninstall.
+5. Start `patcc http --env 'PATCC_TRY=a "b" 100% $HOME'` in a terminal, switch on on the page, and run
+   `systemctl --user show -p Environment patcc.service`.
+   **See:** the value of `PATCC_TRY` is unchanged.
+6. On a system where polkit does not let a user turn lingering on, tick **Also with nobody logged in**.
+   **See:** the page shows a command with `sudo`. After running it the page shows "at boot" by itself.
+7. As another user NAME run `./patcc install --no-start -a 127.0.0.1:8091`, log that user out, and run
+   `sudo ./patcc install --boot --user NAME`.
+   **See:** patcc starts at once for NAME. Take it back afterwards: `patcc uninstall` as NAME, and
+   `sudo loginctl disable-linger NAME`.
+
+**The switch on the page, on macOS, Linux and Windows**
+
+Here patcc runs from a terminal, and nothing is set up to start it. The steps above leave it otherwise, so first
+run `patcc uninstall`, and stop a patcc that still runs. On Linux turn lingering off too, with
+`loginctl disable-linger`, or with `sudo loginctl disable-linger` and your user name if the system refuses that.
+`patcc install --show` must then say "Start with the computer: off", and nothing of lingering. Run `patcc http` in a
+terminal.
+
+1. Open **Patcc Settings** and turn on **Start patcc with the computer**.
+   **See:** "Now: at login", and that it counts from the next login. No second patcc runs, and the log has the
+   line "start with the computer: now at login, by the page".
+2. Log out and in.
+   **See:** patcc runs, the page answers and the radio shows its frequency.
+3. Turn the switch off.
+   **See:** "Now: off.", and patcc goes on.
+4. Choose **Stop patcc** in the **Action** menu, and wait a minute.
+   **See:** patcc stays away.
+5. Log out and in again.
+   **See:** no patcc runs.
+6. Start patcc again, and work the switch and the box with the keyboard alone.
+   **See:** both can be reached and pressed, and the keyboard is not lost after a press.
 
 ## 10. On a Raspberry Pi with no screen
 
@@ -193,8 +236,34 @@ keep the radio switched on.
    three links open Pat's pages from the other device.
 7. Leave it running for a day with the radio on.
    **See:** the page still answers quickly, and `patcc log` shows no restarts that you cannot explain.
+8. Start again with nothing set up: `patcc uninstall` and `loginctl disable-linger`. Run
+   `patcc http -a 0.0.0.0:8090`, open the page from the other device, turn on **Start patcc with the computer**
+   and tick **Also with nobody logged in**.
+   **See:** "Now: at boot, with nobody logged in", or a command with `sudo`. Run that on the Pi: the page shows
+   "at boot" by itself.
+9. If the page showed a command, press **Copy** beside it. The page was opened over plain http from another
+   computer.
+   **See:** "Copied.", or the command is left selected with "Selected; copy it with the keyboard." Where no
+   command was shown, do this at step 11.
+10. Restart the Pi and do not log in. Open the page from the other device, and connect from Pat over a modem.
+    **See:** the page answers, the radio shows its frequency, and the modem finds its sound device.
+11. Untick **Also with nobody logged in**.
+    **See:** nothing is changed yet, and the page shows a command with `--boot=false`. Run it in a terminal on
+    the Pi: the page shows "Now: at login".
+12. Turn the switch off and restart the Pi.
+    **See:** "Now: off." before the restart, with the command that turns lingering off if it is still on. After
+    the restart no patcc runs.
 
 ## 11. On Windows, if a machine is at hand
+
+This part serves for Windows on Arm too: a laptop with a Snapdragon processor, or a Windows virtual machine on a Mac
+with Apple silicon. There unpack `patcc-VERSION-windows-arm64.zip` instead of building, and first run
+`patcc.exe carried-check` in its folder.
+**See:** it names the version of each Hamlib and of Pat, and ends with "The carried programs are as their manifest
+says." Note which Windows it is (`winver`). The build runs this archive on Windows 11 on Arm only, so a try on
+Windows 10 on Arm shows something new. A radio needs a driver for its USB serial chip that is made for Arm64. Without
+one its COM port is not in the list, and that is not a fault of patcc: note the chip, and do the steps with Hamlib's
+Dummy model.
 
 1. Build with `go build` and run `patcc.exe http`. Give Hamlib's `bin` folder on the page if it is not found.
    Add the radio.
@@ -205,19 +274,53 @@ keep the radio switched on.
    **See:** note whether a `rigctld.exe` is left.
 4. Start it once more.
    **See:** patcc stops a `rigctld.exe` left from before, `patcc log` says so, and the radio works.
-5. Run `patcc.exe install`.
-   **See:** it installs nothing and says how to make a shortcut in the Startup folder. Make it, log out and in:
-   patcc runs.
+5. Run `patcc.exe install`, then `patcc.exe install --show`.
+   **See:** the first says that patcc starts when you log in next, the second "at login". Log out and in: patcc
+   runs. After `patcc.exe uninstall` it goes on, and no longer starts at the next login.
+6. Stop patcc and run `patcc.exe http --no-window`. Then press **Stop patcc** in the page's **Action** menu.
+   **See:** the command ends at once and no window stays open, the page answers, and the radio shows its frequency.
+   `output.log` in the state folder has the line with the page's address. After the stop no `patcc.exe` and no
+   `rigctld.exe` is left in the Task Manager.
 
-## 12. A patcc that carries Hamlib and Pat
+Nothing of the Windows code for a start at login has run on a real Windows: these are first runs.
 
-For a patcc that carries them, from a release or from `./make.bash`: `patcc components` names them. Start on a clean machine, with no Hamlib and no Pat
-installed, and leave the dummy load connected.
+7. Run `patcc.exe http`, turn on **Start patcc with the computer** on the page, stop patcc, and log out and in.
+   **See:** patcc runs, and note whether a window stays open. Then choose **Stop patcc**: no `rigctld.exe` is left
+   in the Task Manager.
+8. Restart the computer and log in.
+   **See:** patcc runs, and the page shows "Now: at login".
+9. Look at what patcc has when started at login, with no `--env`: add a radio, or restart one, and start Pat.
+   **See:** Pat and Hamlib are still found, though the entry holds no `PATH`.
+10. Put patcc in a folder with a `%` in its name, such as `a%TEMP%b`, keep a value with a `%NAME%` with
+    `--env PATCC_TRY=%TEMP%`, switch on, and log out and in.
+    **See:** the program starts, and the value is what was given. Note whether Windows expands `%NAME%` in the
+    entry. In `cmd.exe` write the value so that the shell does not expand it itself.
+11. Make the command of the entry just under 260 characters, with a long folder name, and then longer.
+    **See:** the first works after a login. The second patcc refuses, with words that say why.
+12. With an account whose name has an accent, switch on, and log out and in.
+    **See:** patcc runs, and the page says "at login".
+13. Under **Startup apps** in Windows switch patcc off, and open **Patcc Settings**.
+    **See:** "Now: off. Switched off in Windows, under Startup apps." Turning the switch on makes it "at login",
+    and Startup apps shows it on again.
+14. As an administrator run `patcc.exe install --user NAME` for another account, once while NAME is logged in and
+    once while not.
+    **See:** note what happens each time, and what the page then says in that account.
+15. Open **Patcc Settings** several times, also right after a login.
+    **See:** the block with the switch fills at once and the page goes on answering. The 20 seconds that patcc
+    gives a system program do not cover its calls to the registry, so note anything slow.
+16. Look at the box **Also with nobody logged in**.
+    **See:** it is greyed, with its reason.
+
+## 12. A patcc that carries Hamlib, Pat and XARA
+
+For a patcc that carries them, from a release or from `./make.bash`: `patcc components` names them. The one for
+Windows carries no XARA. Start on a clean machine, with no Hamlib, no Pat and no XARA installed, and leave the dummy
+load connected. On Linux install the package `libasound2`, or `libasound2t64` on newer systems, which XARA needs.
 
 1. Run `patcc components`, then `patcc http --with-pat`, and add the radio.
    **See:** `patcc components` names each program it carries, with version, licence and source, and so does
-   **About patcc**. The box under the bar and `patcc status` say "carried by patcc" for Hamlib and for Pat. The
-   radio shows its frequency and is in Pat.
+   **About patcc**. The box under the bar and `patcc status` say "carried by patcc" for Hamlib and for Pat, and on
+   macOS and Linux the box says so for XARA too. The radio shows its frequency and is in Pat.
 2. With a Lab599 TX-500MP: set it up as model 2050, stop patcc and start it again.
    **See:** the radio is still model 2050 and runs. The row "Hamlib" in its details names the released Hamlib,
    not the one for the TX-500MP.
@@ -259,3 +362,125 @@ the file and what it says, and try again with that file allowed: that is not a f
    page. The radio is in Pat within a few seconds.
 5. Press Ctrl-C in the console window.
    **See:** patcc ends, and the Task Manager shows no `rigctld.exe` and no `pat.exe`.
+
+## 14. Modems
+
+For XARA on macOS or Linux, with the XARA that patcc carries: leave **The xara program** under **Patcc Settings**
+blank, and the line for XARA in the box under the bar says "carried by patcc"; see [XARA](XARA.md). Steps 2 and 3,
+and step 13 where it repeats them, drive a QMX above 0 dB and need a `xara` that knows `--drive-max-db`. The carried
+one does. With a patcc that carries none, name a `xara` program under **Patcc Settings** or have one on the PATH. The
+option comes with Link705's change, and XARA as released does not have it: run that program with `--help`, which names
+`--drive-max-db` if it does. The steps with another station transmit over the air: check the drive and the power on
+the dummy load first. Below, NAME is a radio that is in Pat.
+
+1. Run `patcc audio`, and on the page press **Add a binding**.
+   **See:** both name the same sound devices, the radio's among them.
+2. With a QMX or QMX+, bind it for VARA HF with its sound card, leave the drive at 4, and choose it in the line
+   "Pat's VARA HF uses" with **Set in Pat**. Connect from Pat over VARA HF, with the dummy load connected.
+   **See:** the row goes from "starting" to "running", the radio transmits, and the power meter shows full power.
+3. Connect the antenna and run a session through a gateway from Pat.
+   **See:** the row says "in a session since" with the time, messages go through, and after the session the radio
+   receives.
+4. With another radio, bind it and leave the drive blank, choose it for Pat's VARA HF and run a session.
+   **See:** the row says "drive -5 dB", the command shown when the arrow opens the row has no `--drive-db`, and
+   the session goes through.
+5. With two radios bound for VARA HF, choose one, then the other, then "No radio", each with **Set in Pat**, and
+   connect from Pat after each.
+   **See:** the line says "now in Pat" with the address and that rig, the radio chosen is the one that transmits,
+   and with "No radio" the connect fails and no XARA starts.
+6. Make the same three choices on Pat's Configure page under VARA HF, with `127.0.0.1:8400` as the modem's
+   address, and restart Pat each time.
+   **See:** patcc's line shows each choice, and the connects do as in step 5.
+7. In Pat choose, under VARA HF, a rig of a radio that has no binding, and connect.
+   **See:** the connect fails, the rows of the bindings and the log give the reason, and no radio transmits.
+8. During a session press **Stop** in the row and answer No, then press it again and answer Yes.
+   **See:** it asks first. After No the session goes on. After Yes XARA is gone, the connect ends in Pat and the
+   radio receives.
+9. While XARA runs, stop patcc with Ctrl-C.
+   **See:** patcc ends, no `xara` that it started is left (`ps ax | grep xara`), and the radio receives.
+10. While XARA runs, unplug the radio's USB cable, with the power switch at hand, and plug it in again.
+    **See:** the radio's row says "radio unplugged". Note whether XARA ends and what its row and the radio do. Once
+    the radio is back, it receives.
+11. Connect from Pat, disconnect, and connect again within a second.
+    **See:** the second connect is served by the XARA that still runs: the log has no "XARA stopped" and no second
+    "XARA started" between the two. If Pat closed its modem connection in between, the log says that XARA "still
+    runs and is used".
+12. On a Mac where the program has not used the microphone before, connect from Pat.
+    **See:** macOS asks about the microphone. Note which program it names. After Allow a connect works. Note
+    whether it asks again after an upgrade, and what it names when patcc was started at login.
+13. Run steps 2 to 4 and 9 on a Raspberry Pi.
+    **See:** the same.
+14. With a radio of patcc's that does FM, bind it for VARA FM, choose it for Pat's VARA FM and run a link with
+    another station that uses the same FM width.
+    **See:** the line for VARA FM shows `127.0.0.1:8500`, the command shown when the arrow opens the row has
+    `--fm` with that width, and the link works.
+
+## 15. The carried XARA where the build could not try it
+
+The build service asks the carried XARA for its version and its help, and nothing more. For the 32-bit Raspberry Pi it
+does so on a pretend first Pi (qemu), and for the Intel Mac on a Mac with Apple silicon, under Rosetta. XARA's own tests
+run for neither. So these are proven only when someone has done these steps on such a machine. Use the archive of a
+release or of a draft build, on a machine with no `xara` installed. Note the machine and its system.
+
+1. On a first Raspberry Pi or a Pi Zero, with a 32-bit Raspberry Pi OS 11 or later and its libasound installed (the
+   package `libasound2`, or `libasound2t64` on newer systems), unpack `patcc-VERSION-linux-arm.tar.gz` and run
+   `./patcc carried-check` in its folder.
+   **See:** it names the version of XARA, says that its help names `--drive-max-db`, and ends with "The carried
+   programs are as their manifest says." Nothing says "Illegal instruction".
+2. On the same Pi, with a radio and its sound card, do steps 1 to 4 and 9 of part 14.
+   **See:** the same as there. Note whether that Pi is fast enough: whether a session goes through, and how busy
+   `top` shows `xara` to be.
+3. On a Mac with an Intel processor, unpack `patcc-VERSION-darwin-amd64.tar.gz` and run `./patcc carried-check`, then
+   do steps 1 to 4, 9 and 12 of part 14.
+   **See:** the check ends as in step 1, and the rest is as in part 14.
+4. On a Linux without libasound (`ldconfig -p | grep libasound` prints nothing), run `./patcc carried-check`.
+   **See:** it fails, and its lines for `xara` name `libasound.so.2`. No line is about Hamlib or Pat.
+5. On the same Linux run `./patcc http`, add a radio, and press **Add a binding** on the page.
+   **See:** Hamlib and Pat work as ever. The form says that the sound devices cannot be listed, that the xara that
+   patcc carries cannot be used, and why, with `libasound.so.2` in it. No binding can be added.
+6. Install the package, and press **Add a binding** again.
+   **See:** the form lists the sound devices, and the line for XARA in the box under the bar gives its version.
+
+## 16. The AppImage
+
+The release build runs the AppImage only unpacked, in a container without a desktop, so a double-click has not been
+tried there. These steps need a person at a real Linux machine with a desktop. Use the AppImage of a release or of a
+draft build. `./APPIMAGE` below stands for that file. Note the system, the desktop and the processor.
+
+1. Download the file into your home folder or a folder in it, make it executable in its properties in the file
+   manager, and double-click it. Do this on GNOME, on KDE and on the Raspberry Pi desktop.
+   **See:** the page opens in the browser, with Pat running, and no terminal appears. If nothing happens, note what
+   the file manager did, and what `./APPIMAGE` says in a terminal.
+2. Double-click it again.
+   **See:** the page opens again, and no second patcc runs. Then choose **Stop patcc** in the **Action** menu: the
+   page no longer answers, and no patcc, `rigctld` or Pat that it started is left.
+3. On Raspberry Pi OS (desktop and Lite), Ubuntu, Debian and Fedora, as installed, run
+   `command -v fusermount3 fusermount`. Where it prints nothing, run `./APPIMAGE` in a terminal.
+   **See:** note which systems have `fusermount3`, and what a system without it says.
+4. Double-click the file in your home folder, open **Patcc Settings** and turn on **Start patcc with the computer**.
+   **See:** "Now: at login", and the box **Also with nobody logged in** is greyed, with its reason.
+5. Restart the computer and log in.
+   **See:** patcc runs: the systemd user unit mounted the AppImage and started it, `systemctl --user status patcc`
+   says so, and the page answers and shows "Now: at login".
+6. Choose **Stop patcc** in the **Action** menu. Then run `systemctl --user start patcc`, and run
+   `./APPIMAGE stop`.
+   **See:** each way ends patcc, it stays stopped, and no `rigctld`, Pat or `/tmp/.mount_*` of it is left.
+7. Put a newer AppImage beside the old one, make it executable, double-click it while patcc is stopped, and open
+   **Patcc Settings**.
+   **See:** the page lists the difference in the program, and **Set it up as it runs now** takes it away.
+8. Switch lingering on with `loginctl enable-linger`, and restart. Do not log in at the screen. After a few minutes
+   log in over SSH, and look at `systemctl --user status patcc` and at the times in `patcc.log`.
+   **See:** note whether patcc started before anyone logged in, and whether it works. On the page the level reads
+   "at boot". Take it back afterwards with `./APPIMAGE uninstall` and `loginctl disable-linger`.
+9. Turn **Start patcc with the computer** off if it is on, and stop patcc: systemd starts a patcc of its own again
+   when it is killed, which would hide what this step is to show. Double-click the file, and kill patcc with
+   `kill -9` and its process number while Pat runs.
+   **See:** note whether Pat goes on, and whether `ls -d /tmp/.mount_*` shows a folder that is left. Double-click
+   again and note what patcc then does with that Pat.
+10. If AppImageLauncher, Gear Lever or `appimaged` is installed, download the file and double-click it.
+    **See:** note whether it moves or renames the file or asks a question, and whether patcc still starts, also
+    after a restart where it was set up to start with the computer.
+11. With **Start patcc with the computer** off, double-click the file, and log out of the desktop while patcc and Pat
+    run. Log in again.
+    **See:** note whether patcc and Pat went on (`ps ax | grep -E 'patcc|pat http'`), whether the page answers, and
+    whether `ls -d /tmp/.mount_*` shows a folder that is left.

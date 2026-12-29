@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/page.png"><img src="docs/screenshots/page.png" width="720" alt="patcc's page in release 0.2.0-beta2. Under the menu bar, with the green light, Open Pat and the Action menu, a box names what patcc carries: Hamlib 4.7.2, a second Hamlib for the Lab599 TX-500MP, and Pat 1.1.0, which patcc started and which runs at 127.0.0.1:8085. The Radios list has two radios of Hamlib's Dummy model: Test at 127.0.0.1:4750 on 7.102 500 MHz and Test 2 at 127.0.0.1:4751 on 14.105 000 MHz, both switched on and in Pat, each with a button for its details; under Test 2 a line says to choose it under VARA HF on Pat's Configure page. Below the list is the button Add a radio. Then come Other rigs in Pat with none, Modem to Radio Bindings, which is under construction, the closed sections Patcc Settings and Pat's output, and Patcc Log with the lines of adding the two radios, switching them off and on and restarting one"></a>
+  <a href="docs/screenshots/page.png"><img src="docs/screenshots/page.png" width="720" alt="patcc's page in a build of 0.3.0-beta1 that carries XARA. Under the menu bar, with the green light, Open Pat and the Action menu, a box names what patcc carries: Hamlib 4.7.2, a second Hamlib for the Lab599 TX-500MP, XARA 1.3.0 with Link705's drive change, and Pat 1.1.0, which patcc started and which runs at 127.0.0.1:8085. The Radios list has two radios of Hamlib's Dummy model: Test at 127.0.0.1:4750 on 7.102 500 MHz and Test 2 at 127.0.0.1:4751 on 14.105 000 MHz, both switched on and in Pat, each with a button for its details; under Test 2 a line says to choose it under VARA HF on Pat's Configure page. Below the list is the button Add a radio. Then come Other rigs in Pat with none, and Modem to Radio Bindings: Pat's VARA HF uses XARA on Test, with the button Set in Pat and what Pat has now, 127.0.0.1:8410 and the rig Test; under it one binding, XARA for VARA HF on Test with the sound device VB-Cable, a drive of -5 dB, chosen for Pat's VARA HF and idle, with a button for its details; and the button Add a binding. Last come the closed sections Patcc Settings and Pat's output, and Patcc Log with the lines of adding the two radios, binding XARA, setting Pat's VARA HF, switching one radio off and on and restarting the other"></a>
   <br>
   <sub>The page with two radios of Hamlib's Dummy model, which need no real radio</sub>
 </p>
@@ -28,6 +28,8 @@
 > automated tests run it against Hamlib's Dummy radio, and the part that talks to Pat also against Pat's own
 > program on macOS. Not tried so far: Windows and Linux by hand, and starting at login on a real machine. Make
 > the first tries with a dummy load; the [checklist](CHECKLIST.md) goes through them step by step.
+>
+> The first modem, [XARA](XARA.md), is new, and has not been tried with a radio through patcc.
 
 patcc is an independent project. It is not part of Pat and is not endorsed by the Pat project.
 
@@ -60,20 +62,44 @@ service.
   config.
 - It runs by itself next to a Pat that is already running, or starts Pat together with itself.
 - It keeps a log of everything it does, and changes no setting by itself.
+- On macOS and Linux it binds the XARA modem to a radio, and starts XARA when Pat connects; see
+  [Modems](#modems).
 - It is one program, and is meant to be small enough for a Raspberry Pi Zero 2 W. A patcc that carries Hamlib
-  and Pat needs nothing else installed; see [Requirements](#requirements).
+  and Pat, and on Linux and macOS XARA, needs nothing else installed for them; see [Requirements](#requirements).
 
 ## Requirements
 
 - macOS, Linux or Windows. Linux includes Raspberry Pi OS on a Raspberry Pi, down to the first Pi and the
-  Zero, which the 32-bit archive is for. The text of each [release](https://github.com/AC8L/patcc/releases) says
-  which archive is for which system, and the oldest system it is made for.
-- Nothing else: patcc carries Hamlib and Pat inside.
+  Zero, which the 32-bit archive is for. Windows includes Windows on a computer with an Arm processor, which has an
+  archive of its own. The text of each [release](https://github.com/AC8L/patcc/releases) says which archive is for
+  which system, and the oldest system it is made for.
+- Nothing else for radios and Pat: patcc carries Hamlib and Pat inside, and for Linux and macOS XARA too.
+- For the AppImage: Linux on x86-64 or 64-bit Arm with a desktop, glibc 2.31 or later, and `fusermount3` or
+  `fusermount` to mount it.
+- For the XARA modem only: macOS or Linux. On Linux the carried [XARA](XARA.md#what-patcc-carries) uses the system's
+  ALSA library, libasound.
 - [Go](https://go.dev/) 1.26 or later, only to build patcc from source.
 
 ## Install and start
 
-All in one: the archive of a release holds patcc with Hamlib and Pat inside it. Nothing else needs to be installed.
+All in one: the archive of a release holds patcc with Hamlib and Pat inside it, and for Linux and macOS XARA too.
+Nothing else needs to be installed for them, except that XARA on Linux uses the system's libasound.
+
+On a Linux desktop the AppImage is less work. It is one file that holds the same patcc as the archive:
+
+1. Download `patcc-VERSION-x86_64.AppImage`, or `patcc-VERSION-aarch64.AppImage` for a 64-bit Arm computer, from
+   the [releases](https://github.com/AC8L/patcc/releases).
+2. Make it executable, in its properties in the file manager or with `chmod +x`, and double-click it. patcc
+   starts Pat too, unless one already runs, and opens its page. No window stays open. Once the page is there, another
+   double-click opens it again. While patcc is still starting, a second one opens nothing: it ends with the message
+   that patcc is already running.
+
+With words after its name the AppImage is the `patcc` command, as in `./patcc-VERSION-x86_64.AppImage status`. If
+a double-click does nothing, run the file in a terminal to read why. If the system cannot mount it, install the
+package `fuse3`, or take the archive. The release build runs the AppImage unpacked; a double-click has not been
+tried.
+
+With the archive, for a computer with no screen and for macOS and Windows:
 
 1. Download the archive for your system from the [releases](https://github.com/AC8L/patcc/releases) and unpack
    it.
@@ -88,25 +114,31 @@ cd patcc
 ./patcc http
 ```
 
-`./make.bash` builds patcc with the released Hamlib, the Hamlib for the Lab599 TX-500MP and Pat inside. It takes
-several minutes the first time. [Hamlib and Pat](HAMLIB_AND_PAT.md#building-patcc-with-or-without-them) says
-what it needs, and how to build a patcc without Hamlib, without Pat or without both.
+`./make.bash` builds patcc with the released Hamlib, the Hamlib for the Lab599 TX-500MP, Pat and the XARA modem
+inside. It takes several minutes the first time.
+[Hamlib and Pat](HAMLIB_AND_PAT.md#building-patcc-with-or-without-them) says what it needs, and which options
+leave programs out; without all three it is a plain `go build`.
 
 In the commands below, `patcc` stands for the program: type `./patcc` in its folder, or copy it to a folder on
-your PATH.
+your PATH. With the AppImage, type the file's name in its place.
 
 Leave `patcc http` running and open <http://127.0.0.1:8090/>. Press **Add a radio**, choose the serial port
 and the model, and press **Save and start**. When the radio answers, its frequency appears and the rig is
-added to Pat. Then choose the rig for VARA HF, or for another transport, on Pat's Configure page. Ctrl-C stops
-patcc and every `rigctld` it started; so do `patcc stop` and **Stop patcc** in the **Action** menu at the top of
-the page, which first write to the log how to start patcc again. Starting and stopping Pat, and **About**, are in
-that menu too.
+added to Pat. Then choose the rig for a transport on Pat's Configure page; for XARA as the modem of VARA HF or
+VARA FM, see [Modems](#modems). Ctrl-C stops patcc, every `rigctld` it started and a modem it runs; so do
+`patcc stop` and **Stop patcc** in the **Action** menu at the top of the page, which first write to the log how to
+start patcc again. Starting and stopping Pat, and **About**, are in that menu too.
 
 To look around without a radio, tick **Show test models** in the form and choose Hamlib's Dummy, or run
 `patcc add Test --model 1`. This also adds a rig named Test to Pat; removing the radio takes it out again.
 
-`patcc install` makes patcc start when you log in, and `patcc uninstall` undoes that. On a Raspberry Pi
-where nobody logs in, use `patcc install --boot`.
+To have patcc start by itself when you log in, turn on **Start patcc with the computer** under **Patcc
+Settings** on the page, or run `patcc install`; `patcc uninstall` undoes that. On a Raspberry Pi where nobody
+logs in, also tick **Also with nobody logged in** there, or run `patcc install --boot`.
+
+An AppImage has two limits here. It can be set up to start at login only, not with nobody logged in; take the
+archive for that. And one that runs unpacked, because the system cannot mount it, cannot be set up at all. Keep the
+file in a lasting folder before you switch this on: what is set up names the file.
 
 ## Hamlib and Pat
 
@@ -118,11 +150,27 @@ those on the PATH. `patcc components` names what yours carries.
 second Hamlib for the Lab599 TX-500MP, where the carried programs are unpacked, and how to build patcc with or
 without them.
 
+## Modems
+
+patcc's first modem is XARA, which speaks VARA's protocol. You bind it to one of patcc's radios, for VARA HF or
+VARA FM: under **Modem to Radio Bindings** press **Add a binding**, or run `patcc audio` and `patcc bind`. patcc
+then starts XARA when Pat connects, and stops it when Pat is done.
+
+Pat has no entry named XARA, so Pat is pointed at it under **VARA HF** or **VARA FM**, in one of two ways:
+
+- On patcc's page, choose the radio in the line "Pat's VARA HF uses" (or VARA FM) and press **Set in Pat**, or run
+  `patcc use hf RADIO` (or `fm`).
+- Or on Pat's Configure page, under **VARA HF**, enter `127.0.0.1:8400` as the modem's address and choose the radio
+  as the rig; under **VARA FM** the address is `127.0.0.1:8500`. Then restart Pat as that page offers.
+
+[XARA](XARA.md) has the rest: the fields of a binding, the drive and the QMX, registered speeds, the microphone on
+a Mac, ALSA on Linux, and which `xara` program patcc uses.
+
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `patcc http [-a ADDRESS] [--with-pat]` | Run the service: the web page and each radio's `rigctld` |
+| `patcc http [-a ADDRESS] [--with-pat] [--env NAME=VALUE] [--no-window]` | Run the service: the web page and each radio's `rigctld` |
 | `patcc status` | Show the radios, Hamlib and Pat |
 | `patcc models [TEXT]` | List Hamlib's radio models, or those matching the text |
 | `patcc ports` | List the serial ports |
@@ -136,11 +184,17 @@ without them.
 | `patcc output NAME` | Show what a radio's `rigctld` printed last |
 | `patcc log [NAME] [-n N]` | Show what patcc did, and when |
 | `patcc pat [start \| stop \| add NAME \| apply]` | Show Pat's state, start or stop Pat, give it a radio, or have it reload its config |
-| `patcc settings [--pat-addr URL] [--pat-bin PATH] [--hamlib-dir DIR] [--first-port N] [--with-pat[=false]]` | Show patcc's settings, or change those that are given |
+| `patcc settings [--pat-addr URL] [--pat-bin PATH] [--hamlib-dir DIR] [--first-port N] [--with-pat[=false]] [--xara-bin PATH] [--xara-hf-addr HOST:PORT] [--xara-fm-addr HOST:PORT] [--first-modem-port N]` | Show patcc's settings, or change those that are given |
+| `patcc audio` | List the sound devices that a modem can use |
+| `patcc bind RADIO --mode hf\|fm --capture ID --playback ID` | Bind the XARA modem to a radio, or change the binding |
+| `patcc unbind RADIO --mode hf\|fm` | Remove a radio's binding of XARA |
+| `patcc modem RADIO [stop]` | Show a radio's modem, or stop it |
+| `patcc use hf\|fm RADIO\|none` | Choose the radio for Pat's VARA HF or VARA FM; Pat has no entry named XARA |
 | `patcc hamlib rescan` | Look for Hamlib again, as after installing it or changing its folder |
-| `patcc install [--with-pat] [--boot] [-a ADDRESS]` | Start the service at login |
-| `patcc uninstall` | No longer start the service at login |
-| `patcc stop [--yes]` | Stop the service, with its radios and the Pat it started; the log then says how to start it again |
+| `patcc install [--with-pat] [--boot[=false]] [-a ADDRESS] [--env NAME=VALUE] [--no-start] [--user NAME]` | Start the service at login, or with `--boot` on Linux when the computer starts |
+| `patcc install --show` | Show what is set up to start |
+| `patcc uninstall [--no-stop] [--user NAME]` | No longer start the service by itself |
+| `patcc stop [--yes]` | Stop the service, with its radios, the modems that it runs and the Pat it started; the log then says how to start it again |
 | `patcc version` | Print the version |
 
 `patcc help COMMAND` tells what a command does, and `patcc COMMAND --help` lists its options too. All but `http`,
@@ -148,16 +202,18 @@ without them.
 work without it too. Those that talk to it take `--addr ADDRESS` if the service is not at the usual address, and
 `--json`. The exit status is 0 for done, 1 for could not, and 2 for a wrong command line.
 
-`remove` always asks first. `edit`, `off`, `restart`, `move` and `pat stop` ask while Pat has a Winlink session
-or does not say whether it has one. `--yes` answers yes in advance. Without a terminal to ask at, and without
-`--yes`, they fail and change nothing.
+`remove` and `unbind` always ask first. `edit`, `off`, `restart`, `move` and `pat stop` ask while Pat has a
+Winlink session or does not say whether it has one; all of these but `pat stop` also ask while the radio's modem
+runs. `bind` asks when it changes the binding of a modem that runs, and `modem RADIO stop` during a session.
+`--yes` answers yes in advance. Without a terminal to ask at, and without `--yes`, they fail and change nothing.
 
 ## Environment variables
 
-For Pat's address and program, Hamlib's folder, the first port and starting Pat, the page and `patcc settings`
-have settings too. A variable goes before the setting; `patcc settings` then shows the variable's value and
-names the variable. The variables that count are those of the running service: one started by `patcc install`
-does not see the variables of your terminal.
+For Pat's address and program, Hamlib's folder, the first port, starting Pat and the four values of XARA, the
+page and `patcc settings` have settings too. A variable goes before the setting; `patcc settings` then shows the
+variable's value and names the variable. The variables that count are those of the running service: one started by
+`patcc install` does not see the variables of your terminal, only those given with `--env NAME=VALUE`. The switch
+on the page keeps the variables of the patcc that runs.
 
 | Variable | Meaning | If not set |
 | --- | --- | --- |
@@ -167,11 +223,17 @@ does not see the variables of your terminal.
 | `PATCC_WITH_PAT` | `true` starts Pat together with patcc | `false` |
 | `PATCC_HAMLIB_DIR` | The folder with `rigctl` and `rigctld` | the setting, else the carried Hamlib, else wherever `rigctld` is found |
 | `PATCC_FIRST_PORT` | Where the search for a free `rigctld` port begins | `4532` |
+| `PATCC_XARA_BIN` | The `xara` program to start | the setting, else the carried one, else the `xara` on the PATH |
+| `PATCC_XARA_HF_ADDR` | Where patcc listens for Pat's VARA HF, on this port and the next | the setting, else `127.0.0.1:8400` |
+| `PATCC_XARA_FM_ADDR` | Where patcc listens for Pat's VARA FM, on this port and the next | the setting, else `127.0.0.1:8500` |
+| `PATCC_FIRST_MODEM_PORT` | Where the search for the ports of a running modem begins | the setting, else `8320` |
 | `PATCC_CONFIG_DIR` | Folder of the stored radios and settings | `patcc` in the system's folder for settings |
 | `PATCC_STATE_DIR` | Folder of the log, the list of running programs and the unpacked carried programs | `patcc` in the system's folder for such files |
 
 ## Good to know
 
+- patcc started by a double-click on the AppImage has no window. Closing the browser's tab ends nothing:
+  **Stop patcc** in the page's **Action** menu does, and so does `patcc stop`.
 - **The page has no password.** At its usual address, on `127.0.0.1`, any user and any program on the same
   machine can use it, and through the setting for the `pat` program it can start a program. With
   `patcc http -a 0.0.0.0:8090` anyone who can reach the machine can do that and key radios, so do this only on
@@ -214,8 +276,8 @@ does not see the variables of your terminal.
   radio. Upper and lower case make no difference.
 - Only one patcc can run with the same config or state folder. A second one ends with a message.
 - If another program takes a radio's port, the page shows the conflict. patcc does not choose another port by
-  itself: free the port, or give the radio a new one. A modem that keys through the old address needs the new
-  one too.
+  itself: free the port, or give the radio a new one. A modem that you set up yourself and that keys through the
+  old address needs the new one too; XARA as patcc starts it gets it by itself.
 - RTS and DTR are held off when `rigctld` starts, except a line you chose for keying, so that starting it
   should not key the radio. "Leave RTS and DTR as Hamlib sets them" (`--leave-lines`) turns that off.
 - A radio whose model uses hardware handshake, as several Yaesu and Kenwood models do, does not start until
@@ -238,12 +300,13 @@ does not see the variables of your terminal.
   `XDG_STATE_HOME` says otherwise. `patcc log` and the page show only what happened since patcc started.
 - On Linux the user who runs patcc needs permission to use the serial port. On Raspberry Pi OS and Debian, that
   is being in the group `dialout`.
-- On Windows, starting at login is set up by hand. `patcc install` installs nothing there and tells you how.
+- On Windows, `patcc install` sets up the start at the next login and starts nothing now.
+  `patcc.exe http --no-window` runs patcc without a console window; what it prints is then in `output.log` in the
+  state folder.
 
 ## Not in the first version
 
-- Modems (VARA, XARA, ARDOP) and their sound cards, and radios behind a TCI server. Both are planned; see
-  below.
+- Modems other than XARA, such as VARA and ARDOP, and radios behind a TCI server. Both are planned; see below.
 - Setting up radios reached over the network. Add such a radio in Pat itself; patcc lists it and leaves it
   as it is.
 - A menu entry inside Pat, which would need a change in Pat.
@@ -258,10 +321,11 @@ Planned, in this order:
    radio, as it runs `rigctld` for a serial one, so that Pat can tune it.
 2. **Audio for TCI radios.** Moving a TCI radio's receive and transmit audio to and from local sound
    devices, on macOS, Windows and Linux, so that a modem can use that radio.
-3. **Modems.** Setting up VARA, ARDOP and other modems, and starting them when a connection needs them.
+3. **Modems.** XARA is in, for patcc's own radios; see [Modems](#modems). ARDOP, VARA on Windows and VARA through
+   Wine or CrossOver are to follow.
 
-From the modem step on, every radio, local or remote, is to be added in patcc, because patcc will then set
-up the modems as well as Pat.
+A later part of the modem step is to let a modem be bound to a rig that patcc does not run. From then on every
+radio, local or remote, is to be added in patcc, because patcc will then set up the modems as well as Pat.
 
 ## License
 
@@ -280,17 +344,30 @@ page. The program also contains the standard library of **[Go](https://go.dev/)*
 release the library is that of **[go-legacy-win7](https://github.com/thongtech/go-legacy-win7)** (`BSD-3-Clause`).
 An archive of a release holds all these notices, in `licenses/patcc/`.
 
-patcc itself is under the MIT License. The programs it runs, **Hamlib** (`GPLv2+` / `LGPLv2.1+`), **Pat** and
-what they use, are other projects' work under their own licences, and patcc runs them as separate programs. One
-that carries none, as one built from source, uses those you install. patcc has no button that updates them, and
-downloads nothing while it runs.
+patcc itself is under the MIT License. The programs it runs, **Hamlib** (`GPLv2+` / `LGPLv2.1+`), **Pat**,
+**XARA** (`MIT`) and what they use, are other projects' work under their own licences, and patcc runs them as separate
+programs. One that carries none, as one built with `go build`, uses those you install. patcc has no button that
+updates them, and downloads nothing while it runs.
 
-The archives of a release carry them, built by patcc's build service and not by those projects. Neither Hamlib nor Pat
-is changed for it. [`third_party/components.json`](third_party/components.json) lists the sources they are built from,
+The archives of a release carry them, those for Windows without XARA, built by patcc's build service and not by those
+projects. Hamlib and Pat are built as they are, except that the Hamlib 4.7.2 of the archive for Windows on Arm has one
+line of Hamlib's own later commit 2b5608a0a038, which is the file in [`third_party/patches/`](third_party/patches).
+XARA, which is XaraNext 1.3.0, has one change, Link705's, which adds the option `--drive-max-db`; see
+[XARA](XARA.md#what-patcc-carries). The Rust crates in it and Rust's standard library are named in the archive's
+`THIRD-PARTY.md`. [`third_party/components.json`](third_party/components.json) lists the sources they are built from,
 each with its exact version, and the scripts in [`scripts/carried/`](scripts/carried) build them. The command `patcc
 components`, **About patcc** and the archive's `THIRD-PARTY.md` name each component with its version, what it was
 built from, its licence and where its source is. The licence texts are in the archive's `licenses/`, and the source
 archives of both Hamlibs, libusb, libax25 and Pat are files of the release. A part of Hamlib is under the GPL version
 3 or later, so the carried Hamlib programs as a whole go out under the GPL version 3.
+
+The AppImage of a release holds one more program, at the front of the file: the
+[AppImage runtime](https://github.com/AppImage/type2-runtime) 20251108, which mounts the file and starts patcc. The
+AppImage project built it, not patcc's build. It holds **libfuse** 3.15.0 (`LGPL-2.1-only`), **squashfuse**
+(`BSD-2-Clause`), **zstd** (`BSD-3-Clause`), **zlib** (`Zlib`), **musl** (`MIT`) and **mimalloc** (`MIT`). libfuse is
+a component of its own in [`third_party/components.json`](third_party/components.json), with its source archive, and
+its licence text is [`third_party/licenses/libfuse.txt`](third_party/licenses/libfuse.txt). The runtime's source is at
+<https://github.com/AppImage/type2-runtime/tree/20251108>. To read the notices and licence texts, run the AppImage
+with `--appimage-extract`: they are then in `squashfs-root/usr/share/doc/patcc`.
 
 <p align="center"><br><b>73 de AC8L</b></p>

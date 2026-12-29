@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,7 +10,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -18,6 +18,7 @@ import (
 
 	"github.com/AC8L/patcc/internal/dirs"
 	"github.com/AC8L/patcc/internal/httpapi"
+	"github.com/AC8L/patcc/internal/install"
 	"github.com/AC8L/patcc/internal/lockfile"
 	"github.com/AC8L/patcc/internal/service"
 )
@@ -43,6 +44,11 @@ const (
 	stateLockName  = "patcc.lock"
 	configLockName = "patcc-config.lock"
 )
+
+// addressFileName is the file in the state folder that holds the address of the
+// running patcc's page. One that a crash left over does no harm: whoever reads
+// it asks whether a patcc answers there.
+const addressFileName = "patcc.address"
 
 // errWindowsAddrInUse is Windows' WSAEADDRINUSE, which syscall.EADDRINUSE does
 // not match there.
@@ -74,9 +80,6 @@ func ordinaryEnd(err error) bool {
 	return errors.Is(err, net.ErrClosed) || errors.Is(err, http.ErrServerClosed)
 }
 
-// plainWord matches what a shell takes as it is.
-var plainWord = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
-
 // startCommand is what to type to start this patcc again: the program, its
 // arguments, and the PATCC_ variables it was started with, since those change
 // what it does. For a shell on macOS and Linux it is one line that can be
@@ -105,34 +108,90 @@ func startCommand(goos, exe string, args, environment []string) string {
 		return line
 	}
 
-	quote := func(s string) string {
-		if plainWord.MatchString(s) {
-			return s
-		}
-		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-	}
 	var words []string
 	for _, v := range vars {
 		name, value, _ := strings.Cut(v, "=")
-		words = append(words, name+"="+quote(value))
+		words = append(words, name+"="+install.ShellWord(value))
 	}
-	words = append(words, quote(exe))
+	words = append(words, install.ShellWord(exe))
 	for _, arg := range args {
-		words = append(words, quote(arg))
+		words = append(words, install.ShellWord(arg))
 	}
 	return strings.Join(words, " ")
 }
 
-func runHTTP(env *Env, args []string) int {
+// setVariables sets what --env gives, for a system that has no other place for
+// a service's variables. Nothing is set unless every one is a PATCC_ variable.
+func setVariables(variables []string) error {
+	for _, v := range variables {
+		if name, _, ok := strings.Cut(v, "="); !ok || !strings.HasPrefix(name, "PATCC_") {
+			return fmt.Errorf("--env takes PATCC_NAME=VALUE, not %q", v)
+		}
+	}
+	for _, v := range variables {
+		name, value, _ := strings.Cut(v, "=")
+		if err := os.Setenv(name, value); err != nil {
+			return fmt.Errorf("--env %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// withoutWindow starts this patcc again without a console window, for a start at
+// login on Windows, and ends. args are those of this one.
+func (c *cmdline) withoutWindow(args []string) int {
+	exe, err := ownFile()
+	if err != nil {
+		return c.end(err)
+	}
+	state, err := dirs.State(c.env.Getenv)
+	if err != nil {
+		return c.end(err)
+	}
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		return c.end(err)
+	}
+	again := []string{"http"}
+	for _, arg := range args {
+		if name, _, _ := strings.Cut(arg, "="); name != "--no-window" {
+			again = append(again, arg)
+		}
+	}
+	output := filepath.Join(state, "output.log")
+	if err := startWithoutWindow(exe, again, output); err != nil {
+		return c.end(fmt.Errorf("patcc cannot start itself without a window: %w", err))
+	}
+	fmt.Fprintf(c.env.Stdout, "patcc was started without a window. What it prints is in %s\n", output)
+	return exitDone
+}
+
+func runHTTP(env *Env, args []string) int { return serve(env, args, nil) }
+
+// serve is "patcc http" with these arguments. served, unless it is nil, is
+// called once the page is served, and must return at once.
+func serve(env *Env, args []string, served func(addr net.Addr)) int {
 	c := newCmdline(env, "http")
 	c.flags.StringVarP(&c.addr, "addr", "a", "", "address of the page (default "+defaultAddr+")")
 	withPat := c.flags.Bool("with-pat", false, "start Pat too")
+	variables := c.flags.StringArray("env", nil, "set a PATCC_ variable, as NAME=VALUE")
+	noWindow := c.flags.Bool("no-window", false, "Windows: run without a console window")
 	if _, code, ok := c.parse(args, 0, 0); !ok {
 		return code
+	}
+	if *noWindow && goos != "windows" {
+		return c.usage("--no-window is for Windows")
+	}
+	// Before anything reads a variable: these count as the terminal's own do.
+	if err := setVariables(*variables); err != nil {
+		return c.usage("%v", err)
 	}
 	addr := address(c.addr, env.Getenv)
 	if _, _, err := net.SplitHostPort(addr); err != nil {
 		return c.usage("the address %q is not HOST:PORT", addr)
+	}
+	// Before any lock: the patcc that this one starts takes them.
+	if *noWindow {
+		return c.withoutWindow(args)
 	}
 
 	set, err := env.Carried()
@@ -161,10 +220,19 @@ func runHTTP(env *Env, args []string) int {
 		return c.end(err)
 	}
 	defer releaseConfig()
-	exe, err := executable()
+	exe, err := ownFile()
+	image, inside, _ := ownAppImage()
 	if err != nil {
-		exe = os.Args[0]
+		// Of an AppImage that is gone, where it was: patcc's own name may be a
+		// path in the mount.
+		exe = cmp.Or(image.File, os.Args[0])
 	}
+	// Not the words as typed: what --env gave is among the variables.
+	words := install.Params{Addr: c.addr, WithPat: *withPat}.Arguments()
+	if inside && !image.Mounted { // it would not start here without
+		words = append([]string{"--appimage-extract-and-run"}, words...)
+	}
+	again := startCommand(runtime.GOOS, exe, words, environ())
 	svc, err := service.New(service.Options{
 		ConfigDir:    config,
 		StateDir:     state,
@@ -173,7 +241,8 @@ func runHTTP(env *Env, args []string) int {
 		LogOut:       env.Stdout,
 		WithPat:      *withPat,
 		Carried:      set,
-		StartCommand: startCommand(runtime.GOOS, exe, append([]string{"http"}, args...), environ()),
+		StartCommand: again,
+		Startup:      func() install.Running { return running(addr, *withPat) },
 	})
 	if err != nil {
 		return c.end(err)
@@ -188,6 +257,14 @@ func runHTTP(env *Env, args []string) int {
 		}
 		return c.end(err)
 	}
+
+	// Written and removed while the state folder is locked, so it is always this
+	// patcc's own. Without the file patcc serves all the same.
+	addressFile := filepath.Join(state, addressFileName)
+	if err := os.WriteFile(addressFile, []byte(listener.Addr().String()+"\n"), 0o600); err != nil {
+		fmt.Fprintf(env.Stderr, "patcc cannot note the address of its page: %v\n", err)
+	}
+	defer os.Remove(addressFile)
 
 	// Every rigctld, and Pat, has a process group of its own: a Ctrl-C in the
 	// terminal reaches patcc alone, which must stop them. The channel stays
@@ -204,7 +281,7 @@ func runHTTP(env *Env, args []string) int {
 		fmt.Fprintln(env.Stderr, warning)
 	}
 	server := &http.Server{Handler: httpapi.New(svc, VersionText(Version, Build)), ReadHeaderTimeout: headerTimeout}
-	served := make(chan error, 1)
+	ended := make(chan error, 1)
 	// Starting may take long, and a signal is acted on meanwhile: Close cuts
 	// the start short.
 	started := make(chan struct{})
@@ -219,14 +296,17 @@ func runHTTP(env *Env, args []string) int {
 	case <-stop:
 		stopped = true
 	case <-started:
-		go func() { served <- server.Serve(listener) }()
+		go func() { ended <- server.Serve(listener) }()
 		fmt.Fprintf(env.Stdout, "patcc serves its page at http://%s/\n", listener.Addr())
+		if served != nil {
+			served(listener.Addr())
+		}
 		select {
 		case <-stop:
 			stopped = true
 		case <-svc.StopRequested(): // "Stop patcc" on the page, or "patcc stop"
 			stopped = true
-		case err := <-served:
+		case err := <-ended:
 			if !ordinaryEnd(err) {
 				code = c.end(fmt.Errorf("the page cannot be served: %w", err))
 			}

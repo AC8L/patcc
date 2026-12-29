@@ -1,8 +1,10 @@
 package testkit
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"net"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -13,7 +15,9 @@ import (
 	"time"
 
 	"github.com/AC8L/patcc/internal/fakepat"
+	"github.com/AC8L/patcc/internal/modem"
 	"github.com/AC8L/patcc/internal/service"
+	"github.com/AC8L/patcc/internal/store"
 	"github.com/AC8L/patcc/internal/testport"
 )
 
@@ -51,6 +55,11 @@ func Options(t testing.TB, hamlibDir, patAddr string) service.Options {
 		"PATCC_HAMLIB_DIR": hamlibDir,
 		"PATCC_FIRST_PORT": strconv.Itoa(FreePort(t)),
 	}
+	// Never the default addresses of the modems: something may listen there.
+	modems := FreePort(t)
+	env["PATCC_XARA_HF_ADDR"] = "127.0.0.1:" + strconv.Itoa(modems)
+	env["PATCC_XARA_FM_ADDR"] = "127.0.0.1:" + strconv.Itoa(modems+2)
+	env["PATCC_FIRST_MODEM_PORT"] = strconv.Itoa(FreePort(t))
 	if patAddr == "" { // never the default address
 		env["PATCC_PAT_ADDR"] = NoPat
 	}
@@ -71,18 +80,43 @@ func Options(t testing.TB, hamlibDir, patAddr string) service.Options {
 			ReloadPoll:   10 * time.Millisecond,
 			ReloadWait:   10 * time.Second,
 			RigctldWait:  5 * time.Second,
+			ModemPatWait: 2 * time.Second,
+			ModemRigWait: 2 * time.Second,
+			ModemReady:   10 * time.Second,
+			Modem: modem.Timings{
+				Retry:       20 * time.Millisecond,
+				Grace:       500 * time.Millisecond,
+				IdleRelease: 30 * time.Second,
+				StopGrace:   3 * time.Second,
+				ListenRetry: 50 * time.Millisecond,
+			},
 		},
 	}
 }
 
 // unsafeOptions says why a Service with these options could reach a program or
-// a Pat of the machine the test runs on, or "".
+// a Pat of the machine the test runs on, or listen where a VARA of it does, or
+// "".
 func unsafeOptions(o service.Options) string {
 	switch {
 	case o.LookPath == nil:
 		return "no LookPath: the Service would run the programs on the PATH"
 	case o.Env == nil || o.Env("PATCC_PAT_ADDR") == "":
 		return "no PATCC_PAT_ADDR in Env: the Service would talk to the Pat at the default address"
+	}
+	// Without a variable the address is that of the stored setting. A file that
+	// cannot be read makes no Service.
+	file, _ := store.Load(o.ConfigDir)
+	for variable, setting := range map[string]string{
+		"PATCC_XARA_HF_ADDR": file.Settings.XaraHFAddr, "PATCC_XARA_FM_ADDR": file.Settings.XaraFMAddr,
+	} {
+		addr := cmp.Or(o.Env(variable), setting)
+		if addr == "" {
+			return "no " + variable + " in Env, and no setting: with a binding the Service would listen at the default address"
+		}
+		if _, port, err := net.SplitHostPort(addr); err == nil && (port == "8400" || port == "8500") {
+			return variable + " or its setting is " + addr + ": a VARA of this machine may listen there"
+		}
 	}
 	return ""
 }

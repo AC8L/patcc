@@ -8,6 +8,8 @@
 #   tools   what the names of the compiler's tools begin with: "$tools"strip
 #   cc      the C compiler, with the options that every use of it needs
 #   exe     how the file name of a program ends: ".exe" for Windows
+#   rust    Rust's name for the target; empty for Windows, which nothing in Rust
+#           is built for
 #
 # It ends the script for a target that cannot be built. prepare.sh installs
 # the tools.
@@ -20,7 +22,16 @@ darwin/arm64) host="" ;;
 darwin/amd64) host=x86_64-apple-darwin ;;
 windows/amd64) host=x86_64-w64-mingw32 ;;
 windows/386) host=i686-w64-mingw32 ;;
+windows/arm64) host=aarch64-w64-mingw32 ;;
 *) die "cannot build for $target" ;;
+esac
+case $target in
+linux/amd64) rust=x86_64-unknown-linux-gnu ;;
+linux/arm64) rust=aarch64-unknown-linux-gnu ;;
+linux/arm) rust=arm-unknown-linux-gnueabihf ;;
+darwin/arm64) rust=aarch64-apple-darwin ;;
+darwin/amd64) rust=x86_64-apple-darwin ;;
+*) rust="" ;;
 esac
 exe=""
 guards=""
@@ -48,13 +59,14 @@ darwin/*)
 	;;
 windows/*)
 	exe=.exe
-	# No guards here: the compiler's library for them, libssp, would be one more
-	# part inside each program.
+	# No guards here: the stack protector for the Hamlibs for Windows is left for
+	# later, for all three Windows targets alike.
 	tools=$host-
 	# The oldest Windows that the program is for, Windows 10 for a 64-bit one
 	# and Windows 7 for a 32-bit one. Debian 11's MinGW-w64 would take that of
 	# 2003, and its headers would hide what came later, which the Hamlib for the
-	# TX-500MP needs. Its C library is msvcrt.dll, which every Windows has.
+	# TX-500MP needs. The C library is msvcrt.dll for the x86 targets, which every
+	# Windows has, and for Arm the Universal C Runtime, a part of Windows 10.
 	cc="${tools}gcc -D_WIN32_WINNT=$([ "$target" = windows/386 ] && echo 0x0601 || echo 0x0A00)"
 	;;
 esac

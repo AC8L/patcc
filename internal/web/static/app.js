@@ -15,6 +15,7 @@ const LOG_LINES = 50;
 // with them.
 const BLANK_HAMLIB = ['Blank: wherever rigctld is found', 'Blank: the Hamlib carried by patcc'];
 const BLANK_PAT = ['Blank: the pat on the PATH', 'Blank: the Pat carried by patcc'];
+const BLANK_XARA = ['Blank: the xara on the PATH', 'Blank: the XARA carried by patcc'];
 
 const $ = (id) => document.getElementById(id);
 
@@ -165,6 +166,14 @@ const pat = scope();
 const add = scope();
 const settings = Object.assign(scope(), { loaded: false, done: '' });
 const finder = Object.assign(scope(), { filled: false, edited: false });
+const startup = Object.assign(scope(), {
+  view: null, // the last answer of /api/startup
+  asked: 0, // counts the questions and changes, so that an old answer is not shown
+  asking: false,
+  unanswered: '', // why there was no answer
+  wanted: '', // the level whose command is shown
+  switched: '', // the level that was just set from this page
+});
 const rows = new Map(); // by the radio's name
 
 const hamlibMissing = () => state === null || state.hamlib.error !== '';
@@ -247,6 +256,11 @@ async function ask() {
   state = answer;
   render();
   askDetails();
+  // The command that is shown may have been run by now, a level that could not
+  // be read may be readable, and a question may have had no answer. Otherwise the
+  // level is not asked for here, since that runs programs of the system.
+  const unsettled = startup.wanted || startup.unanswered || (startup.view && startup.view.error);
+  if ($('settings').open && unsettled && !startup.busy && !startup.asking) askStartup();
   return true;
 }
 
@@ -257,7 +271,7 @@ async function askDetails() {
   if (askingDetails) return;
   askingDetails = true;
   const open = [...rows.values()].filter((row) => row.open);
-  await Promise.all([askLog(), ...open.map(askRow)]);
+  await Promise.all([askLog(), ...open.map(askRow), ...openBindings().map(askBinding)]);
   askingDetails = false;
 }
 
@@ -310,7 +324,12 @@ function render() {
   renderRadios();
   renderAdd();
   renderOtherRigs();
+  renderXara();
+  renderPatEntries();
+  renderBindings();
+  renderAddBinding();
   renderSettings();
+  renderStartup();
   renderAbout();
   note($('log-error'), state.log_error && `The log file cannot be written: ${state.log_error}`);
   setText($('version'), `patcc ${state.version}`);
@@ -1020,6 +1039,8 @@ function renderSettings() {
   const carries = Number(state.components.length > 0);
   setAttr(settingsFields().hamlib_dir, 'placeholder', BLANK_HAMLIB[carries]);
   setAttr(settingsFields().pat_bin, 'placeholder', BLANK_PAT[carries]);
+  const carriesXara = Number(state.components.some((c) => c.id === 'xara'));
+  setAttr(settingsFields().xara_bin, 'placeholder', BLANK_XARA[carriesXara]);
   setText($('pat-addr-now'), state.pat.addr);
   note($('settings-busy'), settings.busy || settings.done);
   note($('settings-error'), settings.error);
@@ -1032,6 +1053,11 @@ function fillSettings(s) {
   f.hamlib_dir.value = s.hamlib_dir;
   f.first_port.value = s.first_port || '';
   f.with_pat.checked = s.with_pat;
+  f.xara_bin.value = s.xara_bin;
+  f.xara_hf_addr.value = s.xara_hf_addr;
+  f.xara_fm_addr.value = s.xara_fm_addr;
+  f.first_modem_port.value = s.first_modem_port || '';
+  settings.read = s; // to send only what the operator changed
   // What goes before a setting where patcc runs is told under its field.
   for (const el of $('settings-form').querySelectorAll('[data-over]')) {
     const name = el.dataset.over;
@@ -1061,13 +1087,20 @@ async function loadSettings() {
 async function saveSettings() {
   const f = settingsFields();
   settings.done = '';
-  const answer = await act(settings, 'Saving…', () => change('PUT', '/api/settings', {
+  const body = {
     pat_addr: f.pat_addr.value,
     pat_bin: f.pat_bin.value,
     hamlib_dir: f.hamlib_dir.value,
     with_pat: f.with_pat.checked,
     first_port: Number(f.first_port.value), // blank is 0, the default
-  }));
+  };
+  // Those of the modems stay as they are when they are not sent.
+  for (const name of ['xara_bin', 'xara_hf_addr', 'xara_fm_addr']) {
+    if (f[name].value !== settings.read[name]) body[name] = f[name].value;
+  }
+  const port = Number(f.first_modem_port.value);
+  if (port !== settings.read.first_modem_port) body.first_modem_port = port;
+  const answer = await act(settings, 'Saving…', () => change('PUT', '/api/settings', body));
   if (answer) {
     fillSettings(answer);
     settings.done = 'Saved.';
@@ -1097,6 +1130,161 @@ async function findHamlib() {
     return change('POST', '/api/hamlib/rescan');
   });
   if ($('settings').open) loadSettings();
+}
+
+// ---- Starting with the computer ----
+
+const LEVELS = { login: 'at login', boot: 'at boot, with nobody logged in' };
+const COUNTS_FROM = { login: 'next login', boot: 'next start of the computer' };
+
+// startupNow says what the system has set up. After a change from this page it
+// says too what that means for the patcc that runs.
+function startupNow(v) {
+  const switched = startup.switched === v.level;
+  let text;
+  if (v.level === 'off') {
+    text = 'Now: off.';
+    if (switched) text += ' This patcc goes on until it is stopped, and does not start by itself again.';
+  } else {
+    text = `Now: ${LEVELS[v.level]}`;
+    if (v.differs.length === 0) text += ` · as it runs now: ${v.set_up}`;
+    if (switched) text += `. It counts from the ${COUNTS_FROM[v.level]}; this patcc goes on as it is.`;
+    else if (v.note) text += '.';
+  }
+  return v.note ? `${text} ${v.note}` : text;
+}
+
+// renderStartup shows the level that the system has, whatever was pressed. The
+// service calls a level that it cannot read "off", which may be untrue: then the
+// switch takes no press, and the page says that it does not know.
+function renderStartup() {
+  const v = startup.view;
+  const free = v !== null && startup.busy === '';
+  const on = v !== null && v.level !== 'off';
+  $('startup-switch').disabled = !free || v.error !== '' || (v.refusal !== '' && !on);
+  setAttr($('startup-switch'), 'aria-checked', String(on));
+  const box = $('startup-boot');
+  box.disabled = !free || !on || v.refusal !== '' || v.boot_refusal !== '';
+  box.checked = on && v.level === 'boot';
+  note($('startup-boot-note'), v && v.boot_refusal);
+  note($('startup-now'), v && !v.error && startupNow(v));
+  note($('startup-refusal'), v && v.refusal);
+
+  const differs = v ? v.differs : [];
+  show($('startup-differs'), differs.length > 0);
+  const list = $('startup-differences');
+  if (list.children.length !== differs.length) list.replaceChildren(...differs.map(() => document.createElement('li')));
+  differs.forEach((text, i) => setText(list.children[i], text));
+  $('startup-again').disabled = !free || v.refusal !== '';
+
+  const step = v && startup.wanted ? v.steps[startup.wanted] : { command: '', why: '' };
+  show($('startup-command'), step.command !== '');
+  setText($('startup-why'), step.why);
+  if ($('startup-line').textContent !== step.command) setText($('startup-copied'), '');
+  setText($('startup-line'), step.command);
+
+  note($('startup-busy'), startup.busy || (v === null && startup.asking ? 'Reading…' : ''));
+  // The switch and the box are described by this text, so it goes when it is hidden.
+  setText($('startup-unread'), v && v.error ? `What is set up could not be read: ${v.error}` : '');
+  show($('startup-unknown'), v !== null && v.error !== '');
+  $('startup-off').disabled = !free;
+  note($('startup-error'), startup.error || startup.unanswered);
+}
+
+// takeStartup keeps what the service says. A command is shown until there is
+// none for that level any more; one that is run leads there.
+function takeStartup(v) {
+  startup.view = v;
+  if (v.level !== startup.switched) startup.switched = '';
+  if (startup.wanted && !v.error && !v.steps[startup.wanted].command) startup.wanted = '';
+}
+
+// askStartup reads the level from the system, which may be slow to answer.
+async function askStartup() {
+  const asked = ++startup.asked;
+  startup.asking = true;
+  render();
+  try {
+    const v = await request('GET', '/api/startup', undefined, ACTION_PATIENCE);
+    if (asked !== startup.asked) return;
+    startup.unanswered = '';
+    takeStartup(v);
+  } catch (error) {
+    if (asked !== startup.asked) return;
+    startup.unanswered = error.message;
+  }
+  startup.asking = false;
+  render();
+}
+
+// openStartup forgets what an earlier visit to the section left, the level too:
+// it may have changed since, so the switch takes no press until it is read.
+function openStartup() {
+  if (startup.busy) return;
+  Object.assign(startup, { view: null, error: '', unanswered: '', wanted: '', switched: '' });
+  askStartup();
+}
+
+// setStartup leads to a level. If that takes a command, it is shown and nothing
+// is sent.
+async function setStartup(level) {
+  if (startup.busy || !startup.view) return;
+  const focused = document.activeElement;
+  startup.switched = '';
+  startup.wanted = startup.view.steps[level].command ? level : '';
+  if (startup.wanted) {
+    startup.error = '';
+  } else {
+    startup.asked++; // a question under way is older than this
+    startup.asking = false;
+    await act(startup, level === 'off' ? 'Switching off…' : 'Setting it up…', async () => {
+      let v;
+      try {
+        v = await change('POST', '/api/startup', { level });
+      } catch (error) {
+        if (error.code !== 'needs_command') throw error;
+        startup.wanted = level; // since the page last asked; the next answer has it
+        return {};
+      }
+      if (v.steps[level].command) startup.wanted = level;
+      else if (!v.error) startup.switched = v.level;
+      takeStartup(v);
+      return v;
+    });
+  }
+  await askStartup();
+  // What is disabled for the time of the action loses the keyboard. Safari still
+  // names a button that was just hidden.
+  if (![document.body, focused].includes(document.activeElement)) return;
+  (focused.disabled || focused.closest('[hidden]') ? $('startup-switch') : focused).focus();
+}
+
+// copyStartup copies the command. A page that was opened by plain http from
+// another computer has no clipboard, so there the text is selected and copied
+// in the old way; what is selected can be copied by hand if that fails too.
+async function copyStartup() {
+  const line = $('startup-line');
+  let copied = false;
+  try {
+    await navigator.clipboard.writeText(line.textContent);
+    copied = true;
+  } catch {
+    getSelection().selectAllChildren(line);
+    try {
+      copied = document.execCommand('copy');
+    } catch {
+      // It stays selected.
+    }
+  }
+  setText($('startup-copied'), copied ? 'Copied.' : 'Selected; copy it with the keyboard.');
+}
+
+function startStartup() {
+  $('startup-switch').addEventListener('click', () => setStartup(startup.view.level === 'off' ? 'login' : 'off'));
+  $('startup-boot').addEventListener('change', (event) => setStartup(event.target.checked ? 'boot' : 'login'));
+  $('startup-again').addEventListener('click', () => setStartup(startup.view.level));
+  $('startup-off').addEventListener('click', () => setStartup('off'));
+  $('startup-copy').addEventListener('click', copyStartup);
 }
 
 // ---- About ----
@@ -1246,7 +1434,13 @@ function start() {
 
   startMenu();
   $('add-open').addEventListener('click', openAdd);
-  $('settings').addEventListener('toggle', () => { if ($('settings').open) loadSettings(); });
+  $('binding-add-open').addEventListener('click', openAddBinding);
+  $('settings').addEventListener('toggle', () => {
+    if (!$('settings').open) return;
+    loadSettings();
+    openStartup();
+  });
+  startStartup();
   $('settings-form').addEventListener('submit', (event) => {
     event.preventDefault();
     saveSettings();
@@ -1268,4 +1462,6 @@ function start() {
   poll();
 }
 
-start();
+// bindings.js, which is read after this file, has its part of the page: nothing
+// may be drawn before it is there.
+document.addEventListener('DOMContentLoaded', start);

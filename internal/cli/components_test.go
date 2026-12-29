@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -10,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -82,7 +82,7 @@ func newSurroundings(t *testing.T, set carried.Set) surroundings {
 }
 
 func (s surroundings) run(args ...string) (code int, out, errOut string) {
-	var o, e bytes.Buffer
+	var o, e sharedBuffer
 	code = dispatch(&Env{Stdin: strings.NewReader(""), Stdout: &o, Stderr: &e,
 		Getenv:  func(name string) string { return s.env[name] },
 		Carried: func() (carried.Set, error) { return s.set, s.setErr },
@@ -459,6 +459,76 @@ The carried programs are as their manifest says.
 			contains(t, errOut, c.says...)
 		})
 	}
+
+	xara := carried.Component{ID: "xara", Version: "1.3.0"}
+	// xaraSet carries the stand-in xara, and with it any parts of it.
+	xaraSet := func(t *testing.T, opts testkit.XaraOptions, parts ...carried.Component) (carried.Set, testkit.Xara) {
+		t.Helper()
+		x := testkit.NewXara(t, opts)
+		return testkit.Carried(t, append([]carried.Component{xara}, parts...), filepath.Dir(x.Path)), x
+	}
+
+	t.Run("XARA as the manifest says", func(t *testing.T) {
+		set, x := xaraSet(t, testkit.XaraOptions{})
+		temp(t)
+		code, out, errOut := newSurroundings(t, set).run("carried-check")
+		_, rest, _ := strings.Cut(out, "\n")
+		want := `xara: xara 1.3.0
+xara: its help names --drive-max-db
+The carried programs are as their manifest says.
+`
+		if code != 0 || rest != want || errOut != "" {
+			t.Fatalf("code %d, out %q, err %q", code, out, errOut)
+		}
+		// No modem is started, and no sound device is listed.
+		if runs := x.Runs(t); len(runs) != 0 {
+			t.Errorf("xara was started as a modem: %q", runs)
+		}
+		if asked := x.Asked(t); !slices.Equal(asked, []string{"--version", "--help"}) {
+			t.Errorf("xara was asked %q", asked)
+		}
+	})
+
+	for name, c := range map[string]struct {
+		opts testkit.XaraOptions
+		says []string
+	}{
+		"an XARA of another version": {testkit.XaraOptions{Version: "1.2.0"},
+			[]string{"xara: ", `"1.3.0"`, "xara 1.2.0"}},
+		"an XARA without the drive change": {testkit.XaraOptions{NoDriveMax: true},
+			[]string{"xara: ", "--drive-max-db"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			set, _ := xaraSet(t, c.opts)
+			dir := temp(t)
+			code, out, errOut := newSurroundings(t, set).run("carried-check")
+			if code != 1 || out != "" || strings.Count(errOut, "\n") != 1 {
+				t.Fatalf("code %d, out %q, err %q", code, out, errOut)
+			}
+			contains(t, errOut, c.says...)
+			if found := files(t, dir); len(found) != 0 {
+				t.Errorf("left behind: %q", found)
+			}
+		})
+	}
+
+	t.Run("XARA without its program", func(t *testing.T) {
+		set := testkit.Carried(t, []carried.Component{xara}, "")
+		code, out, errOut := newSurroundings(t, set).run("carried-check")
+		if code != 1 || out != "" || strings.Count(errOut, "\n") != 1 {
+			t.Fatalf("code %d, out %q, err %q", code, out, errOut)
+		}
+		contains(t, errOut, "xara: ", "no program xara")
+	})
+
+	t.Run("a crate inside XARA is asked for no program", func(t *testing.T) {
+		set, _ := xaraSet(t, testkit.XaraOptions{},
+			carried.Component{ID: "crates.io/rustfft", Version: "6.4.1", Inside: "xara"})
+		code, out, errOut := newSurroundings(t, set).run("carried-check")
+		if code != 0 || errOut != "" {
+			t.Errorf("code %d, out %q, err %q", code, out, errOut)
+		}
+	})
 
 	// The build service must not take a build that lost its programs for a good one.
 	t.Run("a patcc that carries nothing", func(t *testing.T) {

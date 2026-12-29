@@ -88,6 +88,7 @@ check "the project of a source of the list is named" has '- Project: <https://gi
 check "what is not in the list has no such line" [ "$(grep -c '^- Project' "$out/THIRD-PARTY.md")" = 1 ]
 check "it says that a release holds no sources" grep -q 'holds no copies of the sources' "$out/THIRD-PARTY.md"
 check "and where the source of each is" grep -q 'the line Source gives the' "$out/THIRD-PARTY.md"
+check "and that the Note names what was changed in it" grep -q 'built from, with the changes that its Note names\.' "$out/THIRD-PARTY.md"
 check "the models are there" has "- Carried for these of Hamlib's models only: 2060"
 check "GPL and LGPL: no source archive of the release is named" fails grep -q -i -e 'source archive in' -e '-source\.tar' "$out/THIRD-PARTY.md"
 check "there is one text for each component" [ "$(texts)" = './example.org/part.txt ./hamlib.txt ./other.txt ' ]
@@ -149,6 +150,28 @@ check "no source archive of the release is named for it" fails grep -q -i -e 'so
 out=$tmp/pat-out
 rm -r "$tmp/pat/licenses/pat-web" "$out"
 check "Pat without them fails" refused notices pat
+
+mkdir -p "$tmp/rust/licenses/rust"
+cat >"$tmp/rust/manifest.in.json" <<'JSON'
+{"platform": "linux/arm64", "components": [
+  {"id": "xara", "name": "XARA", "version": "1", "from": "release 1", "licence": "MIT",
+   "source": "https://example.org/xara.tar.gz", "built_by": "patcc's build service"},
+  {"id": "rust-standard-library", "name": "Rust standard library", "version": "1.2", "from": "the Rust toolchain 1.2",
+   "licence": "MIT", "source": "https://example.org/rust.tar.xz", "inside": "xara", "built_by": "patcc's build service"}
+]}
+JSON
+echo 'the text of the library' >"$tmp/rust/licenses/rust-standard-library.txt"
+echo 'the parts of the library' >"$tmp/rust/licenses/rust/COPYRIGHT-library.html"
+check "with Rust's library in the manifest: the script succeeds" notices rust
+check "with Rust's library in the manifest, licenses/rust/ is copied" \
+	cmp "$tmp/rust/licenses/rust/COPYRIGHT-library.html" "$out/licenses/rust/COPYRIGHT-library.html"
+check "and THIRD-PARTY.md links it" \
+	grep -qF '[licenses/rust/COPYRIGHT-library.html](licenses/rust/COPYRIGHT-library.html)' "$out/THIRD-PARTY.md"
+cp -R "$tmp/rust" "$tmp/rustless"
+rm "$tmp/rustless/licenses/rust/COPYRIGHT-library.html"
+check "without COPYRIGHT-library.html it fails" refused notices rustless
+check "and says so" grep -q '^notices\.sh: .*COPYRIGHT-library\.html' "$tmp/said"
+check "and writes nothing" nothing_written
 
 mkdir "$tmp/zip"
 sed 's,part-0\.2\.tar\.bz2,part.zip,' "$tmp/two/manifest.in.json" >"$tmp/zip/manifest.in.json"

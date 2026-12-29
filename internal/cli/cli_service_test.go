@@ -24,6 +24,7 @@ import (
 
 	"github.com/AC8L/patcc/internal/eventlog"
 	"github.com/AC8L/patcc/internal/httpapi"
+	"github.com/AC8L/patcc/internal/install"
 	"github.com/AC8L/patcc/internal/proc"
 	"github.com/AC8L/patcc/internal/service"
 	"github.com/AC8L/patcc/internal/store"
@@ -40,7 +41,8 @@ func TestMain(m *testing.M) {
 	os.Setenv("PATCC_PAT_ADDR", testkit.NoPat)
 	os.Setenv("PATCC_CONFIG_DIR", filepath.Join(os.TempDir(), "patcc-test-no-config"))
 	os.Setenv("PATCC_STATE_DIR", filepath.Join(os.TempDir(), "patcc-test-no-state"))
-	for _, name := range []string{"PATCC_PAT_BIN", "PATCC_WITH_PAT", "PATCC_HAMLIB_DIR", "PATCC_FIRST_PORT"} {
+	for _, name := range []string{"PATCC_PAT_BIN", "PATCC_WITH_PAT", "PATCC_HAMLIB_DIR", "PATCC_FIRST_PORT",
+		"PATCC_XARA_BIN", "PATCC_XARA_HF_ADDR", "PATCC_XARA_FM_ADDR", "PATCC_FIRST_MODEM_PORT"} {
 		os.Unsetenv(name)
 	}
 	testkit.Main(m)
@@ -170,6 +172,12 @@ func TestServiceNotRunning(t *testing.T) {
 		{"pat", "stop"},
 		{"pat", "add", "A"},
 		{"pat", "apply"},
+		{"audio"},
+		{"bind", "A", "--mode", "hf"},
+		{"unbind", "A", "--mode", "hf", "--yes"},
+		{"modem", "A"},
+		{"modem", "A", "stop"},
+		{"use", "hf", "A"},
 	} {
 		code, out, errOut := run(append(args, "--addr", nowhere)...)
 		want := "patcc is not running at " + nowhere + ". Start it with: patcc http\n"
@@ -595,6 +603,38 @@ func TestServiceRefusals(t *testing.T) {
 		if code != 1 || errOut != "patcc does not answer to this name\n" {
 			t.Errorf("%s forbidden: code %d, err %q", command, code, errOut)
 		}
+	}
+}
+
+// An answer that is cut must not pass for a short one: what comes after the
+// bound here is only space, so the rest is good JSON.
+func TestOverlongAnswer(t *testing.T) {
+	length, status := 0, http.StatusOK
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		const answer = `{"pat_entries":[],"error":{"code":"x","msg":"a refusal"}}`
+		io.WriteString(w, answer)
+		w.Write(bytes.Repeat([]byte(" "), length-len(answer))) // fails when the reader has gone
+	}))
+	defer server.Close()
+	addr := strings.TrimPrefix(server.URL, "http://")
+	cl := newClient(addr, server.URL, answerTimeout)
+	var state struct{}
+
+	length = maxAnswer
+	if data, err := cl.get("/api/state", &state); err != nil || len(data) != maxAnswer {
+		t.Errorf("an answer as long as may be: %d bytes, %v", len(data), err)
+	}
+	length = maxAnswer + 1
+	for _, status = range []int{http.StatusOK, http.StatusForbidden} {
+		data, err := cl.get("/api/state", &state)
+		if err == nil || data != nil {
+			t.Fatalf("status %d, a byte more: %d bytes, %v", status, len(data), err)
+		}
+		contains(t, err.Error(), addr, "longer than any of patcc's", "is that patcc?")
+	}
+	if isPatcc(addr, server.URL+"/") {
+		t.Error("what gives an overlong answer counts as patcc")
 	}
 }
 
@@ -1193,9 +1233,20 @@ func TestStopCommand(t *testing.T) {
 	}
 
 	out := s.ok("stop", "--yes")
-	want := []string{"PATCC_STATE_DIR=" + p.state, "PATCC_HAMLIB_DIR=" + h.Dir, p.cmd.Path, " http -a 127.0.0.1:0 --with-pat"}
+	// patcc names its program with links followed, which on Windows also
+	// writes out a folder's short name (RUNNER~1) in full.
+	exe, err := filepath.EvalSymlinks(p.cmd.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"PATCC_STATE_DIR=" + p.state, "PATCC_HAMLIB_DIR=" + h.Dir, exe, " http -a 127.0.0.1:0 --with-pat"}
 	contains(t, out, append([]string{"patcc is stopping", "To start it again:"}, want...)...)
 	p.ends(pids)
+	// launchd relies on this: it starts patcc again only when it ends with
+	// another status, also after "start with the computer" was switched off.
+	if code := p.cmd.ProcessState.ExitCode(); code != 0 {
+		t.Errorf("patcc http ended with status %d", code)
+	}
 
 	log, err := os.ReadFile(filepath.Join(p.state, "patcc.log"))
 	if err != nil {
@@ -1224,5 +1275,103 @@ func TestStartCommand(t *testing.T) {
 	}
 	if got := startCommand("linux", "/bin/patcc", []string{"http"}, []string{"PATH=/bin"}); got != "/bin/patcc http" {
 		t.Errorf("without variables: %s", got)
+	}
+}
+
+// The mount is gone when patcc has stopped, so the line names the AppImage.
+func TestStartCommandFromAppImage(t *testing.T) {
+	for _, c := range []struct {
+		name, dir, words string
+		gone             bool
+	}{
+		{name: "mounted", dir: ".mount_patccAAAAAA", words: " http"},
+		{name: "unpacked", dir: "appimage_extracted_1", words: " --appimage-extract-and-run http"},
+		{name: "deleted before the start", dir: ".mount_patccAAAAAA", words: " http", gone: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := answering(t, "linux")
+			file := m.exe + ".AppImage"
+			m.inAppImage(t, file, c.dir)
+			if c.gone {
+				if err := os.Remove(file); err != nil {
+					t.Fatal(err)
+				}
+			}
+			addr := serveHere(t)
+			code, out, errOut := run("stop", "--yes", "--addr", addr)
+			if want := "\n  " + file + c.words + " -a " + addr + "\n"; code != 0 || !strings.HasSuffix(out, want) {
+				t.Errorf("code %d, err %q, out %q, want at its end %q", code, errOut, out, want)
+			}
+		})
+	}
+}
+
+// The page of an unpacked AppImage switches off what was set up before, and
+// nothing on.
+func TestUnpackedAppImageOnThePage(t *testing.T) {
+	m := answering(t, "linux")
+	if code, _, errOut := run("install", "--no-start"); code != 0 {
+		t.Fatal(errOut)
+	}
+	m.inAppImage(t, m.exe+".AppImage", "appimage_extracted_1")
+	addr := serveHere(t)
+	if v := startupView(t, addr, ""); v.Refusal != saysUnpacked || v.Level != install.Login {
+		t.Errorf("%+v", v)
+	}
+	unit := m.unit(t)
+	resp, err := http.Post("http://"+addr+"/api/startup", "application/json", strings.NewReader(`{"level":"login"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode == http.StatusOK || !strings.Contains(string(body), saysUnpacked) || m.unit(t) != unit {
+		t.Errorf("on: %s: %s", resp.Status, body)
+	}
+	if v := startupView(t, addr, install.Off); v.Level != install.Off {
+		t.Errorf("off: %+v", v)
+	}
+}
+
+// A variable given with --env counts as one that patcc was started with, and the
+// line to start it again names it as that, once.
+func TestHTTPEnvOption(t *testing.T) {
+	first := "PATCC_FIRST_PORT=" + strconv.Itoa(testkit.FreePort(t))
+	p := startProgram(t, []string{"--env", first}, standInEnv(testkit.NewHamlib(t, testkit.RigOK))...)
+	s := testService{t: t, addr: p.addr}
+
+	resp, err := http.Get("http://" + p.addr + "/api/settings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var settings struct{ Env map[string]string }
+	if err := json.NewDecoder(resp.Body).Decode(&settings); err != nil {
+		t.Fatal(err)
+	}
+	if got := "PATCC_FIRST_PORT=" + settings.Env["PATCC_FIRST_PORT"]; got != first {
+		t.Errorf("settings show %q, want %q", got, first)
+	}
+
+	out := s.ok("stop", "--yes")
+	if strings.Count(out, "PATCC_FIRST_PORT=") != 1 || !strings.Contains(out, first) || strings.Contains(out, "--env") {
+		t.Errorf("the start command does not name %q once: %q", first, out)
+	}
+	p.ends(nil)
+}
+
+func TestHTTPEnvUsage(t *testing.T) {
+	t.Setenv("PATCC_CONFIG_DIR", t.TempDir())
+	t.Setenv("PATCC_STATE_DIR", t.TempDir())
+	home := os.Getenv("HOME")
+	for _, v := range []string{"HOME=/x", "PATCC_X"} {
+		code, errOut := serveToExit(t, "-a", "127.0.0.1:0", "--env", v)
+		if code != exitUsage {
+			t.Errorf("--env %s: code %d, err %q", v, code, errOut)
+		}
+		contains(t, errOut, "PATCC_NAME=VALUE", "usage: patcc http")
+	}
+	if os.Getenv("HOME") != home {
+		t.Error("a refused variable was set")
 	}
 }

@@ -18,9 +18,11 @@ import (
 
 	"github.com/AC8L/patcc/internal/carried"
 	"github.com/AC8L/patcc/internal/eventlog"
+	"github.com/AC8L/patcc/internal/install"
 	"github.com/AC8L/patcc/internal/service"
 	"github.com/AC8L/patcc/internal/store"
 	"github.com/AC8L/patcc/internal/web"
+	"github.com/AC8L/patcc/internal/xara"
 )
 
 const (
@@ -35,15 +37,18 @@ type server struct {
 }
 
 type state struct {
-	Version       string               `json:"version"`
-	Hamlib        hamlibState          `json:"hamlib"`
-	Hamlibs       []service.HamlibView `json:"hamlibs"`
-	Components    []carried.Component  `json:"components"`
-	CarriedDir    string               `json:"carried_dir"`
-	Pat           service.PatView      `json:"pat"`
-	Radios        []service.RadioView  `json:"radios"`
-	OpenToNetwork bool                 `json:"open_to_network"`
-	LogError      string               `json:"log_error"`
+	Version       string                 `json:"version"`
+	Hamlib        hamlibState            `json:"hamlib"`
+	Hamlibs       []service.HamlibView   `json:"hamlibs"`
+	Components    []carried.Component    `json:"components"`
+	CarriedDir    string                 `json:"carried_dir"`
+	Pat           service.PatView        `json:"pat"`
+	Radios        []service.RadioView    `json:"radios"`
+	Bindings      []service.BindingView  `json:"bindings"`
+	PatEntries    []service.PatEntryView `json:"pat_entries"`
+	Xara          service.XaraView       `json:"xara"`
+	OpenToNetwork bool                   `json:"open_to_network"`
+	LogError      string                 `json:"log_error"`
 }
 
 type hamlibState struct {
@@ -89,11 +94,20 @@ func newHandler(svc *service.Service, version, hostname string) http.Handler {
 	mux.HandleFunc("POST /api/pat/apply", s.patAction(func(*http.Request) error { return svc.PatApply() }))
 	mux.HandleFunc("POST /api/pat/start", s.patAction(func(*http.Request) error { return svc.PatStart() }))
 	mux.HandleFunc("POST /api/pat/stop", s.patAction(func(r *http.Request) error { return svc.PatStop(confirmed(r)) }))
+	mux.HandleFunc("GET /api/audio", s.audio)
+	mux.HandleFunc("POST /api/bindings", s.bind)
+	mux.HandleFunc("GET /api/bindings/{modem}/{mode}/{radio}", s.showBinding)
+	mux.HandleFunc("PUT /api/bindings/{modem}/{mode}/{radio}", s.editBinding)
+	mux.HandleFunc("DELETE /api/bindings/{modem}/{mode}/{radio}", s.unbind)
+	mux.HandleFunc("POST /api/modems/{modem}/{mode}/stop", s.stopModem)
+	mux.HandleFunc("POST /api/pat/use", s.use)
 	mux.HandleFunc("GET /api/log", s.log)
 	mux.HandleFunc("POST /api/hamlib/rescan", s.rescan)
 	mux.HandleFunc("POST /api/stop", s.stop)
 	mux.HandleFunc("GET /api/settings", s.settings)
 	mux.HandleFunc("PUT /api/settings", s.updateSettings)
+	mux.HandleFunc("GET /api/startup", s.startup)
+	mux.HandleFunc("POST /api/startup", s.setStartup)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "there is no "+r.Method+" "+r.URL.Path)
 	})
@@ -127,12 +141,7 @@ func withPolicy(next http.Handler) http.Handler {
 // another site whose name has been pointed at this machine (DNS rebinding)
 // passes the cross-origin protection, but still sends its own name.
 func checkHost(hostname string, next http.Handler) http.Handler {
-	names := []string{"localhost"}
-	if hostname != "" {
-		short := strings.TrimSuffix(strings.ToLower(hostname), ".local")
-		first, _, _ := strings.Cut(hostname, ".")
-		names = append(names, short, short+".local", first, first+".local")
-	}
+	names := service.HostNames(hostname)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, err := net.SplitHostPort(r.Host)
 		if err != nil { // no port
@@ -171,6 +180,9 @@ func (s server) state(w http.ResponseWriter, _ *http.Request) {
 		CarriedDir:    s.svc.CarriedDir(),
 		Pat:           s.svc.Pat(),
 		Radios:        s.svc.Radios(),
+		Bindings:      s.bindings(),
+		PatEntries:    s.patEntries(),
+		Xara:          s.svc.Xara(),
 		OpenToNetwork: openToNetwork(s.svc.ListenAddr()),
 		LogError:      s.svc.LogError(),
 	})
@@ -228,11 +240,7 @@ func (s server) edit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s server) remove(w http.ResponseWriter, r *http.Request) {
-	if err := s.svc.RemoveRadio(r.PathValue("name"), confirmed(r)); err != nil {
-		fail(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	done(w, s.svc.RemoveRadio(r.PathValue("name"), confirmed(r)))
 }
 
 func (s server) setOn(on bool) http.HandlerFunc {
@@ -283,6 +291,144 @@ func (s server) output(w http.ResponseWriter, r *http.Request) {
 	answer(w, http.StatusOK, lines, err)
 }
 
+// device is a sound device as the answer holds it.
+type device struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func devices(all []xara.Device) []device {
+	out := []device{}
+	for _, d := range all {
+		out = append(out, device(d))
+	}
+	return out
+}
+
+func (s server) audio(w http.ResponseWriter, _ *http.Request) {
+	d, err := s.svc.AudioDevices()
+	// On a system without an audio system for XARA there is nothing to list.
+	// The program has just been asked, so the view can have no other reason.
+	if x := s.svc.Xara(); err == nil && !x.Available && !x.Asking {
+		writeError(w, statusOf["invalid"], "invalid", x.Error)
+		return
+	}
+	answer(w, http.StatusOK, struct {
+		Capture  []device `json:"capture"`
+		Playback []device `json:"playback"`
+	}{devices(d.Capture), devices(d.Playback)}, err)
+}
+
+// bindingBody is what a request says of a binding, but for which one it is. A
+// value that is not sent stays as it is.
+type bindingBody struct {
+	Capture    *string `json:"capture"`
+	Playback   *string `json:"playback"`
+	Drive      *string `json:"drive"`
+	FMWidth    *string `json:"fm_width"`
+	Extra      *string `json:"extra"`
+	Registered *bool   `json:"registered"`
+}
+
+func (b bindingBody) input(modem, mode, radio string, r *http.Request) service.BindingInput {
+	return service.BindingInput{
+		Modem: modem, Mode: mode, Radio: radio,
+		Capture: b.Capture, Playback: b.Playback, Drive: b.Drive, FMWidth: b.FMWidth, Extra: b.Extra,
+		Registered: b.Registered, Confirm: confirmed(r),
+	}
+}
+
+func (s server) bind(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Modem string `json:"modem"`
+		Mode  string `json:"mode"`
+		Radio string `json:"radio"`
+		bindingBody
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	add := in.input(in.Modem, in.Mode, in.Radio, r)
+	add.New = true
+	s.binding(w, http.StatusCreated, in.Modem, in.Mode, in.Radio, s.svc.Bind(add))
+}
+
+func (s server) editBinding(w http.ResponseWriter, r *http.Request) {
+	var in bindingBody
+	if !readJSON(w, r, &in) {
+		return
+	}
+	modem, mode, radio := r.PathValue("modem"), r.PathValue("mode"), r.PathValue("radio")
+	change := in.input(modem, mode, radio, r)
+	change.Change = true
+	s.binding(w, http.StatusOK, modem, mode, radio, s.svc.Bind(change))
+}
+
+func (s server) showBinding(w http.ResponseWriter, r *http.Request) {
+	s.binding(w, http.StatusOK, r.PathValue("modem"), r.PathValue("mode"), r.PathValue("radio"), nil)
+}
+
+// binding answers a request about a binding with the binding as it is after it.
+func (s server) binding(w http.ResponseWriter, status int, modem, mode, radio string, err error) {
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	v, err := s.svc.BindingDetails(modem, mode, radio)
+	answer(w, status, listed(v), err)
+}
+
+func (s server) unbind(w http.ResponseWriter, r *http.Request) {
+	err := s.svc.Unbind(r.PathValue("modem"), r.PathValue("mode"), r.PathValue("radio"), confirmed(r))
+	done(w, err)
+}
+
+func (s server) stopModem(w http.ResponseWriter, r *http.Request) {
+	done(w, s.svc.ModemStop(r.PathValue("modem"), r.PathValue("mode"), confirmed(r)))
+}
+
+func (s server) use(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Mode  string `json:"mode"`
+		Modem string `json:"modem"`
+		Radio string `json:"radio"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	err := s.svc.Use(in.Mode, in.Modem, in.Radio)
+	answer(w, http.StatusOK, s.patEntries(), err)
+}
+
+// The lists of a view are sent as [] when they are empty, as the radios' are.
+func listed(v service.BindingView) service.BindingView {
+	if v.Command == nil {
+		v.Command = []string{}
+	}
+	if v.Output == nil {
+		v.Output = []string{}
+	}
+	return v
+}
+
+func (s server) bindings() []service.BindingView {
+	views := s.svc.Bindings()
+	for i := range views {
+		views[i] = listed(views[i])
+	}
+	return views
+}
+
+func (s server) patEntries() []service.PatEntryView {
+	views := s.svc.PatEntries()
+	for i := range views {
+		if views[i].Conflict == nil {
+			views[i].Conflict = []string{}
+		}
+	}
+	return views
+}
+
 func (s server) patAction(do func(*http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		err := do(r)
@@ -328,12 +474,32 @@ func (s server) stop(w http.ResponseWriter, r *http.Request) {
 // sent back; they are not used.
 type settingsBody struct {
 	store.Settings
-	Env           map[string]string `json:"env"`
-	WithPatOption bool              `json:"with_pat_option"`
+	// Those of the modems are shown also when they are blank. These fields go
+	// before the ones of the same names inside Settings.
+	XaraBin        string            `json:"xara_bin"`
+	XaraHFAddr     string            `json:"xara_hf_addr"`
+	XaraFMAddr     string            `json:"xara_fm_addr"`
+	FirstModemPort int               `json:"first_modem_port"`
+	Env            map[string]string `json:"env"`
+	WithPatOption  bool              `json:"with_pat_option"`
+}
+
+func bodyOf(stored store.Settings) settingsBody {
+	return settingsBody{Settings: stored, XaraBin: stored.XaraBin, XaraHFAddr: stored.XaraHFAddr,
+		XaraFMAddr: stored.XaraFMAddr, FirstModemPort: stored.FirstModemPort}
+}
+
+// settings are those that the body holds.
+func (b settingsBody) settings() store.Settings {
+	s := b.Settings
+	s.XaraBin, s.XaraHFAddr, s.XaraFMAddr, s.FirstModemPort = b.XaraBin, b.XaraHFAddr, b.XaraFMAddr, b.FirstModemPort
+	return s
 }
 
 func (s server) settingsBody() settingsBody {
-	return settingsBody{Settings: s.svc.Settings(), Env: s.svc.SettingsEnv(), WithPatOption: s.svc.WithPatOption()}
+	body := bodyOf(s.svc.Settings())
+	body.Env, body.WithPatOption = s.svc.SettingsEnv(), s.svc.WithPatOption()
+	return body
 }
 
 func (s server) settings(w http.ResponseWriter, _ *http.Request) {
@@ -341,12 +507,41 @@ func (s server) settings(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s server) updateSettings(w http.ResponseWriter, r *http.Request) {
-	var in settingsBody
+	// The page and the commands do not know the settings of modems: one that
+	// is not sent stays as it is, and a blank one that is sent is blank.
+	in := bodyOf(s.svc.Settings())
+	in.Settings = store.Settings{} // any other that is not sent is blank
 	if !readJSON(w, r, &in) {
 		return
 	}
-	err := s.svc.UpdateSettings(in.Settings)
+	err := s.svc.UpdateSettings(in.settings())
 	answer(w, http.StatusOK, s.settingsBody(), err)
+}
+
+// startup is not a part of the state: it runs programs of the system, and the
+// page asks for the state every few seconds. For the same reason a page of
+// another site gets no answer, though this changes nothing: the cross-origin
+// protection lets such a question through. Another port of this computer is
+// "same-site", and is refused too. What is no browser sends no such header.
+func (s server) startup(w http.ResponseWriter, r *http.Request) {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "", "same-origin", "none":
+	default:
+		writeError(w, http.StatusForbidden, "forbidden", "patcc does not ask the system for a page of another site")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.svc.Startup())
+}
+
+func (s server) setStartup(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Level install.Level `json:"level"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	view, err := s.svc.SetStartup(in.Level)
+	answer(w, http.StatusOK, view, err)
 }
 
 // confirmed says whether the operator has confirmed the action.
@@ -382,6 +577,15 @@ func answer(w http.ResponseWriter, status int, v any, err error) {
 	writeJSON(w, status, v)
 }
 
+// done answers an action after which there is nothing to show.
+func done(w http.ResponseWriter, err error) {
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 var statusOf = map[string]int{
 	"not_found":       http.StatusNotFound,
 	"invalid":         http.StatusBadRequest,
@@ -389,6 +593,7 @@ var statusOf = map[string]int{
 	"serial_in_use":   http.StatusConflict,
 	"port_busy":       http.StatusConflict,
 	"needs_confirm":   http.StatusConflict,
+	"needs_command":   http.StatusConflict,
 	"pat_session":     http.StatusConflict,
 	"pat_unreachable": http.StatusBadGateway,
 	"pat_refused":     http.StatusBadGateway,

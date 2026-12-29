@@ -188,6 +188,26 @@ func checkCarried(set carried.Set) (report, problems []string) {
 			}
 			continue
 		}
+		if c.ID == "xara" && len(c.Models) == 0 {
+			// These two questions and no other: a start would be a modem, and
+			// --list-devices would open the sound system of the build's machine.
+			if path := program(c.ID, "xara"); path != "" {
+				version(c, path, nil, "--version")
+				// XARA without the drive change gives the same version, so only
+				// its help tells the two apart.
+				const option = "--drive-max-db"
+				if said, err := output(path, nil, "--help"); err != nil {
+					wrong("%s: %v", c.ID, err)
+				} else if !strings.Contains(said, option) {
+					wrong("%s: xara --help does not name %s: the drive change is not in it", c.ID, option)
+				} else {
+					note("%s: its help names %s", c.ID, option)
+				}
+			} else if c.Inside == "" {
+				wrong("%s: no program xara is carried for it", c.ID)
+			}
+			continue
+		}
 		rigctld, rigctl := program(c.ID, "rigctld"), program(c.ID, "rigctl")
 		switch {
 		case rigctld == "" && rigctl == "":

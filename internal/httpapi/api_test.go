@@ -17,7 +17,9 @@ import (
 
 	"github.com/AC8L/patcc/internal/carried"
 	"github.com/AC8L/patcc/internal/fakepat"
+	"github.com/AC8L/patcc/internal/fakesystem"
 	"github.com/AC8L/patcc/internal/httpapi"
+	"github.com/AC8L/patcc/internal/install"
 	"github.com/AC8L/patcc/internal/patapi"
 	"github.com/AC8L/patcc/internal/service"
 	"github.com/AC8L/patcc/internal/store"
@@ -158,8 +160,8 @@ func TestStateShape(t *testing.T) {
 	a := newAPI(t, testkit.RigOK, `{}`, nil)
 	eventually(t, func() bool { return a.state().Pat.Reachable })
 	data := a.into(200, "GET", "/api/state", "", nil)
-	if got, want := keys(t, data), []string{"carried_dir", "components", "hamlib", "hamlibs", "log_error",
-		"open_to_network", "pat", "radios", "version"}; !slices.Equal(got, want) {
+	if got, want := keys(t, data), []string{"bindings", "carried_dir", "components", "hamlib", "hamlibs", "log_error",
+		"open_to_network", "pat", "pat_entries", "radios", "version", "xara"}; !slices.Equal(got, want) {
 		t.Errorf("keys %v, want %v", got, want)
 	}
 	for _, want := range []string{`"version":"test"`, `"radios":[]`, `"other_rigs":[]`, `"output":[]`, `"log_error":""`} {
@@ -420,6 +422,33 @@ func TestLog(t *testing.T) {
 	}
 }
 
+// The page and the commands do not know the settings of modems: what they send
+// leaves those as they are, and a blank one that is sent goes back to the default.
+func TestSettingsKeepsThoseOfModems(t *testing.T) {
+	a := newAPI(t, testkit.RigOK, `{}`, nil)
+	var got store.Settings
+	a.into(200, "PUT", "/api/settings",
+		`{"xara_bin":"/opt/xara","xara_hf_addr":"127.0.0.1:9000","xara_fm_addr":"127.0.0.1:9100","first_modem_port":9200}`, &got)
+	want := store.Settings{XaraBin: "/opt/xara", XaraHFAddr: "127.0.0.1:9000", XaraFMAddr: "127.0.0.1:9100", FirstModemPort: 9200}
+	if got != want {
+		t.Fatalf("stored %+v, want %+v", got, want)
+	}
+
+	got = store.Settings{}
+	a.into(200, "PUT", "/api/settings", `{"pat_addr":"","pat_bin":"","hamlib_dir":"","with_pat":true,"first_port":5000}`, &got)
+	want.WithPat, want.FirstPort = true, 5000
+	if got != want {
+		t.Errorf("stored %+v, want %+v", got, want)
+	}
+
+	got = store.Settings{}
+	a.into(200, "PUT", "/api/settings",
+		`{"xara_bin":"","xara_hf_addr":"","xara_fm_addr":"","first_modem_port":0,"with_pat":true,"first_port":5000}`, &got)
+	if want = (store.Settings{WithPat: true, FirstPort: 5000}); got != want {
+		t.Errorf("stored %+v, want %+v", got, want)
+	}
+}
+
 func TestSettings(t *testing.T) {
 	a := newAPI(t, testkit.RigOK, `{}`, nil)
 	var shown struct {
@@ -427,13 +456,15 @@ func TestSettings(t *testing.T) {
 		Env map[string]string
 	}
 	data := a.into(200, "GET", "/api/settings", "", &shown)
-	want := []string{"env", "first_port", "hamlib_dir", "pat_addr", "pat_bin", "with_pat", "with_pat_option"}
+	want := []string{"env", "first_modem_port", "first_port", "hamlib_dir", "pat_addr", "pat_bin", "with_pat",
+		"with_pat_option", "xara_bin", "xara_fm_addr", "xara_hf_addr"}
 	if got := keys(t, data); !slices.Equal(got, want) {
 		t.Errorf("keys %v, want %v", got, want)
 	}
 	// The variables that the service runs with and that go before a setting.
 	wantEnv := map[string]string{}
-	for _, name := range []string{"PATCC_PAT_ADDR", "PATCC_HAMLIB_DIR", "PATCC_FIRST_PORT"} {
+	for _, name := range []string{"PATCC_PAT_ADDR", "PATCC_HAMLIB_DIR", "PATCC_FIRST_PORT",
+		"PATCC_XARA_HF_ADDR", "PATCC_XARA_FM_ADDR", "PATCC_FIRST_MODEM_PORT"} {
 		wantEnv[name] = a.o.Env(name)
 	}
 	if !maps.Equal(shown.Env, wantEnv) || shown.Settings != (store.Settings{}) {
@@ -626,5 +657,123 @@ func TestStateNamesHamlibsAndComponents(t *testing.T) {
 	}
 	if len(s.Radios) != 1 || s.Radios[0].Hamlib != "Hamlib" {
 		t.Errorf("radios = %+v", s.Radios)
+	}
+}
+
+// withStartup is newAPI for a patcc that a pretend Linux can start.
+func withStartup(t *testing.T) (*api, *fakesystem.System) {
+	t.Helper()
+	system := fakesystem.New("linux")
+	run := install.Running{
+		Machine: install.Machine{GOOS: "linux", Home: t.TempDir(), User: install.User{Name: "ham", ID: "1000"}, Runner: system},
+		Params:  install.Params{Exe: "/opt/ham/patcc"},
+	}
+	a := newAPI(t, testkit.RigOK, `{}`, func(o *service.Options) {
+		o.Startup = func() install.Running { return run }
+	})
+	return a, system
+}
+
+func TestStartupRoutes(t *testing.T) {
+	a, system := withStartup(t)
+	data := a.into(200, "GET", "/api/startup", "", nil)
+	want := []string{"boot_refusal", "differs", "error", "level", "note", "refusal", "runs", "set_up", "steps"}
+	if got := keys(t, data); !slices.Equal(got, want) {
+		t.Errorf("fields %q, want %q", got, want)
+	}
+	for _, want := range []string{`"level":"off"`, `"differs":[]`, `"login":{"command":"","why":""}`} {
+		if !strings.Contains(data, want) {
+			t.Errorf("%s lacks %s", data, want)
+		}
+	}
+
+	var v service.StartupView
+	a.into(200, "POST", "/api/startup", `{"level":"login"}`, &v)
+	if v.Level != install.Login || v.SetUp != "page 127.0.0.1:8090" {
+		t.Errorf("on: %+v", v)
+	}
+	a.into(200, "POST", "/api/startup", `{"level":"boot"}`, &v)
+	if v.Level != install.Boot || v.Steps[install.Login].Command == "" {
+		t.Errorf("at boot: %+v", v)
+	}
+	a.refused(409, "needs_command", "POST", "/api/startup", `{"level":"login"}`)
+	a.into(200, "POST", "/api/startup", `{"level":"off"}`, &v)
+	if v.Level != install.Off {
+		t.Errorf("off: %+v", v)
+	}
+
+	// That the level cannot be read is an answer too, for the page to show.
+	system.Fail("systemctl --user is-enabled", "Failed to connect to bus")
+	a.into(200, "GET", "/api/startup", "", &v)
+	if v.Level != install.Off || !strings.Contains(v.Error, "Failed to connect to bus") {
+		t.Errorf("unreadable: %+v", v)
+	}
+}
+
+func TestStartupWithoutASystem(t *testing.T) {
+	a := newAPI(t, testkit.RigOK, `{}`, nil)
+	var v service.StartupView
+	a.into(200, "GET", "/api/startup", "", &v)
+	if v.Refusal == "" {
+		t.Errorf("view %+v", v)
+	}
+	a.refused(400, "invalid", "POST", "/api/startup", `{"level":"login"}`)
+}
+
+func TestStartupRefusesOtherOrigin(t *testing.T) {
+	a, system := withStartup(t)
+	status, body := a.send("POST", "/api/startup", `{"level":"login"}`,
+		"Origin", "http://evil.example", "Sec-Fetch-Site", "cross-site")
+	if status != 403 || !strings.Contains(body, `"code":"forbidden"`) {
+		t.Errorf("cross-origin: %d %s", status, body)
+	}
+	if calls := system.Calls(); len(calls) != 0 {
+		t.Errorf("calls %q", calls)
+	}
+}
+
+// A question runs programs of the system too, and a page of another site must
+// not make patcc do that.
+func TestStartupNotReadForOtherSites(t *testing.T) {
+	a, system := withStartup(t)
+	for _, method := range []string{"GET", "HEAD"} {
+		for _, site := range []string{"cross-site", "same-site"} { // the second is another port of this computer
+			status, body := a.send(method, "/api/startup", "", "Sec-Fetch-Site", site)
+			if status != 403 || method == "GET" && !strings.Contains(body, `"code":"forbidden"`) {
+				t.Errorf("%s %s: %d %s", method, site, status, body)
+			}
+		}
+	}
+	if calls := system.Calls(); len(calls) != 0 {
+		t.Errorf("calls %q", calls)
+	}
+	// The page itself, and an address typed into the browser. A program sends no
+	// such header, as in TestStartupRoutes.
+	for _, site := range []string{"same-origin", "none"} {
+		if status, body := a.send("GET", "/api/startup", "", "Sec-Fetch-Site", site); status != 200 {
+			t.Errorf("%s: %d %s", site, status, body)
+		}
+	}
+}
+
+func TestStartupUnknownLevel(t *testing.T) {
+	a, system := withStartup(t)
+	for _, body := range []string{`{"level":"never"}`, `{"level":""}`, `{}`, `{"level":1}`, `{"level":"off","now":true}`, ``} {
+		a.refused(400, "invalid", "POST", "/api/startup", body)
+	}
+	if calls := system.Calls(); len(calls) != 0 {
+		t.Errorf("calls %q", calls)
+	}
+}
+
+// The page asks for the state every few seconds. That must run no program of
+// the system.
+func TestStateRunsNothing(t *testing.T) {
+	a, system := withStartup(t)
+	for range 10 {
+		a.state()
+	}
+	if calls := system.Calls(); len(calls) != 0 {
+		t.Errorf("calls %q", calls)
 	}
 }

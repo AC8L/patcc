@@ -14,7 +14,18 @@ here=$(cd "$(dirname "$0")" && pwd)
 script=$here/needs.sh
 failed=0
 
-tmp=$(mktemp -d) || exit 1
+# The small programs are built in a folder of the repository's own .build/,
+# which git ignores, and not in the system's folder for temporary files. A
+# virus scanner on a developer's computer may take the ones for Windows for
+# malware and remove them, and a folder with a lasting name can be left out of
+# its scans. Where .build/ cannot be written, as in a container that has the
+# repository read-only, the system's folder serves.
+top=$(cd "$here/../.." && pwd)
+tmp=
+if mkdir -p "$top/.build" 2>/dev/null; then
+	tmp=$(mktemp -d "$top/.build/needs-test.XXXXXX" 2>/dev/null)
+fi
+[ -n "$tmp" ] || tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
 ok() { echo "ok - $1"; }
@@ -45,10 +56,11 @@ for word in ${NEEDS_TEST_MUST:-}; do
 	esac
 done
 
-# expect STATUS WORDS FILE TARGET WHAT runs needs.sh and wants that exit
-# status and those words, if any, in what it prints.
+# expect STATUS WORDS FILE TARGET WHAT [COMPONENT] runs needs.sh, for that
+# component if one is given, and wants that exit status and those words, if
+# any, in what it prints.
 expect() {
-	bash "$script" "$3" "$4" >"$tmp/out" 2>&1
+	bash "$script" "$3" "$4" ${6:+"$6"} >"$tmp/out" 2>&1
 	status=$?
 	if [ "$status" -ne "$1" ]; then
 		bad "$5: exit status $status, not $1"
@@ -111,6 +123,7 @@ else
 	expect 1 "not a program for darwin/arm64" "$tmp/libusb.dylib" darwin/arm64 "a library is not a program"
 	build_mac brewed 12.0 -Wl,-needed_library,"$tmp/libusb.dylib"
 	expect 1 "needs $outside" "$tmp/brewed" darwin/arm64 "a program that needs a library of Homebrew fails and names it"
+	expect 1 "needs $outside" "$tmp/brewed" darwin/arm64 "a component's name changes nothing for macOS" xara
 	build_mac weak 12.0 -Wl,-weak_library,"$tmp/libusb.dylib"
 	expect 1 "needs $outside" "$tmp/weak" darwin/arm64 "a library outside the system that may be missing fails too"
 	build_mac librel.dylib 12.0 -dynamiclib -install_name @rpath/librel.dylib
@@ -224,6 +237,43 @@ if [ -n "$windows" ]; then
 	for ((place = 8; place < size; place += 2)); do put "$tmp/padded.exe" $((first + place)) 0; done
 	expect 1 "cannot be loaded at another address" "$tmp/padded.exe" windows/amd64 "a program whose table names no address fails"
 
+	# Windows on Arm. needs.sh knows the processor of a program by one number
+	# in the file, so an x86-64 program with Arm64's number written over its own
+	# stands in for one, and no compiler for Arm is needed.
+	# as_arm NAME makes arm-NAME from NAME so.
+	as_arm() {
+		cp "$tmp/$1" "$tmp/arm-$1"
+		put "$tmp/arm-$1" $(($(number "$tmp/$1" 4 60) + 4)) 43620
+	}
+	# Two programs that need a C library: that of Windows 10 and later, and the
+	# older one that every Windows has.
+	library api-ms-win-crt-heap-l1-1-0.dll heap_call
+	library msvcrt.dll old_call
+	universal='__declspec(dllimport) int heap_call(void); int start(void);
+		int (*volatile address)(void) = start; int start(void) { return address != start || heap_call(); }'
+	older='__declspec(dllimport) int old_call(void); int start(void);
+		int (*volatile address)(void) = start; int start(void) { return address != start || old_call(); }'
+	# The options are several words.
+	# shellcheck disable=SC2086
+	{
+		build_windows "$windows" universal.exe "$universal" $movable $anywhere -Wl,-e,start "$tmp/lib/api-ms-win-crt-heap-l1-1-0.dll.a"
+		build_windows "$windows" older.exe "$older" $movable $anywhere -Wl,-e,start "$tmp/lib/msvcrt.dll.a"
+	}
+	for name in plain universal older newer fixed data low tableless; do as_arm "$name.exe"; done
+	expect 0 KERNEL32.dll "$tmp/arm-plain.exe" windows/arm64 "a program for Windows on Arm that needs only Windows passes"
+	expect 0 api-ms-win-crt-heap-l1-1-0.dll "$tmp/arm-universal.exe" windows/arm64 "a program for Arm that needs the C library of Windows 10 passes"
+	expect 1 "needs msvcrt.dll" "$tmp/arm-older.exe" windows/arm64 "a program for Arm that needs the older C library fails and names it"
+	expect 0 msvcrt.dll "$tmp/older.exe" windows/amd64 "the same program for x86-64 passes"
+	expect 1 "needs api-ms-win-crt-heap-l1-1-0.dll" "$tmp/universal.exe" windows/amd64 "for x86-64 the newer C library fails and is named"
+	expect 1 "not a program for windows/arm64" "$tmp/plain.exe" windows/arm64 "a program for x86-64 is not one for Arm"
+	expect 1 "not a program for windows/amd64" "$tmp/arm-plain.exe" windows/amd64 "a program for Arm is not one for x86-64"
+	expect 1 "not a program for windows/386" "$tmp/arm-plain.exe" windows/386 "a program for Arm is not one for 32-bit Windows"
+	expect 1 "needs Windows 10.1" "$tmp/arm-newer.exe" windows/arm64 "a program for Arm for a newer Windows fails and names it"
+	expect 1 "does not let Windows choose its address" "$tmp/arm-fixed.exe" windows/arm64 "on Arm too, a program without address randomisation fails"
+	expect 1 "NX_COMPAT" "$tmp/arm-data.exe" windows/arm64 "on Arm too, a program that lets data run as code fails"
+	expect 1 "HIGH_ENTROPY_VA" "$tmp/arm-low.exe" windows/arm64 "on Arm too, a program that stays in low addresses fails"
+	expect 1 "cannot be loaded at another address" "$tmp/arm-tableless.exe" windows/arm64 "on Arm too, a program without its table of addresses fails"
+
 	# The 32-bit program is for Windows 7, so the functions that it asks for
 	# count too.
 	# build_small NAME LIBRARY FUNCTION ARGUMENT... compiles a program that asks
@@ -331,6 +381,19 @@ void _start(void) { _exit(zlibVersion()); }
 C
 build zipped -nostartfiles "$tmp/libz.so"
 expect 1 "needs libz.so.1" "$tmp/zipped" "$target" "a program that needs libz fails and names it"
+expect 1 "needs libz.so.1" "$tmp/zipped" "$target" "as XARA's, a program that needs libz still fails" xara
+
+# A stand-in for libasound, for the same reason.
+echo 'int snd_pcm_open(void) { return 0; }' >"$tmp/libasound.so.c"
+build libasound.so -shared -fPIC -Wl,-soname,libasound.so.2
+cat >"$tmp/sound.c" <<'C'
+#include <unistd.h>
+int snd_pcm_open(void);
+void _start(void) { _exit(snd_pcm_open()); }
+C
+build sound -nostartfiles "$tmp/libasound.so"
+expect 0 libasound.so.2 "$tmp/sound" "$target" "a program that needs libasound passes as XARA's" xara
+expect 1 "needs libasound.so.2" "$tmp/sound" "$target" "the same program fails as another component's, and names libasound.so.2" hamlib
 
 echo text >"$tmp/text"
 expect 1 "not a program for $target" "$tmp/text" "$target" "a file that is no program fails"
@@ -376,6 +439,11 @@ build_arm armv6 -march=armv6 -mfpu=vfp -mfloat-abi=hard
 expect 0 "" "$tmp/armv6" linux/arm "a program for ARMv6 with hardware floating point passes"
 build_arm armv7 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=hard
 expect 1 "for the processor \"v7\"" "$tmp/armv7" linux/arm "a program for ARMv7 fails and names the processor"
+# These say ARMv6 too, so that only the floating point gives them away.
+build_arm vfpv3 -march=armv6 -mfpu=vfpv3-d16 -mfloat-abi=hard
+expect 1 "for the floating point \"VFPv3-D16\"" "$tmp/vfpv3" linux/arm "a program for ARMv6 with VFPv3 fails and names it"
+build_arm neon -march=armv6 -mfpu=neon -mfloat-abi=hard
+expect 1 "uses NEON" "$tmp/neon" linux/arm "a program for ARMv6 with NEON fails"
 build_arm soft -march=armv6 -mfloat-abi=soft
 expect 1 "not built for hardware floating point" "$tmp/soft" linux/arm "a program without hardware floating point fails"
 expect 1 "not a program for $target" "$tmp/armv6" "$target" "a 32-bit Arm program is not one for $target"

@@ -103,7 +103,11 @@ func (s *Service) EditRadio(name string, in RadioInput, confirm bool) (RadioView
 			return RadioView{}, err
 		}
 	}
-	if err := s.askFirst(confirm, "change "+name); err != nil {
+	if bound := s.boundTo(name); in.VFO != "" && len(bound) > 0 {
+		return RadioView{}, refuse("invalid", "%s is bound (%s), and XARA cannot key through a rigctld in VFO mode; "+
+			"remove the binding before giving the radio a Default VFO", name, strings.Join(bound, ", "))
+	}
+	if err := s.askFirst(confirm, name, "change "+name); err != nil {
 		return RadioView{}, err
 	}
 	r := in.apply(old)
@@ -138,7 +142,7 @@ func (s *Service) Move(name string, port int, confirm bool) (RadioView, error) {
 	if err != nil {
 		return RadioView{}, err
 	}
-	if err := s.askFirst(confirm, "move "+name); err != nil {
+	if err := s.askFirst(confirm, name, "move "+name); err != nil {
 		return RadioView{}, err
 	}
 	r := old
@@ -181,7 +185,19 @@ func (s *Service) change(old, r store.Radio) (RadioView, error) {
 		// Pat still has the rig as it was, and that is no edit made in Pat.
 		r.PatSeen = asSeen(asWritten(old))
 	}
-	if err := s.replace(old.Name, func(stored *store.Radio) { *stored = r }); err != nil {
+	err := s.update(func(f *store.File) {
+		for i := range f.Radios {
+			if f.Radios[i].Name == old.Name {
+				f.Radios[i] = r
+			}
+		}
+		for i := range f.Bindings {
+			if f.Bindings[i].Radio == old.Name {
+				f.Bindings[i].Radio = r.Name
+			}
+		}
+	})
+	if err != nil {
 		return RadioView{}, err
 	}
 	if renamed {
@@ -190,6 +206,13 @@ func (s *Service) change(old, r store.Radio) (RadioView, error) {
 			s.pat.first[r.Name] = true // when it is ready under its new name
 		}
 		s.forgetPat(old.Name)
+		for _, m := range modemModes {
+			was := bindingKey{m, old.Name}
+			if s.hints[was] {
+				delete(s.hints, was)
+				s.hints[bindingKey{m, r.Name}] = true
+			}
+		}
 		s.mu.Unlock()
 	}
 	if len(fields) > 0 {
@@ -205,7 +228,20 @@ func (s *Service) change(old, r store.Radio) (RadioView, error) {
 	if moved {
 		s.log.Add(r.Name, "port changed %d -> %d by the operator", old.TCPPort, r.TCPPort)
 	}
+	s.stopModems(old.Name)
 	s.stopRadio(old.Name, "settings changed")
+	if renamed {
+		for _, l := range s.modemListeners() {
+			l.moveFailures(old.Name, r.Name)
+		}
+		s.mu.Lock()
+		if s.untold[old.Name] {
+			delete(s.untold, old.Name)
+			s.untold[r.Name] = true
+		}
+		s.mu.Unlock()
+		s.recorded(s.run.rename(old.Name, r.Name))
+	}
 	s.start(r.Name, "settings changed")
 	if old.InPat && (renamed || retold) {
 		s.changeRig(old, r)
@@ -229,17 +265,34 @@ func (s *Service) RemoveRadio(name string, confirm bool) error {
 	if !confirm {
 		return s.askBeforeRemoval(r)
 	}
+	bound := s.boundTo(name)
 	err = s.update(func(f *store.File) {
 		f.Radios = slices.DeleteFunc(f.Radios, func(r store.Radio) bool { return r.Name == name })
+		f.Bindings = slices.DeleteFunc(f.Bindings, func(b store.Binding) bool { return b.Radio == name })
 	})
 	if err != nil {
 		return err
 	}
 	s.mu.Lock()
 	s.forgetPat(name)
+	for _, m := range modemModes {
+		delete(s.hints, bindingKey{m, name})
+	}
 	s.mu.Unlock()
 	s.log.Add(name, "radio removed by the operator")
+	if len(bound) > 0 {
+		s.log.Add(name, "its bindings removed with it: %s", strings.Join(bound, ", "))
+	}
+	s.stopModems(name)
 	s.stopRadio(name, "radio removed")
+	for _, l := range s.modemListeners() {
+		l.moveFailures(name, "")
+	}
+	s.mu.Lock()
+	delete(s.untold, name)
+	s.mu.Unlock()
+	s.recorded(s.run.told(name)) // there is none to tell any more
+	s.listenForPat()
 	if r.InPat {
 		s.removeRig(name)
 	}
@@ -263,7 +316,7 @@ func (s *Service) SetOn(name string, on, confirm bool) error {
 		return nil
 	}
 	if !on {
-		if err := s.askFirst(confirm, "switch off "+name); err != nil {
+		if err := s.askFirst(confirm, name, "switch off "+name); err != nil {
 			return err
 		}
 	}
@@ -275,6 +328,7 @@ func (s *Service) SetOn(name string, on, confirm bool) error {
 		s.start(name, "switched on")
 	} else {
 		s.log.Add(name, "switched off by the operator")
+		s.stopModems(name)
 		s.stopRadio(name, "switched off")
 	}
 	return nil
@@ -298,9 +352,10 @@ func (s *Service) Restart(name string, confirm bool) error {
 	if err := s.usable(r); err != nil {
 		return err
 	}
-	if err := s.askFirst(confirm, "restart "+name); err != nil {
+	if err := s.askFirst(confirm, name, "restart "+name); err != nil {
 		return err
 	}
+	s.stopModems(name)
 	s.stopRadio(name, "restart by the operator")
 	s.start(name, "restart by the operator")
 	return nil

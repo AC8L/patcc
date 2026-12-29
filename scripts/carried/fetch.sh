@@ -3,6 +3,7 @@
 #
 # Usage: fetch.sh [--packed] ID DEST [LIST]
 #
+# ID is that of a source, or of a file that a source comes with (its "with").
 # LIST is third_party/components.json when it is not given. DEST must be
 # absent or an empty folder. An archive is unpacked into it without its one
 # top folder, after its SHA-256 matched the list. A git source becomes a
@@ -46,11 +47,11 @@ if [ -e "$dest" ]; then
 	[ -d "$dest" ] && [ -z "$(ls -A "$dest")" ] || die "$dest is there already and is not an empty folder"
 fi
 
-# field NAME prints that field of the source, or nothing. The jq of Windows
-# ends its lines with CR LF.
+# field NAME prints that field of the source, or of the file that a source
+# comes with, or nothing. The jq of Windows ends its lines with CR LF.
 field() {
 	jq -r --arg id "$id" --arg name "$1" \
-		'.sources[] | select(.id == $id) | .[$name] // empty' "$list" | tr -d '\r'
+		'.sources[] | (., (.with // [])[]) | select(.id == $id) | .[$name] // empty' "$list" | tr -d '\r'
 }
 
 found=$(field id) || die "cannot read $list"

@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/AC8L/patcc/internal/netport"
@@ -105,5 +106,36 @@ func TestOutsideTheSystemsRange(t *testing.T) {
 	}
 	if end := first + parts*partSize; end > low {
 		t.Errorf("the tests' ports go up to %d, and this system takes local ports from %d on", end-1, low)
+	}
+}
+
+// A port stays free when other goroutines start programs: a child has a copy of
+// every listener of this process until its program runs, also of the one with
+// which the port was tried.
+func TestFreeWhileProgramsStart(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					exec.Command(self, "-test.run=^$").Run()
+				}
+			}
+		})
+	}
+	defer wg.Wait()
+	defer close(stop)
+	for range 1000 {
+		if port := Block(t); !netport.Free(port) {
+			t.Fatalf("port %d is in use just after it was given out", port)
+		}
 	}
 }

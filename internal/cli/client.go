@@ -15,11 +15,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AC8L/patcc/internal/install"
 	"github.com/spf13/pflag"
 )
 
 const (
-	defaultAddr = "127.0.0.1:8090"
+	defaultAddr = install.DefaultAddr
 
 	dialTimeout = 10 * time.Second
 
@@ -27,6 +28,12 @@ const (
 	// minute, Pat may be away for 10 seconds after a reload, and another action
 	// may have to end first.
 	answerTimeout = 60 * time.Second
+
+	// maxAnswer bounds what is read of an answer, in bytes: what answers may be
+	// another program. The longest answers of patcc are a list of some 300
+	// models, 500 events of the log, or 200 lines of a program's output of at
+	// most 4096 bytes each, and stay far below it.
+	maxAnswer = 16 << 20
 )
 
 // address is where the service is, or is to be: the flag, else PATCC_ADDR, else
@@ -128,14 +135,20 @@ func (c *cmdline) connect() (client, int, bool) {
 	if err != nil {
 		return client{}, c.usage("%v", err), false
 	}
+	return newClient(addr, base, answerTimeout), exitDone, true
+}
+
+// newClient makes the client for the service at addr, which has the URL base. An
+// answer may take as long as limit.
+func newClient(addr, base string, limit time.Duration) client {
 	return client{addr: addr, base: base, http: &http.Client{
-		Timeout: answerTimeout,
+		Timeout: limit,
 		// No proxy: patcc is on this machine or its network.
 		Transport: &http.Transport{DialContext: (&net.Dialer{Timeout: dialTimeout}).DialContext},
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse // patcc sends none
 		},
-	}}, exitDone, true
+	}}
 }
 
 // errNotRunning means that no connection to the service can be made.
@@ -174,9 +187,12 @@ func (c client) do(method, path string, body any) ([]byte, error) {
 		return nil, fmt.Errorf("no answer from patcc at %s: %w", c.addr, err)
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	if err != nil {
 		return nil, fmt.Errorf("the answer of patcc at %s broke off: %w", c.addr, err)
+	}
+	if len(data) > maxAnswer {
+		return nil, fmt.Errorf("the answer of %s is longer than any of patcc's; is that patcc?", c.addr)
 	}
 	if resp.StatusCode/100 == 2 {
 		return data, nil
@@ -214,6 +230,14 @@ func radioPath(name, action string) (string, error) {
 		return "", noRadio(name)
 	}
 	return "/api/radios/" + url.PathEscape(name) + action, nil
+}
+
+// bindingPath is the path of the binding of a modem and mode to a radio.
+func bindingPath(modem, mode, radio string) (string, error) {
+	if radio == "." || radio == ".." {
+		return "", noRadio(radio)
+	}
+	return "/api/bindings/" + url.PathEscape(modem) + "/" + url.PathEscape(mode) + "/" + url.PathEscape(radio), nil
 }
 
 func noRadio(name string) error { return fmt.Errorf("there is no radio %q", name) }
