@@ -107,18 +107,16 @@ func (st *startupTest) logged() []string {
 	return lines
 }
 
-// With lingering on, what is set up starts at boot, though that is not offered
-// for an AppImage. "Set it up as it runs now" asks for the level that is there.
+// With lingering on, what is set up starts at boot, also a newer AppImage, which
+// "set it up as it runs now" puts in the place of the older program.
 func TestStartupAppImageAgain(t *testing.T) {
 	st := newStartupTest(t, "linux")
-	st.run.Machine.AppImage = true
-	st.refused(install.Boot, "invalid")
 	st.set(install.Login, install.Login)
-	st.refused(install.Boot, "invalid")
 	st.system.SetLinger(true)
 	st.Startup() // which logs that this was not the page
 	st.run.Params.Exe = "/opt/ham/patcc-0.4.0-x86_64.AppImage"
-	if v := st.Startup(); len(v.Differs) != 1 || v.BootRefusal == "" {
+	v := st.Startup()
+	if len(v.Differs) != 1 || v.BootRefusal != "" || !strings.Contains(v.Steps[install.Login].Command, "--boot=false") {
 		t.Errorf("a newer one runs: %+v", v)
 	}
 	if v := st.set(install.Boot, install.Boot); len(v.Differs) != 0 || !strings.Contains(st.unit(), st.run.Params.Exe) {

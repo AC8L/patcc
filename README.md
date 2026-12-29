@@ -136,9 +136,12 @@ To have patcc start by itself when you log in, turn on **Start patcc with the co
 Settings** on the page, or run `patcc install`; `patcc uninstall` undoes that. On a Raspberry Pi where nobody
 logs in, also tick **Also with nobody logged in** there, or run `patcc install --boot`.
 
-An AppImage has two limits here. It can be set up to start at login only, not with nobody logged in; take the
-archive for that. And one that runs unpacked, because the system cannot mount it, cannot be set up at all. Keep the
-file in a lasting folder before you switch this on: what is set up names the file.
+An AppImage that runs unpacked, because the system cannot mount it, cannot be set up at all. Keep the file in a
+lasting folder before you switch this on: what is set up names the file. A newer AppImage is another file. Before you
+delete the old one, stop patcc, start the new file and press **Set it up as it runs now** under **Patcc Settings**,
+or run the new file's `install` again. The start with nobody logged in can be set up from an AppImage as from the
+archive, but that has not been tried on a real machine yet. So on a computer with no screen the archive is the surer
+choice.
 
 ## Hamlib and Pat
 
@@ -339,7 +342,7 @@ standard library of **Go** and **pflag** (both `BSD-3-Clause`). The archives of 
 TX-500MP, **Pat** (`MIT`) and, except for Windows, **XARA** (`MIT`, with one change). patcc runs them as separate
 programs. An AppImage also has the **AppImage runtime** at its front, with **libfuse** (`LGPL-2.1-only`) in it. A
 patcc built with `go build` carries none of these programs and uses those you install. See
-[Third-party components](docs/third-party.md) for each component, its licence, and where its notices and its
+[Third-party components](THIRD_PARTY_COMPONENTS.md) for each component, its licence, and where its notices and its
 source are.
 
 <p align="center"><br><b>73 de AC8L</b></p>
