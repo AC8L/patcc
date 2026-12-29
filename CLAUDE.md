@@ -4,7 +4,8 @@ patcc ("Pat command and control") is a companion for [Pat](https://github.com/la
 client. It sets up and runs Hamlib's `rigctld` for each radio and adds it to Pat as a rig, and it starts the XARA
 modem when Pat connects. Start with `README.md`. `HAMLIB_AND_PAT.md` is the part of it on which Hamlib and which
 Pat patcc uses, and on what it does with the ones it carries, and `XARA.md` the part on XARA; the README has a few
-lines on each and a link.
+lines on each and a link. `docs/third-party.md` names the work of other projects in patcc, in a release's archives
+and in an AppImage, with licences; the README has one paragraph on it, under "License", and a link.
 
 **Status (2026-12-28): first version, a beta; tried with a real radio (a QRP Labs QMX) on macOS with Pat, not yet
 by hand on Windows or Linux, nor starting at login. The first modem, XARA, is in and has not been tried with a
@@ -22,7 +23,9 @@ to take instead where two could serve. `scripts/release-notes.sh` puts it after 
 when a platform, a file, an oldest system or the contents of an archive change. Links in it need full addresses.
 
 Documents are placed as in Pat's repo: manual pages in `man/`, and the other documents at the top. `docs/` holds
-no documents, only the README's pictures in `docs/screenshots/`.
+the README's pictures, in `docs/screenshots/`, and one document, `docs/third-party.md`. It is there and not at the
+top because everything under `docs/` is documentation for the build; see "Documentation only" below. Its links to
+other files of the repository begin with `../`.
 
 The picture at the top of the README, `docs/screenshots/page.png`, shows a release's own program, started with
 `http --with-pat` in folders of its own, with two radios of Hamlib's Dummy model. It is a full-page picture of a
@@ -143,7 +146,7 @@ workflow's.
    When a Hamlib release has the commit of a file in `third_party/patches/`, remove the source's `patches` entry
    from `third_party/components.json`, that file, and `hamlib` from the sources that `TestEveryPatchIsHere` in
    `third_party/components_test.go` expects to have patches. Then take the patch out of the sentences that name it,
-   in this file, `README.md` and `scripts/release-notes.md`, whose test looks for it.
+   in this file, `README.md`, `docs/third-party.md` and `scripts/release-notes.md`, whose test looks for it.
 5. Go is named in three places that must agree: the workflow, `scripts/carried/go.json` and `go-legacy-win7` in the
    list. `go test ./third_party` compares them.
 6. For XARA, the three SHA-256 sums and the one commit of Link705 in its addresses change together. The patch is for
@@ -151,8 +154,8 @@ workflow's.
    `.rust-version` must be that of `rust.json`. The table in `crates.sh` is for these versions of the crates, so read
    the licence of a new one and then change the table. `xara --help` must still name `--drive-max-db`, or
    `carried-check` fails. Some texts name these by hand and nothing compares them, so change them too: `XARA.md` has
-   XARA's version, Rust's version and the commit of Link705, `README.md` and `scripts/release-notes.md` have XARA's
-   version, and the `note` of XARA's entry in the list has its version and the commit.
+   XARA's version, Rust's version and the commit of Link705, `docs/third-party.md` and `scripts/release-notes.md`
+   have XARA's version, and the `note` of XARA's entry in the list has its version and the commit.
 7. The build reads the version of Rust from `rust.json` alone. Take each sum from `xz_hash` in the Rust project's
    `channel-rust-VERSION.toml`, and compare it with the `.sha256` file beside the archive and with the sum of the
    downloaded archive: all three must agree.
@@ -171,8 +174,8 @@ workflow's.
     `scripts/common/install-dependencies.sh` of the runtime's source names at the runtime's version: read that file
     when the runtime is raised, and bring `third_party/licenses/libfuse.txt` up to date from that archive. Nothing in
     the build fetches it. `scripts/appdir.sh` names by hand what else is linked into the runtime, with the version of
-    squashfuse; change that too. `README.md` and `scripts/release-notes.md` name these by hand as well, with the
-    runtime's version and libfuse's, and `scripts/appdir_test.sh` has both versions.
+    squashfuse; change that too. `docs/third-party.md` and `scripts/release-notes.md` name these by hand as well,
+    with the runtime's version and libfuse's, and `scripts/appdir_test.sh` has both versions.
     The file pinned as appimagetool 1.9.1 calls itself a continuous build. If its project replaces it, the sum no
     longer fits and the build stops: raise the pin then, as said here.
 
