@@ -259,6 +259,16 @@ func TestSettingsReadTheLevelWhenOpened(t *testing.T) {
 			t.Errorf("%s lacks the line %q: %q", strings.TrimSpace(c.start), c.want, body)
 		}
 	}
+	// Until the answer is there, an earlier level is not shown and takes no press.
+	_, body, _ := strings.Cut(script, "\nfunction openStartup() {")
+	body, _, _ = strings.Cut(body, "\n  askStartup();")
+	if !strings.Contains(body, "view: null") {
+		t.Errorf("openStartup keeps the level of an earlier visit: %q", body)
+	}
+	// A question that got no answer is asked again.
+	if unsettled := regexp.MustCompile(`const unsettled = .*`).FindString(script); !strings.Contains(unsettled, "startup.unanswered") {
+		t.Errorf("not asked again without an answer: %q", unsettled)
+	}
 }
 
 // Without a binding it is no fault that there is no xara, so the reason is red

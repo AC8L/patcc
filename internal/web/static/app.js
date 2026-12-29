@@ -256,10 +256,10 @@ async function ask() {
   state = answer;
   render();
   askDetails();
-  // The command that is shown may have been run by now, and a level that could
-  // not be read may be readable. Otherwise the level is not asked for here, since
-  // that runs programs of the system.
-  const unsettled = startup.wanted || (startup.view && startup.view.error);
+  // The command that is shown may have been run by now, a level that could not
+  // be read may be readable, and a question may have had no answer. Otherwise the
+  // level is not asked for here, since that runs programs of the system.
+  const unsettled = startup.wanted || startup.unanswered || (startup.view && startup.view.error);
   if ($('settings').open && unsettled && !startup.busy && !startup.asking) askStartup();
   return true;
 }
@@ -1217,10 +1217,11 @@ async function askStartup() {
   render();
 }
 
-// openStartup forgets what an earlier visit to the section left.
+// openStartup forgets what an earlier visit to the section left, the level too:
+// it may have changed since, so the switch takes no press until it is read.
 function openStartup() {
   if (startup.busy) return;
-  Object.assign(startup, { error: '', wanted: '', switched: '' });
+  Object.assign(startup, { view: null, error: '', unanswered: '', wanted: '', switched: '' });
   askStartup();
 }
 
